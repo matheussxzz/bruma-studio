@@ -1,0 +1,249 @@
+import type { Edl, Segment, Track } from "../../ipc/types";
+
+export const clipLength = (clip: Segment) => clip.timeline_end_sec - clip.timeline_start_sec;
+export const clipEnd = (clip: Segment) => clip.remix_mode === "OneShot_Event" || clip.remix_mode === "Direct"
+  ? Math.min(clip.timeline_end_sec, clip.timeline_start_sec + Math.max(0, clip.source_end_sec - clip.source_start_sec - (clip.playback_trim?.offset_sec ?? 0)))
+  : clip.timeline_end_sec;
+export const frameTime = (second: number, rate: number) => Math.round(second * rate) / rate;
+
+export function moveClip(clip: Segment, start: number): Segment {
+  const delta = start - clip.timeline_start_sec;
+  return {
+    ...clip,
+    timeline_start_sec: start,
+    timeline_end_sec: clip.timeline_end_sec + delta,
+    automation_points: clip.automation_points?.map(point => ({ ...point, time_sec: Math.max(0, point.time_sec + delta) })),
+  };
+}
+
+export function placeClip(edl: Edl, track: Track, clip: Segment, start: number, snap: number): number {
+  const length = clipLength(clip);
+  let bestDistance = snap;
+  let position = start;
+  if (clip.remix_mode !== "OneShot_Event") {
+    for (const other of track.segments) {
+      if (other.segment_id === clip.segment_id || other.remix_mode === "OneShot_Event") continue;
+      const available = Math.min(length, clipLength(other));
+      const overlap = available >= 1800 ? Math.min(1800, available * 0.5) : Math.min(4, available * 0.4);
+      const leftGap = start - other.timeline_end_sec;
+      if (leftGap >= -0.025 && Math.abs(leftGap) < bestDistance) {
+        position = other.timeline_end_sec - overlap;
+        bestDistance = Math.abs(leftGap);
+      }
+      const rightGap = other.timeline_start_sec - (start + length);
+      if (rightGap >= -0.025 && Math.abs(rightGap) < bestDistance) {
+        position = other.timeline_start_sec - length + overlap;
+        bestDistance = Math.abs(rightGap);
+      }
+    }
+  }
+  return frameTime(Math.max(0, Math.min(edl.total_duration_sec - length, position)), edl.sample_rate);
+}
+
+type Join = { outgoingId: string; incomingId: string; start: number; end: number };
+
+function contiguousClip(a: Segment, b: Segment) {
+  if (a.source_clip_id !== b.source_clip_id || Math.abs(clipEnd(a) - b.timeline_start_sec) >= 1e-6) return false;
+  if (a.remix_mode === "Direct" && b.remix_mode === "Direct") {
+    return Math.abs(a.source_end_sec - b.source_start_sec) < 1e-6;
+  }
+  const left = a.playback_trim;
+  const right = b.playback_trim;
+  return !!left && !!right && left.origin_id === right.origin_id
+    && Math.abs(clipLength(a) + left.offset_sec - right.offset_sec) < 1e-6;
+}
+
+export function continuousJoins(segments: Segment[]): Join[] {
+  const order = [...segments].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec);
+  const joins: Join[] = [];
+  let a: Segment | undefined;
+  for (const b of order) {
+    if (!a) { a = b; continue; }
+    const start = b.timeline_start_sec;
+    const region = { outgoingId: a.segment_id, incomingId: b.segment_id, start };
+    if (contiguousClip(a, b)) { a = b; continue; }
+    const intersect = Math.min(clipEnd(a), clipEnd(b));
+    const requested = (b.transition_in_crossfade_ms ?? b.crossfade_ms) / 1000;
+    const sharedSpan = Math.min(clipLength(a), clipLength(b));
+    const long = (mode: string) => mode === "SourceLoop" || mode === "Texture_Weave";
+    if (long(a.remix_mode) && long(b.remix_mode) && sharedSpan >= 1800
+      && clipEnd(b) > clipEnd(a) && intersect - start >= -0.001 && intersect - start <= 6.001) {
+      joins.push({ ...region, end: start + Math.min(Math.max(900, Math.min(1800, requested)), sharedSpan * 0.5) });
+    } else if (intersect - start > 1e-6) {
+      if (clipEnd(b) < clipEnd(a) - 1e-6) {
+        const width = Math.min(5, (intersect - start) * 0.5);
+        joins.push({ ...region, end: start + width }, {
+          outgoingId: b.segment_id, incomingId: a.segment_id, start: intersect - width, end: intersect,
+        });
+        continue;
+      }
+      joins.push({ ...region, end: intersect });
+    } else if (a.remix_mode !== "Direct" && b.remix_mode !== "Direct"
+      && a.remix_mode !== "OneShot_Event" && b.remix_mode !== "OneShot_Event"
+      && Math.abs(start - a.timeline_end_sec) <= 0.001) {
+
+      const length = Math.min(Math.max(3, Math.min(6, requested)), Math.min(clipLength(a), clipLength(b)) * 0.4);
+      if (length > 0.01) joins.push({ ...region, end: start + length });
+    }
+    a = b;
+  }
+  return joins;
+}
+
+export function linearClipFades(segments: Segment[], joins: Join[], duration: number) {
+  const incoming = new Set(joins.map(join => join.incomingId));
+  const outgoing = new Set(joins.map(join => join.outgoingId));
+  const ordered = [...segments].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec);
+  const result = new Map<string, { start: number; end: number; fadeIn: number; fadeOut: number }>();
+  for (let first = 0; first < ordered.length;) {
+    let last = first;
+    while (last + 1 < ordered.length && (contiguousClip(ordered[last], ordered[last + 1])
+      || (clipEnd(ordered[last + 1]) > clipEnd(ordered[last])
+        && joins.some(join => join.outgoingId === ordered[last].segment_id && join.incomingId === ordered[last + 1].segment_id)))) last += 1;
+    const start = ordered[first].timeline_start_sec;
+    const end = clipEnd(ordered[last]);
+    const cap = Math.max(0, end - start) * 0.25;
+    const short = ordered[first].remix_mode === "OneShot_Event";
+    const fadeIn = start <= 1e-6 || incoming.has(ordered[first].segment_id) ? 0 : short ? Math.min(cap, 0.35) : end - start >= 900 ? 900 : Math.min(cap, 3);
+    const fadeOut = end >= duration - 1e-6 || outgoing.has(ordered[last].segment_id) ? 0 : Math.min(cap, short ? 2 : 5);
+    for (let i = first; i <= last; i++) {
+      result.set(ordered[i].segment_id, { start, end, fadeIn, fadeOut });
+    }
+    first = last + 1;
+  }
+  return result;
+}
+
+export function splitClip(clip: Segment, position: number, sampleRate: number): [Segment, Segment] {
+  const offset = frameTime(position - clip.timeline_start_sec, sampleRate);
+  if (offset < .016 || clipEnd(clip) - clip.timeline_start_sec - offset < .016) {
+    throw new Error("Posicione o cursor dentro da parte audível do clipe.");
+  }
+  const time = clip.timeline_start_sec + offset;
+  const id = `seg_${crypto.randomUUID().replaceAll("-", "")}`;
+  if (clip.remix_mode === "Direct") {
+    const source = clip.source_start_sec + offset;
+    return [
+      { ...clip, timeline_end_sec: time, source_end_sec: source },
+      { ...clip, segment_id: id, timeline_start_sec: time, source_start_sec: source },
+    ];
+  }
+  const origin = clip.playback_trim ?? {
+    origin_id: clip.segment_id, offset_sec: 0, duration_sec: clipLength(clip),
+  };
+  return [
+    { ...clip, timeline_end_sec: time, playback_trim: origin },
+    { ...clip, segment_id: id, timeline_start_sec: time,
+      playback_trim: { ...origin, offset_sec: origin.offset_sec + offset } },
+  ];
+}
+
+/** Cópia do trecho [start, end] da faixa colada em `to` (Alt + arrastar, 6.11.35). Peças novas, ids novos. */
+export function copyRange(track: Track, start: number, end: number, to: number, sampleRate: number): Segment[] {
+  const shift = frameTime(to - start, sampleRate);
+  return track.segments.flatMap(seg => {
+    if (clipEnd(seg) <= start + .016 || seg.timeline_start_sec >= end - .016) return [];
+    let piece = seg;
+    if (start - piece.timeline_start_sec >= .016) {
+      if (piece.remix_mode === "OneShot_Event") return [];
+      piece = splitClip(piece, start, sampleRate)[1];
+    }
+    if (clipEnd(piece) - end >= .016) {
+      if (piece.remix_mode === "OneShot_Event") return [];
+      piece = splitClip(piece, end, sampleRate)[0];
+    }
+    return [{ ...moveClip(piece, piece.timeline_start_sec + shift), segment_id: `seg_${crypto.randomUUID().replaceAll("-", "")}` }];
+  });
+}
+
+const MIN_CLIP = .016;
+
+/** Quanto a borda pode andar (segundos, [mín, máx]) sem passar do áudio de origem nem da sessão (6.11.36). */
+export function trimLimits(clip: Segment, edge: "left" | "right", fileSec: number | undefined, totalSec: number): [number, number] {
+  if (clip.remix_mode === "OneShot_Event") return [0, 0];
+  const len = clipLength(clip);
+  const trim = clip.playback_trim;
+  if (edge === "left") {
+    const back = clip.remix_mode === "Direct" ? clip.source_start_sec : trim ? trim.offset_sec : Infinity;
+    return [-Math.min(back, clip.timeline_start_sec), len - MIN_CLIP];
+  }
+  const ahead = clip.remix_mode === "Direct"
+    ? (fileSec === undefined ? 0 : fileSec - clip.source_end_sec)
+    : trim ? trim.duration_sec - trim.offset_sec - len : Infinity;
+  return [-(len - MIN_CLIP), Math.max(0, Math.min(ahead, totalSec - clip.timeline_end_sec))];
+}
+
+/** Move uma borda do clipe por `delta` segundos mantendo o som no lugar (aparar como no Audition). */
+export function trimClip(clip: Segment, edge: "left" | "right", delta: number): Segment {
+  if (!delta || clip.remix_mode === "OneShot_Event") return clip;
+  if (edge === "right") {
+    return clip.remix_mode === "Direct"
+      ? { ...clip, timeline_end_sec: clip.timeline_end_sec + delta, source_end_sec: clip.source_end_sec + delta }
+      : { ...clip, timeline_end_sec: clip.timeline_end_sec + delta };
+  }
+  const start = clip.timeline_start_sec + delta;
+  if (clip.remix_mode === "Direct") return { ...clip, timeline_start_sec: start, source_start_sec: clip.source_start_sec + delta };
+  // Som recriado: guarda a origem para que aparar a esquerda não desloque o que se ouve.
+  const origin = clip.playback_trim ?? (delta > 0 ? { origin_id: clip.segment_id, offset_sec: 0, duration_sec: clipLength(clip) } : undefined);
+  return origin
+    ? { ...clip, timeline_start_sec: start, playback_trim: { ...origin, offset_sec: origin.offset_sec + delta } }
+    : { ...clip, timeline_start_sec: start };
+}
+
+/** Nova duração final da sessão: corta o que passar do fim (6.11.36). */
+export function withDuration(edl: Edl, seconds: number): Edl {
+  const total = Math.max(1, Math.round(seconds));
+  return {
+    ...edl,
+    total_duration_sec: total,
+    tracks: edl.tracks.map(track => ({
+      ...track,
+      dsp_chain: track.dsp_chain?.tone_automation
+        ? { ...track.dsp_chain, tone_automation: track.dsp_chain.tone_automation.filter(point => point.time_sec <= total) }
+        : track.dsp_chain,
+      segments: track.segments.filter(seg => seg.timeline_start_sec < total - MIN_CLIP).map(seg => {
+        if (seg.timeline_end_sec <= total) return seg;
+        if (seg.remix_mode === "OneShot_Event") return { ...seg, timeline_end_sec: total };
+        return trimClip(seg, "right", total - seg.timeline_end_sec);
+      }),
+    })),
+  };
+}
+
+/** Fim do último som da sessão, para "ajustar ao fim dos clipes". */
+export const contentEnd = (edl: Edl) => Math.max(1, ...edl.tracks.flatMap(track => track.segments.map(clipEnd)));
+
+const newSegmentId = () => `seg_${crypto.randomUUID().replaceAll("-", "")}`;
+
+/** Move ou copia clipes `dt` segundos e `dRow` camadas (Alt+arrastar, 6.11.38).
+ *  Sobreposições na mesma camada viram crossfade automático (continuousJoins / mixer). */
+export function placeGroup(edl: Edl, ids: string[], dt: number, dRow: number, copy: boolean): { edl: Edl; ids: string[] } {
+  const last = edl.tracks.length - 1;
+  const landed: Segment[][] = edl.tracks.map(() => []);
+  const out: string[] = [];
+  const tracks = edl.tracks.map((track, i) => ({
+    ...track,
+    segments: track.segments.filter(seg => {
+      if (!ids.includes(seg.segment_id)) return true;
+      const id = copy ? newSegmentId() : seg.segment_id;
+      out.push(id);
+      landed[Math.max(0, Math.min(last, i + dRow))].push({ ...moveClip(seg, seg.timeline_start_sec + dt), segment_id: id });
+      return copy;
+    }),
+  }));
+  return {
+    edl: { ...edl, tracks: tracks.map((track, i) => ({ ...track, segments: [...track.segments, ...landed[i]].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec) })) },
+    ids: out,
+  };
+}
+
+/** Limites de deslocamento para o grupo não sair da timeline nem das camadas. */
+export function groupLimits(edl: Edl, ids: string[]) {
+  let first = Infinity, end = 0, rowLo = Infinity, rowHi = -Infinity;
+  edl.tracks.forEach((track, i) => track.segments.forEach(seg => {
+    if (!ids.includes(seg.segment_id)) return;
+    first = Math.min(first, seg.timeline_start_sec); end = Math.max(end, seg.timeline_end_sec);
+    rowLo = Math.min(rowLo, i); rowHi = Math.max(rowHi, i);
+  }));
+  return { dtLo: -first, dtHi: edl.total_duration_sec - end, rowLo: -rowLo, rowHi: edl.tracks.length - 1 - rowHi, first };
+}

@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "audion-studio": {
+      "command": "C:\\Users\\MATHEUS\\.gemini\\antigravity\\scratch\\audion-studio-ai\\target\\release\\audion-studio-mcp.exe",
+      "args": [
+        "--catalog",
+        "${AUDION_VAULT_CACHE}\\catalog.sqlite",
+        "--project-dir",
+        "${AUDION_PROJECT_BUNDLE}",
+        "--vfx-roots-readonly",
+        "${AUDION_VFX_ROOTS}"
+      ],
+      "env": {
+        "AUDION_SANDBOX_MODE": "strict",
+        "AUDION_ALLOW_SHELL": "false"
+      }
+    }
+  }
+}

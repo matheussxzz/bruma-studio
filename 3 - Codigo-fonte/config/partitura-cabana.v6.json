@@ -1,0 +1,141 @@
+{
+  "project_title": "Chuva no Telhado da Cabana na Floresta",
+  "duration_seconds": 36000,
+  "target_lufs": -16,
+  "selected_assets": {
+    "close_surface": {
+      "file": "pastas/telhados/telhado_zinco_cabana_04.wav",
+      "mode": "hybrid_ir_plus_granular",
+      "granular_mix": 0.3
+    },
+    "space_acoustics": {
+      "ir_file": "irs/cabana_varanda_floresta.wav",
+      "ambient_stem": "pastas/floresta/vento_folhas_noite_02.wav"
+    },
+    "distant_bed": {
+      "spectral_dna_source": "pastas/floresta/chuva_mata_fechada_01.wav"
+    },
+    "rare_events": [
+      {
+        "file": "pastas/trovoes/trovao_distante_grave_03.wav",
+        "window_seconds": [
+          1800,
+          7200
+        ],
+        "max_occurrences": 4,
+        "lowpass_hz": 450,
+        "gain_db": -14
+      }
+    ]
+  },
+  "automation_keyframes": [
+    {
+      "time_sec": 0,
+      "rainfall": {
+        "density": 0.22,
+        "intensity": 0.28,
+        "wetness": 0.15,
+        "distance": 0.45
+      },
+      "spectral": {
+        "mass": [
+          0.45,
+          0.5
+        ],
+        "strength": [
+          0.5,
+          0.45
+        ],
+        "presence": [
+          0.4,
+          0.42
+        ]
+      },
+      "environment": {
+        "blend": -0.3,
+        "drops": 0.55
+      }
+    },
+    {
+      "time_sec": 3600,
+      "rainfall": {
+        "density": 0.78,
+        "intensity": 0.72,
+        "wetness": 0.8,
+        "distance": 0.25
+      },
+      "spectral": {
+        "mass": [
+          0.65,
+          0.75
+        ],
+        "strength": [
+          0.48,
+          0.68
+        ],
+        "presence": [
+          0.35,
+          0.48
+        ]
+      },
+      "environment": {
+        "blend": 0.15,
+        "drops": 0.7
+      }
+    },
+    {
+      "time_sec": 10800,
+      "rainfall": {
+        "density": 0.62,
+        "intensity": 0.58,
+        "wetness": 0.75,
+        "distance": 0.38
+      },
+      "spectral": {
+        "mass": [
+          0.6,
+          0.72
+        ],
+        "strength": [
+          0.45,
+          0.58
+        ],
+        "presence": [
+          0.3,
+          0.36
+        ]
+      },
+      "environment": {
+        "blend": -0.1,
+        "drops": 0.5
+      }
+    },
+    {
+      "time_sec": 34200,
+      "rainfall": {
+        "density": 0.18,
+        "intensity": 0.25,
+        "wetness": 0.85,
+        "distance": 0.5
+      },
+      "spectral": {
+        "mass": [
+          0.4,
+          0.42
+        ],
+        "strength": [
+          0.5,
+          0.4
+        ],
+        "presence": [
+          0.45,
+          0.35
+        ]
+      },
+      "environment": {
+        "blend": -0.4,
+        "drops": 0.82
+      }
+    }
+  ]
+}

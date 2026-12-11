@@ -1,0 +1,62 @@
+{
+  "project_title": "Varredura Smart Gain",
+  "duration_seconds": 30,
+  "target_lufs": -16,
+  "smart_gain": true,
+  "automation_keyframes": [
+    {
+      "time_sec": 0,
+      "rainfall": {
+        "density": 0.05,
+        "intensity": 0.05,
+        "wetness": 0.55,
+        "distance": 0.35
+      },
+      "spectral": {
+        "mass": [
+          0.55,
+          0.65
+        ],
+        "strength": [
+          0.48,
+          0.58
+        ],
+        "presence": [
+          0.36,
+          0.4
+        ]
+      },
+      "environment": {
+        "blend": -0.15,
+        "drops": 0.7
+      }
+    },
+    {
+      "time_sec": 30,
+      "rainfall": {
+        "density": 1,
+        "intensity": 1,
+        "wetness": 0.55,
+        "distance": 0.35
+      },
+      "spectral": {
+        "mass": [
+          0.55,
+          0.65
+        ],
+        "strength": [
+          0.48,
+          0.58
+        ],
+        "presence": [
+          0.36,
+          0.4
+        ]
+      },
+      "environment": {
+        "blend": -0.15,
+        "drops": 0.7
+      }
+    }
+  ]
+}

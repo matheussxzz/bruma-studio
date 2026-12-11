@@ -1,0 +1,21 @@
+{
+  "mainBinaryName": "Pluvora_Audion",
+  "bundle": {
+    "targets": ["nsis"],
+    "resources": {
+      "../target/release/audion-rain.exe": "audion-rain.exe",
+      "../target/release/audion-studio-mcp.exe": "audion-studio-mcp.exe",
+      "../target/windows-installer/payload/ffmpeg/": "ffmpeg/"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["PortugueseBR", "English"],
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "windows/installer-hooks.nsh"
+      }
+    }
+  }
+}

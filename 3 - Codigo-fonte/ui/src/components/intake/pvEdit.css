@@ -1,0 +1,459 @@
+/* Bruma Studio · tela de edição (v6.11.32).
+   Cinco áreas: A barra de controle · B camadas · C timeline · D inspetor · E gaveta.
+   Tudo aqui fica sob .pv-edit para não tocar na cena clássica nem no Início. */
+.rain-studio .pv-edit {
+  --pv-bg: #0b0b0e;
+  --pv-panel: #141418;
+  --pv-raised: #1c1c21;
+  --pv-well: #0f0f13;
+  --pv-hair: rgba(255, 255, 255, .06);
+  --pv-hair-2: rgba(255, 255, 255, .1);
+  --pv-text: rgba(255, 255, 255, .92);
+  --pv-text-2: rgba(255, 255, 255, .6);
+  --pv-text-3: rgba(255, 255, 255, .38);
+  --pv-blue: #0a84ff;
+  --pv-amber: #ffb340;
+  --pv-ease: cubic-bezier(.23, 1, .32, 1);
+  --pv-drawer-ease: cubic-bezier(.32, .72, 0, 1);
+  --pv-font: "SF Pro Text", "Inter", "Segoe UI Variable", system-ui, sans-serif;
+  --pv-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --pv-headers: clamp(184px, 15vw, 240px);
+  --pv-inspector: clamp(280px, 22vw, 340px);
+
+  /* Tokens que a timeline e o painel antigos leem. */
+  --bg-deep: var(--pv-well);
+  --bg-canvas: var(--pv-bg);
+  --bg-surface: var(--pv-panel);
+  --bg-raised: var(--pv-raised);
+  --bg-frosted-card: var(--pv-raised);
+  --border-hairline: var(--pv-hair);
+  --text-primary: var(--pv-text);
+  --text-secondary: var(--pv-text-2);
+  --text-muted: var(--pv-text-3);
+  --accent-blue: var(--pv-blue);
+  --accent-ink: var(--pv-blue);
+  --rain-accent: var(--pv-blue);
+  --rain-accent-ink: #fff;
+  --timeline-ruler: var(--pv-bg);
+  --timeline-label: var(--pv-text-2);
+  --timeline-lane: var(--pv-bg);
+  --timeline-lane-alt: var(--pv-bg);
+
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--pv-bg);
+  color: var(--pv-text);
+  font-family: var(--pv-font);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+.rain-theme-light .pv-edit {
+  --pv-bg: #f5f5f7; --pv-panel: #ffffff; --pv-raised: #ececf0; --pv-well: #ebebef;
+  --pv-hair: rgba(0, 0, 0, .08); --pv-hair-2: rgba(0, 0, 0, .12);
+  --pv-text: rgba(0, 0, 0, .88); --pv-text-2: rgba(0, 0, 0, .56); --pv-text-3: rgba(0, 0, 0, .36);
+  --pv-blue: #007aff;
+}
+@media (prefers-color-scheme: light) {
+  .rain-theme-system .pv-edit {
+    --pv-bg: #f5f5f7; --pv-panel: #ffffff; --pv-raised: #ececf0; --pv-well: #ebebef;
+    --pv-hair: rgba(0, 0, 0, .08); --pv-hair-2: rgba(0, 0, 0, .12);
+    --pv-text: rgba(0, 0, 0, .88); --pv-text-2: rgba(0, 0, 0, .56); --pv-text-3: rgba(0, 0, 0, .36);
+    --pv-blue: #007aff;
+  }
+}
+
+.rain-studio .pv-edit .pv-mono, .rain-studio .pv-edit .mono { font-family: var(--pv-mono); font-variant-numeric: tabular-nums; }
+.rain-studio .pv-edit button { font-family: var(--pv-font); }
+.rain-studio .pv-edit :focus-visible { outline: 2px solid var(--pv-blue); outline-offset: 2px; }
+
+/* Botões: um só idioma de pressionar em toda a tela. */
+.rain-studio .pv-edit button:not(:disabled):active { transform: scale(.97); }
+.rain-studio .pv-edit button { transition: transform 140ms var(--pv-ease), background-color 150ms ease, color 150ms ease, border-color 150ms ease; }
+
+/* ====================== A · barra de controle ====================== */
+.rain-studio .pv-edit .pv-bar {
+  position: relative; z-index: 5; flex: none;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px;
+  height: 56px; padding: 0 12px 0 14px;
+  background: color-mix(in srgb, var(--pv-panel) 78%, transparent);
+  backdrop-filter: blur(20px) saturate(140%);
+  border-bottom: 1px solid var(--pv-hair);
+}
+.rain-studio .pv-edit.is-ambient-mode .pv-bar {
+  --pv-panel: #171b1a;
+  --pv-raised: #222827;
+  --pv-well: #111514;
+  --pv-hair: rgba(127, 208, 189, .14);
+  --pv-hair-2: rgba(127, 208, 189, .22);
+  --pv-text: rgba(235, 245, 242, .94);
+  --pv-text-2: rgba(235, 245, 242, .68);
+  --pv-text-3: rgba(235, 245, 242, .45);
+  background: #171b1a;
+  border-bottom-color: rgba(127, 208, 189, .16);
+}
+.rain-studio .pv-edit .pv-bar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rain-studio .pv-edit .pv-mode-switch {
+  display: inline-flex; align-items: center; padding: 2px; gap: 2px; flex: none;
+  border-radius: 9px; background: var(--pv-well); box-shadow: inset 0 0 0 1px var(--pv-hair-2);
+}
+.rain-studio .pv-edit .pv-mode-switch button {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; min-height: 26px; padding: 0 11px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--pv-text-2); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.rain-studio .pv-edit .pv-mode-switch button:hover:not(.is-active) { color: var(--pv-text); background: var(--pv-hair); }
+.rain-studio .pv-edit .pv-mode-switch button.is-active {
+  background: var(--pv-raised); color: var(--pv-text); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .35), inset 0 0 0 1px var(--pv-hair-2);
+}
+.rain-studio .pv-edit .pv-mode-switch button.is-active.is-ambient {
+  background: rgba(127, 208, 189, .18); color: #7fd0bd;
+  box-shadow: inset 0 0 0 1px rgba(127, 208, 189, .45);
+}
+.rain-studio .pv-edit .pv-mode-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: #7fd0bd; opacity: .75; flex: none;
+}
+.rain-studio .pv-edit .pv-mode-dot.is-playing {
+  background: #4ade80; opacity: 1; box-shadow: 0 0 8px rgba(74, 222, 128, .85);
+}
+.rain-studio .pv-edit .pv-transport.is-inactive { opacity: .48; }
+.rain-studio .pv-edit .pv-bar-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.rain-studio .pv-edit .pv-ghost, .rain-studio .pv-edit .pv-icon, .rain-studio .pv-edit .pv-primary, .rain-studio .pv-edit .pv-play {
+  border: 0; background: transparent; color: var(--pv-text-2); cursor: pointer; font-size: 13px; padding: 0; min-height: 0;
+}
+.rain-studio .pv-edit .pv-back { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px 0 6px; border-radius: 8px; border: 1px solid var(--pv-hair-2); flex: none; }
+.rain-studio .pv-edit .pv-title { display: grid; min-width: 0; line-height: 1.2; }
+.rain-studio .pv-edit .pv-title strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 600; color: var(--pv-text); }
+.rain-studio .pv-edit .pv-title small { color: var(--pv-text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rain-studio .pv-edit .pv-transport {
+  display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 14px 0 6px;
+  border: 1px solid var(--pv-hair); border-radius: 12px; background: color-mix(in srgb, var(--pv-raised) 55%, transparent);
+}
+.rain-studio .pv-edit .pv-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--pv-text); }
+.rain-studio .pv-edit .pv-icon:disabled { color: var(--pv-text-3); cursor: default; }
+.rain-studio .pv-edit .pv-play {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  background: var(--pv-raised); color: var(--pv-text); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 1px var(--pv-hair);
+}
+.rain-studio .pv-edit .pv-play svg { margin-left: 1px; }
+.rain-studio .pv-edit .pv-play[aria-busy="true"] { opacity: .6; }
+.rain-studio .pv-edit .pv-clock { margin-left: 10px; font-size: 15px; color: var(--pv-text-3); white-space: nowrap; }
+.rain-studio .pv-edit .pv-clock b { color: var(--pv-text); font-weight: 500; }
+.rain-studio .pv-edit .pv-meter { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
+.rain-studio .pv-edit .pv-meter-bars { display: grid; gap: 3px; width: clamp(64px, 7vw, 120px); }
+.rain-studio .pv-edit .pv-meter-bars span { position: relative; height: 4px; border-radius: 2px; background: var(--pv-hair-2); overflow: hidden; }
+.rain-studio .pv-edit .pv-meter-bars i {
+  position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0);
+  background: linear-gradient(90deg, #30d158 0 70%, #ffd60a 82%, #ff453a 96%);
+  background-size: clamp(64px, 7vw, 120px) 100%;
+}
+.rain-studio .pv-edit .pv-meter output { min-width: 50px; color: var(--pv-text-2); font-size: 12px; }
+.rain-studio .pv-edit .pv-sep { width: 1px; height: 22px; background: var(--pv-hair-2); margin: 0 4px; }
+.rain-studio .pv-edit .pv-primary {
+  height: 30px; padding: 0 16px; border-radius: 8px; background: var(--pv-blue); color: #fff; font-weight: 600; margin-left: 6px;
+}
+.rain-studio .pv-edit .pv-primary:disabled { opacity: .5; cursor: default; }
+.rain-studio .pv-edit .pv-menu-wrap { position: relative; }
+.rain-studio .pv-edit .pv-more { border-radius: 50%; border: 1px solid var(--pv-hair-2); }
+.rain-studio .pv-edit .pv-menu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 20;
+  display: grid; width: 236px; padding: 6px; border-radius: 12px;
+  background: color-mix(in srgb, var(--pv-raised) 92%, transparent); backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid var(--pv-hair-2); box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+  transform-origin: top right;
+  transition: opacity 160ms var(--pv-ease), transform 160ms var(--pv-ease);
+  @starting-style { opacity: 0; transform: scale(.96); }
+}
+.rain-studio .pv-edit .pv-menu[data-instant] { transition: none; }
+.rain-studio .pv-edit .pv-menu > button, .rain-studio .pv-edit .pv-menu-field {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 0 10px;
+  border: 0; border-radius: 7px; background: none; color: var(--pv-text); font-size: 13px; text-align: left;
+}
+.rain-studio .pv-edit .pv-menu > button:disabled { color: var(--pv-text-3); }
+.rain-studio .pv-edit .pv-menu-field { color: var(--pv-text-2); }
+.rain-studio .pv-edit .pv-menu-field select, .rain-studio .pv-edit .pv-menu-field input[type="range"] { max-width: 116px; min-width: 0; }
+.rain-studio .pv-edit .pv-menu-field select {
+  height: 26px; border-radius: 6px; border: 1px solid var(--pv-hair-2); background: var(--pv-panel); color: var(--pv-text); font-size: 12px; padding: 0 6px;
+}
+.rain-studio .pv-edit .pv-menu input[type="range"] { accent-color: var(--pv-blue); }
+.rain-studio .pv-edit .pv-check { color: var(--pv-blue); }
+.rain-studio .pv-edit .pv-menu hr { width: 100%; height: 1px; margin: 5px 0; border: 0; background: var(--pv-hair-2); }
+.rain-studio .pv-edit .pv-menu-versions { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 10px; }
+.rain-studio .pv-edit .pv-menu-versions:empty { display: none; }
+.rain-studio .pv-edit .pv-menu-versions button {
+  height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--pv-hair-2); background: none; color: var(--pv-text-2); font-size: 11.5px;
+}
+.rain-studio .pv-edit .pv-menu-versions button[aria-pressed="true"] { background: var(--pv-blue); border-color: var(--pv-blue); color: #fff; }
+@media (hover: hover) and (pointer: fine) {
+  .rain-studio .pv-edit .pv-icon:hover:not(:disabled), .rain-studio .pv-edit .pv-back:hover { background: var(--pv-hair); color: var(--pv-text); }
+  .rain-studio .pv-edit .pv-play:hover:not(:disabled) { background: color-mix(in srgb, var(--pv-raised) 80%, #fff 8%); }
+  .rain-studio .pv-edit .pv-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--pv-blue) 88%, #fff); }
+  .rain-studio .pv-edit .pv-menu > button:hover:not(:disabled) { background: var(--pv-blue); color: #fff; }
+}
+.rain-studio .pv-edit .pv-error { margin: 6px 14px 0; }
+
+/* ====================== corpo: B+C à esquerda, D à direita ====================== */
+.rain-studio .pv-edit .pv-workspace-stack {
+  position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden;
+}
+.rain-studio .pv-edit .pv-body {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--pv-inspector);
+  width: 100%; height: 100%; min-height: 0;
+}
+.rain-studio .pv-edit .pv-body.is-hidden {
+  visibility: hidden; pointer-events: none;
+}
+.rain-studio .pv-edit .pv-empty-callout {
+  display: grid; place-items: center; gap: 12px; text-align: center;
+}
+.rain-studio .pv-edit .pv-stage { display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
+.rain-studio .pv-edit .pv-stage-empty { display: grid; place-items: center; color: var(--pv-text-2); grid-template-rows: 1fr; }
+.rain-studio .pv-edit .pv-stage > .timeline-area { min-height: 0; }
+/* as camadas rolam dentro da timeline em vez de descer ao lado da gaveta */
+.rain-studio .pv-edit .timeline-compact .timeline-lanes { flex: 1; min-height: 0; }
+
+/* ====================== C · timeline ====================== */
+.rain-studio .pv-edit .timeline-area { position: relative; background: var(--pv-bg); }
+.rain-studio .pv-edit .timeline-navigation { border-bottom: 0; padding: 6px 10px 4px calc(var(--pv-headers) + 10px); background: var(--pv-bg); }
+.rain-studio .pv-edit .minimap-wrap { height: 26px; border-radius: 7px; overflow: hidden; background: var(--pv-well); box-shadow: inset 0 0 0 1px var(--pv-hair); }
+.rain-studio .pv-edit .timeline-zoom-controls { border-left: 0; gap: 2px; padding: 0 0 0 8px; }
+.rain-studio .pv-edit .timeline-zoom-controls button {
+  min-width: 26px; min-height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--pv-text-2);
+}
+.rain-studio .pv-edit .timeline-visible-span { color: var(--pv-text-3); font-family: var(--pv-mono); }
+.rain-studio .pv-edit .canvas-pane { background: var(--pv-bg); }
+.rain-studio .pv-edit .timeline-playhead { width: 1.5px; background: var(--pv-blue); box-shadow: none; will-change: left; }
+.rain-studio .pv-edit .timeline-playhead::before { left: -5.25px; width: 12px; height: 12px; background: var(--pv-blue); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); filter: none; }
+.rain-studio .pv-edit .timeline-playhead span { background: var(--pv-blue); color: #fff; font-family: var(--pv-mono); }
+
+/* barra de clipe flutuante (como o menu de seleção de texto do macOS) */
+.rain-studio .pv-edit .timeline-clip-actions.pv-float {
+  position: absolute; z-index: 3; display: flex; align-items: center; gap: 0; height: 28px; padding: 0 4px; margin: 0;
+  border: 1px solid var(--pv-hair-2); border-radius: 8px;
+  background: color-mix(in srgb, var(--pv-raised) 90%, transparent); backdrop-filter: blur(16px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35); white-space: nowrap;
+  transition: opacity 160ms var(--pv-ease);
+  @starting-style { opacity: 0; }
+}
+.rain-studio .pv-edit .timeline-clip-actions.pv-float button {
+  height: 22px; padding: 0 9px; border: 0; border-radius: 5px; background: none; color: var(--pv-text); font-size: 12px;
+}
+.rain-studio .pv-edit .timeline-clip-actions.pv-float button + button { box-shadow: -1px 0 0 var(--pv-hair-2); border-radius: 0 5px 5px 0; }
+.rain-studio .pv-edit .timeline-clip-actions.pv-float button:disabled { color: var(--pv-text-3); }
+.rain-studio .pv-edit .timeline-clip-actions.pv-float span { padding: 0 8px; color: var(--pv-text-2); font-size: 11.5px; }
+@media (hover: hover) and (pointer: fine) {
+  .rain-studio .pv-edit .timeline-clip-actions.pv-float button:hover:not(:disabled) { background: var(--pv-hair); }
+  .rain-studio .pv-edit .timeline-zoom-controls button:hover:not(:disabled) { background: var(--pv-hair); color: var(--pv-text); }
+}
+
+/* ====================== B · cabeçalhos das camadas ====================== */
+.rain-studio .pv-edit .track-headers { width: var(--pv-headers); background: var(--pv-panel); border-right: 1px solid var(--pv-hair); }
+.rain-studio .pv-edit .timeline-track-ruler { background: var(--pv-panel) !important; border-bottom: 1px solid var(--pv-hair) !important; color: var(--pv-text-3) !important; font-size: 11px !important; }
+.rain-studio .pv-edit .timeline-lane-size button {
+  min-width: 22px; height: 20px; border: 0; border-radius: 5px; background: none; color: var(--pv-text-3); font-size: 11px; padding: 0 5px;
+}
+.rain-studio .pv-edit .track-header {
+  display: flex; flex-direction: column; justify-content: center; gap: 6px;
+  padding: 0 12px 0 16px; background: var(--pv-panel); border-bottom: 1px solid var(--pv-hair); box-shadow: none; transition: background-color 120ms ease;
+}
+.rain-studio .pv-edit .track-header.selected { background: var(--pv-raised); box-shadow: none; }
+.rain-studio .pv-edit .track-color-bar { display: block; width: 4px; border-radius: 0; opacity: .9; }
+.rain-studio .pv-edit .track-header.selected .track-color-bar { opacity: 1; width: 6px; }
+.rain-studio .pv-edit .pv-th-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rain-studio .pv-edit .pv-th-num { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; flex: none; color: #0b0c10; font-size: 11px; font-weight: 700; }
+.rain-studio .pv-edit .pv-th-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; color: var(--pv-text); }
+.rain-studio .pv-edit .pv-th-db { flex: none; font-size: 11.5px; color: var(--pv-text-2); }
+.rain-studio .pv-edit .pv-th-row { display: flex; align-items: center; gap: 5px; padding-left: 16px; }
+.rain-studio .pv-edit .pv-th-row .apple-slider { flex: 1; min-width: 0; }
+.rain-studio .pv-edit .pv-th-row .apple-slider-head, .rain-studio .pv-edit .pv-th-row .compact-val { display: none; }
+.rain-studio .pv-edit .track-header .ms-btn {
+  width: 22px; height: 20px; min-height: 0; padding: 0; border-radius: 6px; border: 1px solid var(--pv-hair-2);
+  background: transparent; color: var(--pv-text-2); font: 600 10.5px var(--pv-font); flex: none;
+}
+.rain-studio .pv-edit .track-header .ms-btn.mute-on { background: var(--pv-amber); border-color: var(--pv-amber); color: #1c1300; }
+.rain-studio .pv-edit .track-header .ms-btn.solo-on { background: var(--pv-blue); border-color: var(--pv-blue); color: #fff; }
+.rain-studio .pv-edit .track-header .pv-th-del { border-color: transparent; color: var(--pv-text-3); opacity: 0; }
+.rain-studio .pv-edit .track-header:hover .pv-th-del, .rain-studio .pv-edit .track-header .pv-th-del:focus-visible, .rain-studio .pv-edit .track-header:focus-within .pv-th-del { opacity: 1; }
+.rain-studio .pv-edit .track-header-tight .pv-th-row { display: none; }
+.rain-studio .pv-edit .track-header-tight > :not(:nth-child(-n+2)):not(.pv-th-top) { display: none; }
+
+
+/* ====================== E · gaveta de edição ====================== */
+/* Desde a 6.11.35 a edição mora no topo da aba Manual, sem cobrir a timeline. */
+.rain-studio .pv-edit .pv-drawer {
+  display: grid; gap: 10px; margin-bottom: 12px; padding: 10px; border-radius: 12px;
+  background: var(--pv-well); box-shadow: inset 0 0 0 1px var(--pv-hair); container-type: inline-size;
+}
+.rain-studio .pv-edit .pv-drawer-head { display: grid; }
+.rain-studio .pv-edit .pv-drawer-head .pv-seg { display: grid; grid-template-columns: repeat(3, 1fr); }
+.rain-studio .pv-edit .pv-drawer-head .pv-seg button { padding: 0 6px; }
+.rain-studio .pv-edit .pv-seg, .rain-studio .pv-edit .apple-segmented {
+  display: inline-flex; padding: 2px; border-radius: 9px; background: var(--pv-well); box-shadow: inset 0 0 0 1px var(--pv-hair);
+}
+.rain-studio .pv-edit .pv-seg button {
+  height: 26px; padding: 0 16px; border: 0; border-radius: 7px; background: none; color: var(--pv-text-2); font-size: 12.5px; white-space: nowrap;
+}
+.rain-studio .pv-edit .pv-seg button[aria-selected="true"] { background: var(--pv-raised); color: var(--pv-text); box-shadow: 0 1px 2px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--pv-hair-2); }
+.rain-studio .pv-edit .pv-drawer-body { min-width: 0;
+  transition: opacity 200ms var(--pv-ease); @starting-style { opacity: 0; } }
+.rain-studio .pv-edit .pv-rain { display: grid; gap: 12px; }
+.rain-studio .pv-edit .pv-pads { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.rain-studio .pv-edit .pv-drawer .pv-pads .rain-pad { aspect-ratio: auto; height: 112px; }
+@container (max-width: 260px) { .rain-studio .pv-edit .pv-spectrum { grid-template-columns: 1fr; } }
+.rain-studio .pv-edit .pv-spectrum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rain-studio .pv-edit .pv-spectrum .rain-pad { aspect-ratio: 1; min-height: 0; }
+.rain-studio .pv-edit .pv-faders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; height: 128px; }
+.rain-studio .pv-edit .pv-fader {
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr); justify-items: center; gap: 8px; padding: 12px 8px;
+  border-radius: 10px; background: var(--pv-panel); box-shadow: inset 0 0 0 1px var(--pv-hair); min-height: 0;
+}
+.rain-studio .pv-edit .pv-fader strong { font-size: 12.5px; font-weight: 600; }
+.rain-studio .pv-edit .pv-fader output { padding: 2px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--pv-hair-2); font-size: 11.5px; color: var(--pv-text); }
+.rain-studio .pv-edit .pv-fader-track { display: grid; place-items: center; min-height: 0; height: 100%; }
+.rain-studio .pv-edit .pv-fader input[type="range"] {
+  writing-mode: vertical-lr; direction: rtl; appearance: none; -webkit-appearance: none;
+  width: 8px; height: 100%; min-height: 48px; margin: 0; border-radius: 4px; cursor: ns-resize;
+  background: linear-gradient(to top, #4b9fbf var(--pv-fill), var(--pv-hair-2) var(--pv-fill));
+}
+.rain-studio .pv-edit .pv-fader input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 26px; height: 10px; border-radius: 4px; background: #e8e8ed;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .5), inset 0 -1px 0 rgba(0, 0, 0, .15);
+}
+
+/* XY pads no estilo das imagens: poço escuro, grade fina, ponto branco com halo azul */
+.rain-studio .pv-edit .pv-drawer .rain-padwrap { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-height: 0; }
+.rain-studio .pv-edit .pv-drawer .rain-pad-caption { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.rain-studio .pv-edit .pv-drawer .rain-pad-caption strong { font-weight: 600; color: var(--pv-text); }
+.rain-studio .pv-edit .pv-drawer .rain-pad-caption span { color: var(--pv-text-3); font: 11.5px var(--pv-mono); }
+.rain-studio .pv-edit .pv-drawer .rain-pad {
+  height: auto; min-height: 0; aspect-ratio: 4 / 3; border-radius: 10px; border: 0;
+  background:
+    linear-gradient(var(--pv-hair) 1px, transparent 1px) 0 0 / 100% 12.5%,
+    linear-gradient(90deg, var(--pv-hair) 1px, transparent 1px) 0 0 / 12.5% 100%,
+    var(--pv-well);
+  box-shadow: inset 0 0 0 1px var(--pv-hair-2);
+}
+.rain-studio .pv-edit .pv-drawer .rain-pad .rain-cross-x, .rain-studio .pv-edit .pv-drawer .rain-pad .rain-cross-y { background: color-mix(in srgb, var(--pv-blue) 45%, transparent); }
+.rain-studio .pv-edit .pv-drawer .rain-pad .rain-pad-dot {
+  width: 18px; height: 18px; background: #fff; border: 3px solid var(--pv-blue);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--pv-blue) 22%, transparent);
+}
+.rain-studio .pv-edit .pv-drawer .rain-pad:active .rain-pad-dot { box-shadow: 0 0 0 12px color-mix(in srgb, var(--pv-blue) 18%, transparent); }
+.rain-studio .pv-edit .pv-drawer .rain-axis-x, .rain-studio .pv-edit .pv-drawer .rain-axis-y { color: var(--pv-text-3); font-size: 11px; }
+.rain-studio .pv-edit .pv-drawer .rain-interval-automation { color: var(--pv-text-2); }
+.rain-studio .pv-edit .pv-drawer .rain-interval-automation summary { cursor: pointer; color: var(--pv-text); padding: 4px 0 10px; }
+
+/* ====================== D · inspetor ====================== */
+.rain-studio .pv-edit .pv-inspector { display: flex; min-height: 0; min-width: 0; background: var(--pv-panel); border-left: 1px solid var(--pv-hair); }
+.rain-studio .pv-edit .rain-mix-dock {
+  width: 100%; max-height: none; border: 0; border-radius: 0; background: transparent; flex: 1; min-height: 0;
+}
+.rain-studio .pv-edit .rain-mix-dock .dock-resizer { display: none; }
+.rain-studio .pv-edit .dock-head { display: grid; gap: 10px; padding: 16px 16px 12px; border-bottom: 1px solid var(--pv-hair); }
+.rain-studio .pv-edit .pv-insp-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rain-studio .pv-edit .pv-insp-head .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.rain-studio .pv-edit .pv-insp-head strong { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 600; }
+.rain-studio .pv-edit .pv-insp-head .btn {
+  height: 24px; min-height: 0; padding: 0 9px; border-radius: 7px; border: 1px solid var(--pv-hair-2); background: none; color: var(--pv-text-2); font-size: 11.5px;
+}
+.rain-studio .pv-edit .pv-insp-head .ab-toggle-btn.active { background: var(--pv-amber); border-color: var(--pv-amber); color: #1c1300; }
+.rain-studio .pv-edit .pv-insp-head .pv-insp-reset { width: 26px; padding: 0; display: grid; place-items: center; border-color: transparent; }
+.rain-studio .pv-edit .pv-recording { display: grid; gap: 4px; }
+.rain-studio .pv-edit .pv-recording select {
+  width: 100%; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--pv-hair-2); background: var(--pv-raised);
+  color: var(--pv-text); font: 12px var(--pv-mono);
+}
+.rain-studio .pv-edit .pv-recording small { color: var(--pv-text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rain-studio .pv-edit .apple-segmented.full { display: flex; width: 100%; }
+.rain-studio .pv-edit .apple-segmented-btn { color: var(--pv-text-2); font-size: 12.5px; min-height: 26px; }
+.rain-studio .pv-edit .apple-segmented-btn.active { color: var(--pv-text); }
+.rain-studio .pv-edit .apple-segmented-pill { background: var(--pv-raised); box-shadow: 0 1px 2px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--pv-hair-2); border-radius: 7px; }
+.rain-studio .pv-edit .dock-body { padding: 4px 16px 24px; }
+.rain-studio .pv-edit .plugin-card {
+  margin: 0; padding: 16px 0; border: 0; border-radius: 0; background: none; box-shadow: none; border-bottom: 1px solid var(--pv-hair);
+}
+.rain-studio .pv-edit .plugin-card:last-child { border-bottom: 0; }
+.rain-studio .pv-edit .plugin-card-head { padding: 0 0 10px; border: 0; background: none; }
+.rain-studio .pv-edit .plugin-card-head strong, .rain-studio .pv-edit .plugin-card-head .field-label { font-size: 13px; font-weight: 600; color: var(--pv-text); text-transform: none; letter-spacing: 0; }
+.rain-studio .pv-edit .plugin-card-body { padding: 0; display: grid; gap: 12px; }
+.rain-studio .pv-edit .plugin-led { display: none; }
+.rain-studio .pv-edit .plugin-card.bypassed .plugin-card-body { opacity: .45; }
+.rain-studio .pv-edit .apple-slider-label { color: var(--pv-text-2); font-size: 12px; }
+.rain-studio .pv-edit .apple-slider-val { color: var(--pv-text); font-family: var(--pv-mono); font-size: 12px; }
+.rain-studio .pv-edit .preset-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.rain-studio .pv-edit .preset-btn {
+  height: 28px; min-height: 0; padding: 0 12px; border-radius: 999px; border: 1px solid var(--pv-hair-2); background: none; color: var(--pv-text); font-size: 12.5px;
+}
+.rain-studio .pv-edit .eq-mini-grid { gap: 10px; }
+@media (hover: hover) and (pointer: fine) {
+  .rain-studio .pv-edit .preset-btn:hover { background: var(--pv-hair); }
+  .rain-studio .pv-edit .track-header:hover:not(.selected) { background: color-mix(in srgb, var(--pv-raised) 50%, var(--pv-panel)); }
+  }
+
+/* ====================== responsivo ====================== */
+@media (max-width: 1280px) {
+  .pv-edit { --pv-inspector: 288px; --pv-headers: 196px; }
+  .pv-meter { display: none; }
+  .pv-faders { grid-template-columns: repeat(3, minmax(60px, 80px)); padding-left: 16px; }
+}
+@media (max-width: 1100px) {
+  .rain-studio .pv-edit .pv-bar { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .rain-studio .pv-edit .pv-clock { font-size: 13px; }
+  .rain-studio .pv-edit .pv-rain { grid-template-columns: 1fr; }
+  .rain-studio .pv-edit .pv-faders { border-left: 0; padding-left: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rain-studio .pv-edit .pv-fader input[type="range"] { min-height: 64px; }
+}
+@media (max-width: 960px) {
+  .rain-studio .pv-edit { --pv-headers: 152px; }
+  .rain-studio .pv-edit .pv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .rain-studio .pv-edit .pv-inspector { max-height: 42vh; border-left: 0; border-top: 1px solid var(--pv-hair); }
+  .rain-studio .pv-edit .pv-title small, .rain-studio .pv-edit .pv-back { font-size: 12px; }
+  .rain-studio .pv-edit .pv-th-row .apple-slider { display: none; }
+  .rain-studio .pv-edit .pv-spectrum { grid-template-columns: 1fr; }
+}
+
+/* Movimento reduzido: só esmaecer. */
+:root.lg-reduce-motion .pv-edit * { transition-property: opacity, background-color, color, border-color !important; }
+:root.lg-reduce-motion .pv-menu { transform: none !important; }
+.rain-studio .pv-edit .apple-segmented-btn, .rain-studio .pv-edit .apple-segmented-btn[aria-pressed] { border: 0; background: transparent; min-height: 26px; padding: 0 8px; }
+.rain-studio .pv-edit .apple-segmented { border: 0; }
+
+/* alça de altura de cada faixa (6.11.35) */
+.rain-studio .pv-edit .track-header { position: relative; }
+.rain-studio .pv-edit .pv-th-resize { position: absolute; left: 0; right: 0; bottom: -3px; height: 7px; z-index: 3; cursor: ns-resize; touch-action: none; }
+.rain-studio .pv-edit .pv-th-resize::after { content: ""; position: absolute; left: 40%; right: 40%; top: 3px; height: 2px; border-radius: 1px; background: transparent; transition: background-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .rain-studio .pv-edit .pv-th-resize:hover::after { background: var(--pv-blue); } }
+
+/* menu do botão direito na camada (6.11.35) */
+.rain-studio .pv-ctx {
+  position: fixed; z-index: 60; display: grid; gap: 2px; width: 280px; padding: 6px; border-radius: 12px;
+  background: var(--pv-raised); box-shadow: 0 12px 32px rgba(0, 0, 0, .45), inset 0 0 0 1px var(--pv-hair-2);
+  transform-origin: top left; transition: opacity 150ms cubic-bezier(.23, 1, .32, 1), transform 150ms cubic-bezier(.23, 1, .32, 1);
+  @starting-style { opacity: 0; transform: scale(.97); }
+}
+.rain-studio .pv-ctx-title { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; color: var(--pv-text-2); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rain-studio .pv-ctx-title b { display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 5px; background: var(--pv-well); color: var(--pv-text); font-size: 11px; }
+.rain-studio .pv-ctx > button { height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--pv-text); font-size: 13px; text-align: left; }
+.rain-studio .pv-ctx > button:disabled { opacity: .4; }
+.rain-studio .pv-ctx > button:focus-visible { outline: 2px solid var(--pv-blue); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .rain-studio .pv-ctx > button:hover:not(:disabled) { background: var(--pv-blue); color: #fff; } }
+.rain-studio .pv-ctx .pv-ctx-danger { color: #ff6b6b; }
+.rain-studio .pv-ctx hr { margin: 3px 4px; border: 0; border-top: 1px solid var(--pv-hair); }
+.rain-studio .pv-ctx-form { display: grid; gap: 8px; padding: 2px 6px 6px; font-size: 12.5px; color: var(--pv-text-2); }
+.rain-studio .pv-ctx-form label { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
+.rain-studio .pv-ctx-form label > span { display: flex; align-items: center; gap: 4px; }
+.rain-studio .pv-ctx-form label > button { grid-column: 1 / -1; }
+.rain-studio .pv-ctx-form input, .rain-studio .pv-ctx-form textarea {
+  border: 0; border-radius: 7px; background: var(--pv-well); color: var(--pv-text); box-shadow: inset 0 0 0 1px var(--pv-hair-2); font: inherit;
+}
+.rain-studio .pv-ctx-form input { width: 64px; height: 26px; padding: 0 6px; }
+.rain-studio .pv-ctx-form textarea { resize: vertical; padding: 8px; }
+.rain-studio .pv-ctx-form button { height: 28px; border: 0; border-radius: 7px; background: var(--pv-blue); color: #fff; font-size: 12.5px; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
+.rain-studio .pv-ctx-form button:active:not(:disabled) { transform: scale(.97); }
+.rain-studio .pv-ctx-form button:disabled { opacity: .45; }
+
+/* 7.2: na coluna lateral da v7 as três bandas do espectro ficam empilhadas (lado a lado elas se sobrepunham). */
+.rain-studio .pv-edit .pv-v7-sidebar-body .pv-spectrum { grid-template-columns: 1fr; }
+.rain-studio .pv-edit .pv-v7-sidebar-body .pv-spectrum .rain-pad { aspect-ratio: 2 / 1; }

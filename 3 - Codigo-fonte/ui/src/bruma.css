@@ -1,0 +1,55 @@
+.start,.desk{color-scheme:light dark;--ink:light-dark(#15263d,#f2f7ff);--sub:light-dark(#485e76,#aec2da);--glass:light-dark(#ffffff8a,#b6d8ff12);--edge:light-dark(#ffffffcf,#d3eaff24);--line:light-dark(#3464921e,#d3eaff21);--base:light-dark(#eef5fe,#101c2b);--tint:light-dark(#bfdef9,#173655);color:var(--ink);background:radial-gradient(ellipse at 0 20%,var(--tint),transparent 62%),var(--base);height:100%;font-size:15px}
+.start{display:grid;grid-template-columns:clamp(180px,17vw,268px) 1fr}
+.start aside{display:flex;flex-direction:column;gap:6px;padding:36px 16px 22px;background:linear-gradient(155deg,var(--glass),transparent 60%,var(--glass)),color-mix(in srgb,var(--tint),transparent 38%);border:1px solid var(--edge);border-radius:0 26px 26px 0;box-shadow:0 12px 40px #123d6b10}
+.brand,.row,.start button,.desk>header button,.inspect nav button,.desk dialog button{display:flex;align-items:center;gap:12px}
+.brand{font-size:clamp(16px,1.35vw,23px);font-weight:600;letter-spacing:-.045em;margin:0 auto 44px}
+.start button,.desk>header button,.inspect nav button,.desk dialog button{font:inherit;border:1px solid var(--edge);color:inherit;background:var(--glass);padding:9px 17px;border-radius:25px;cursor:pointer;transition:transform 130ms cubic-bezier(.23,1,.32,1),background-color 140ms ease}
+.start aside>button{font-size:16px;background:transparent;border-color:transparent;text-align:left;padding:13px 15px;border-radius:16px;gap:15px}
+.start aside>button[aria-current=true],.inspect nav button[aria-pressed=true]{background:var(--glass);box-shadow:inset 0 1px 3px var(--edge),0 3px 13px #14476b0c;border-color:var(--edge)}
+.start main{overflow:auto;padding:clamp(22px,3.2vw,60px);min-width:0}
+.start h1,.start h2,.start p{margin:0;font-weight:500;letter-spacing:-.036em}
+.start h1{font-size:clamp(28px,3vw,52px);font-weight:400}
+.start h2{font-size:clamp(21px,1.75vw,31px);margin:1.3em 0 .65em}
+.row{justify-content:space-between;flex-wrap:wrap}
+.start main>.row{margin:0 0 24px}
+.start .vale{background:linear-gradient(90deg,#02173069,transparent 70%),url(/Vale.webp) center/cover;border-radius:28px;color:white;display:flex;align-items:flex-start;justify-content:center;flex-direction:column;gap:30px;padding:4.5%;min-height:clamp(245px,36vh,470px);box-shadow:0 10px 32px #0c376718}
+.vale div{font-size:clamp(34px,3.7vw,69px);line-height:1.04;letter-spacing:-.045em}
+.start button.blue,.desk button.blue{color:white;background:linear-gradient(160deg,#108bff,#075fe1);border-color:#61b7ff9e;box-shadow:0 3px 12px #015ae42e,inset 0 1px 1px #ffffff40;font-weight:550;padding:11px 22px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.tiles button{border-radius:19px;padding:0 0 14px;align-items:flex-start;flex-direction:column;overflow:hidden;gap:4px;box-shadow:0 8px 22px #103e6d09}
+.tiles span{width:100%;aspect-ratio:1.83;border-radius:17px;background:url(/Cenas.webp) no-repeat;background-size:200% 200%;margin-bottom:8px}
+.tiles b,.tiles small,.start aside small{padding:0 14px;text-align:left;font-weight:500}
+.start p,.start small{color:var(--sub);letter-spacing:0}
+.start p{margin:12px 0;overflow-wrap:anywhere}
+.start .entry{display:flex;gap:14px;align-items:center;border-radius:0;width:100%;padding:16px 6px;background:transparent;border:none;border-bottom:1px solid var(--line)}
+.entry small{margin-left:auto}
+.start dialog,.desk dialog{background:color-mix(in srgb,var(--base) 89%,transparent);border:1px solid var(--edge);backdrop-filter:blur(18px);color:var(--ink);padding:28px;border-radius:26px;width:min(620px,94vw);box-shadow:0 32px 100px #0011274d}
+dialog::backdrop{background:#071b3850}
+.start form,.desk dialog form{display:grid;gap:22px}
+.start form h2{margin:0}
+.start form label{font-size:13px;font-weight:550}
+.start input:not([type=checkbox]),.start select,.start textarea,.desk dialog input{display:block;width:100%;margin-top:7px;border:1px solid var(--line);padding:11px;border-radius:12px;font:400 15px "Segoe UI";background:var(--glass);color:inherit}
+.start select option{background:var(--base)}
+.start textarea{resize:vertical;min-height:83px}
+.start [role=alert]{color:light-dark(#ae242b,#ffafa7)}
+@media(hover:hover) and (pointer:fine){.start button:hover,.desk>header button:hover,.inspect nav button:hover{background-color:var(--edge);box-shadow:0 3px 15px #23578216}}
+.start button:active,.desk button:active{transform:scale(.97)}
+.start button:disabled,.desk button:disabled{opacity:.55;cursor:default}
+@media(max-width:1050px){.tiles{grid-template-columns:repeat(2,1fr)}.brand img{width:30px}.start aside{padding:26px 9px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.start button:active,.desk button:active{transform:none}}
+@scope (html[data-mode=light]){
+:root{--bg-canvas:#edf5fd;--bg-surface:#f3f8fe;--bg-raised:#fff;--bg-deep:#e6eff9;--bg-frosted:#f5faff;--bg-frosted-card:#fff;--text-primary:#182c42;--text-secondary:#395570;--text-muted:#4f6781;--border-hairline:#294c7224;--border-specular:#294c7238;--accent-ink:#0868bf;--accent-blue:#0069d9;--status-success:#007653}
+.modal-card{color-scheme:light}
+}
+@scope (html[data-mode=light]){
+.modal-backdrop .modal-card{background:#f4f8ff!important;color:#182c42;border-radius:22px;border-color:white;box-shadow:0 18px 90px #00163445}
+.modal-backdrop .vault-box,.modal-backdrop .panel,.modal-card .settings-modal-head,.modal-card .settings-sections,.modal-card .settings-footer,.modal-card .model-row,.modal-card .model-select,.modal-card .input,.modal-card .segmented{background:#e2edf9;color:#152b41}
+.modal-card .btn,.inspect .btn,.inspect textarea,.inspect input:not([type=range]),.inspect select{background:#f9fcff;color:#152b41;border:1px solid #2a527329}
+.modal-card .btn.btn-primary,.inspect .btn.btn-primary{background:#076cdf;color:white}
+.modal-card .btn:enabled:hover,.inspect .btn:enabled:hover{background:#d7e9ff;color:#0756ae}
+.modal-card .model-note,.modal-card .field-hint,.modal-card .field-label,.modal-card .panel-title,.modal-card .team-name{color:#294865}
+.modal-card .mono{color:#155087!important}
+.modal-card .btn.btn-primary:enabled:hover{color:white;background:#035bc0}
+}
+
+@scope (html[data-mode=light]){.start aside .file-menu-trigger{color:var(--ink)}.modal-backdrop{background:#06192d80!important}.modal-card .btn:disabled{opacity:.55}}

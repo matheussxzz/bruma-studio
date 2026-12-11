@@ -1,0 +1,610 @@
+/* ============================================================================
+   Bruma Studio v7 · TimelineStage (Ambient Town Dark + Adobe Audition Tracks)
+   Palette: #202424 canvas · #1b1f1d headers/ruler · #2a312f grid · #7fd0bd mint
+   ============================================================================ */
+
+.timeline-area.at-timeline,
+.rain-studio .pv-edit .timeline-area.at-timeline {
+  --tl-bg: #202424;
+  --tl-bg-alt: #1c201f;
+  --tl-header: #1b1f1d;
+  --tl-header-row: #222725;
+  --tl-header-hover: #282f2c;
+  --tl-header-selected: #253430;
+  --tl-sunken: #141816;
+  --tl-raised: #282f2d;
+  --tl-grid: #2a312f;
+  --tl-border: #131715;
+  --tl-hair: rgba(226, 231, 228, 0.08);
+  --tl-hair-2: rgba(226, 231, 228, 0.14);
+  --tl-text: #e5ecea;
+  --tl-text-2: #9aa8a4;
+  --tl-text-3: #6c7a75;
+  --tl-accent: #7fd0bd;
+  --tl-accent-strong: #96e2cf;
+  --tl-accent-ink: #0f1615;
+  --tl-blue-clock: #3ea6ff;
+  --tl-mute: #e07a6a;
+  --tl-solo: #e0c05a;
+  --tl-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --tl-ui: "Jost Variable", "Jost", "SF Pro Text", "Inter", "Segoe UI Variable", system-ui, sans-serif;
+
+  /* Tokens read by TimelineStage canvas */
+  --timeline-lane: #202424;
+  --timeline-lane-alt: #1c201f;
+  --timeline-ruler: #1b1f1d;
+  --timeline-grid: #2a312f;
+  --timeline-label: #9aa8a4;
+  --rain-well: #161a18;
+  --rain-line: #2a312f;
+  --rain-text: #e5ecea;
+  --rain-accent: #7fd0bd;
+  --rain-accent-ink: #0f1615;
+  --pv-headers: clamp(206px, 16.5vw, 256px);
+
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--tl-bg);
+  color: var(--tl-text);
+  font-family: var(--tl-ui);
+}
+
+/* ==================== TOP NAVIGATION / MINIMAP / CLOCK ==================== */
+.timeline-area.at-timeline .timeline-navigation,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--tl-header);
+  border-bottom: 1px solid var(--tl-grid);
+  flex: none;
+}
+
+/* Blue editable cursor clock (Audition style, preserved) */
+.timeline-area.at-timeline .timeline-timecode,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-timecode {
+  width: 124px;
+  height: 28px;
+  min-height: 28px;
+  flex: none;
+  margin-right: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--tl-grid);
+  border-radius: 5px;
+  background: var(--tl-sunken);
+  color: var(--tl-blue-clock);
+  font-family: var(--tl-mono);
+  font-size: 15.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  text-align: center;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.timeline-area.at-timeline .timeline-timecode:hover,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-timecode:hover {
+  border-color: rgba(62, 166, 255, 0.45);
+  background: #101413;
+}
+
+.timeline-area.at-timeline .timeline-timecode:focus,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-timecode:focus {
+  outline: none;
+  border-color: var(--tl-blue-clock);
+  box-shadow: 0 0 0 2px rgba(62, 166, 255, 0.22);
+  background: #0d1110;
+}
+
+.timeline-area.at-timeline .minimap-wrap,
+.rain-studio .pv-edit .timeline-area.at-timeline .minimap-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--tl-sunken);
+  border: 1px solid var(--tl-grid);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.timeline-area.at-timeline .timeline-zoom-controls,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 0 0 6px;
+  border-left: 1px solid var(--tl-grid);
+  flex: none;
+}
+
+.timeline-area.at-timeline .timeline-zoom-controls button,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-zoom-controls button {
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--tl-hair-2);
+  border-radius: 4px;
+  background: var(--tl-header-row);
+  color: var(--tl-text-2);
+  font-family: var(--tl-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.timeline-area.at-timeline .timeline-zoom-controls button[aria-label],
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-zoom-controls button[aria-label] {
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 5px;
+}
+
+.timeline-area.at-timeline .timeline-zoom-controls button:hover:not(:disabled),
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-zoom-controls button:hover:not(:disabled) {
+  background: var(--tl-raised);
+  border-color: rgba(127, 208, 189, 0.45);
+  color: var(--tl-text);
+}
+
+.timeline-area.at-timeline .timeline-zoom-controls button:disabled,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-zoom-controls button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.timeline-area.at-timeline .timeline-visible-span,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-visible-span {
+  padding: 0 4px;
+  color: var(--tl-accent);
+  font-family: var(--tl-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== TRACK HEADERS (ADOBE AUDITION STYLE) ==================== */
+.timeline-area.at-timeline .track-headers,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-headers {
+  width: var(--pv-headers);
+  flex-shrink: 0;
+  background: var(--tl-header);
+  border-right: 1px solid var(--tl-grid);
+}
+
+.timeline-area.at-timeline .timeline-track-ruler,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-track-ruler {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 8px !important;
+  background: var(--tl-header) !important;
+  border-bottom: 1px solid var(--tl-grid) !important;
+  color: var(--tl-text-2) !important;
+  font-size: 10px !important;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.timeline-area.at-timeline .tl-ruler-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.timeline-area.at-timeline .tl-ruler-count {
+  font-family: var(--tl-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--tl-accent);
+  background: rgba(127, 208, 189, 0.12);
+  border: 1px solid rgba(127, 208, 189, 0.28);
+  border-radius: 3px;
+  padding: 0 5px;
+  line-height: 15px;
+}
+
+.timeline-area.at-timeline .timeline-lane-size,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-lane-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.timeline-area.at-timeline .timeline-lane-size button,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-lane-size button {
+  min-width: 19px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--tl-text-2);
+  font-family: var(--tl-mono);
+  font-size: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.timeline-area.at-timeline .timeline-lane-size button:hover:not(:disabled),
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-lane-size button:hover:not(:disabled) {
+  background: var(--tl-raised);
+  border-color: var(--tl-hair-2);
+  color: var(--tl-text);
+}
+
+.timeline-area.at-timeline .timeline-add-layer,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-add-layer {
+  width: 20px;
+  height: 19px;
+  min-height: 19px;
+  padding: 0;
+  border: 1px solid rgba(127, 208, 189, 0.35);
+  border-radius: 4px;
+  background: rgba(127, 208, 189, 0.12);
+  color: var(--tl-accent);
+  font-family: var(--tl-mono);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.timeline-area.at-timeline .timeline-add-layer:hover:not(:disabled),
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-add-layer:hover:not(:disabled) {
+  background: var(--tl-accent);
+  color: var(--tl-accent-ink);
+}
+
+/* Individual Track Header */
+.timeline-area.at-timeline .track-header,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px 5px 12px;
+  background: var(--tl-header-row);
+  border-bottom: 1px solid var(--tl-grid);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color 110ms ease;
+}
+
+.timeline-area.at-timeline .track-header:hover:not(.selected),
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header:hover:not(.selected) {
+  background: var(--tl-header-hover);
+}
+
+.timeline-area.at-timeline .track-header.selected,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header.selected {
+  background: var(--tl-header-selected);
+  box-shadow: inset 0 0 0 1px rgba(127, 208, 189, 0.25);
+}
+
+.timeline-area.at-timeline .track-header.is-muted,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header.is-muted {
+  opacity: 0.65;
+}
+
+.timeline-area.at-timeline .track-color-bar,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-color-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  opacity: 0.92;
+  transition: width 110ms ease;
+}
+
+.timeline-area.at-timeline .track-header.selected .track-color-bar,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header.selected .track-color-bar {
+  width: 5px;
+  opacity: 1;
+}
+
+.timeline-area.at-timeline .pv-th-top,
+.rain-studio .pv-edit .timeline-area.at-timeline .pv-th-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Crisp Adobe Audition zero-padded monospace index: 01, 02, 03... */
+.timeline-area.at-timeline .pv-th-num,
+.rain-studio .pv-edit .timeline-area.at-timeline .pv-th-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  flex: none;
+  font-family: var(--tl-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  background: var(--tl-sunken);
+  border: 1px solid currentColor;
+}
+
+.timeline-area.at-timeline .pv-th-name,
+.rain-studio .pv-edit .timeline-area.at-timeline .pv-th-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tl-text);
+  line-height: 1.2;
+}
+
+.timeline-area.at-timeline .pv-th-db,
+.rain-studio .pv-edit .timeline-area.at-timeline .pv-th-db {
+  flex: none;
+  font-family: var(--tl-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--tl-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-area.at-timeline .pv-th-row,
+.rain-studio .pv-edit .timeline-area.at-timeline .pv-th-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 0;
+}
+
+.timeline-area.at-timeline .pv-th-row .apple-slider,
+.rain-studio .pv-edit .timeline-area.at-timeline .pv-th-row .apple-slider {
+  flex: 1;
+  min-width: 0;
+}
+
+.timeline-area.at-timeline .pv-th-row .apple-slider-head,
+.timeline-area.at-timeline .pv-th-row .compact-val,
+.rain-studio .pv-edit .timeline-area.at-timeline .pv-th-row .apple-slider-head,
+.rain-studio .pv-edit .timeline-area.at-timeline .pv-th-row .compact-val {
+  display: none;
+}
+
+.timeline-area.at-timeline .pv-th-row .apple-slider-track {
+  background: #131715;
+  height: 4px;
+}
+
+.timeline-area.at-timeline .pv-th-row .apple-slider-thumb {
+  width: 11px;
+  height: 11px;
+  background: #e5ecea;
+}
+
+.timeline-area.at-timeline .track-header .ms-btn,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header .ms-btn {
+  width: 21px;
+  height: 19px;
+  min-height: 19px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid var(--tl-grid);
+  background: var(--tl-sunken);
+  color: var(--tl-text-2);
+  font-family: var(--tl-mono);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+}
+
+.timeline-area.at-timeline .track-header .ms-btn:hover,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header .ms-btn:hover {
+  background: var(--tl-raised);
+  color: var(--tl-text);
+  border-color: var(--tl-hair-2);
+}
+
+.timeline-area.at-timeline .track-header .ms-btn.mute-on,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header .ms-btn.mute-on,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header .ms-btn.mute-on[aria-pressed="true"] {
+  background: var(--tl-mute);
+  border-color: var(--tl-mute);
+  color: #190f0e;
+}
+
+.timeline-area.at-timeline .track-header .ms-btn.solo-on,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header .ms-btn.solo-on,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header .ms-btn.solo-on[aria-pressed="true"] {
+  background: var(--tl-solo);
+  border-color: var(--tl-solo);
+  color: #191508;
+}
+
+.timeline-area.at-timeline .track-header .pv-th-del,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header .pv-th-del {
+  border-color: transparent;
+  background: transparent;
+  color: var(--tl-text-3);
+  opacity: 0;
+}
+
+.timeline-area.at-timeline .track-header:hover .pv-th-del,
+.timeline-area.at-timeline .track-header:focus-within .pv-th-del,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header:hover .pv-th-del,
+.rain-studio .pv-edit .timeline-area.at-timeline .track-header:focus-within .pv-th-del {
+  opacity: 1;
+}
+
+.timeline-area.at-timeline .track-header .pv-th-del:hover {
+  color: var(--tl-mute);
+  background: rgba(224, 122, 106, 0.14);
+}
+
+/* Metadata & clip count badge row */
+.timeline-area.at-timeline .pv-th-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--tl-mono);
+  font-size: 9.5px;
+  color: var(--tl-text-3);
+  line-height: 1.1;
+  min-width: 0;
+}
+
+.timeline-area.at-timeline .pv-th-clips {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(127, 208, 189, 0.09);
+  border: 1px solid rgba(127, 208, 189, 0.2);
+  color: var(--tl-text-2);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.timeline-area.at-timeline .pv-th-fx-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+
+.timeline-area.at-timeline .fx-pill {
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--tl-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  background: rgba(127, 208, 189, 0.1);
+  border: 1px solid rgba(127, 208, 189, 0.22);
+  color: var(--tl-accent);
+  white-space: nowrap;
+}
+
+.timeline-area.at-timeline .pv-th-resize:hover::after {
+  background: var(--tl-accent);
+}
+
+/* ==================== CANVAS PANE, PLAYHEAD, MARQUEE, FLOAT BAR ==================== */
+.timeline-area.at-timeline .canvas-pane,
+.rain-studio .pv-edit .timeline-area.at-timeline .canvas-pane {
+  background: var(--tl-bg);
+}
+
+.timeline-area.at-timeline .timeline-playhead,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-playhead {
+  width: 1.5px;
+  background: var(--tl-accent);
+  box-shadow: 0 0 8px rgba(127, 208, 189, 0.45);
+  will-change: left;
+}
+
+.timeline-area.at-timeline .timeline-playhead::before,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-playhead::before {
+  left: -5.25px;
+  width: 12px;
+  height: 12px;
+  background: var(--tl-accent);
+  clip-path: polygon(0 0, 100% 0, 100% 56%, 50% 100%, 0 56%);
+}
+
+.timeline-area.at-timeline .timeline-playhead span,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-playhead span {
+  background: var(--tl-accent);
+  color: var(--tl-accent-ink);
+  font-family: var(--tl-mono);
+  font-weight: 700;
+}
+
+.timeline-area.at-timeline .timeline-marquee {
+  background-color: rgba(127, 208, 189, 0.08);
+  background-image:
+    linear-gradient(90deg, rgba(127, 208, 189, 0.95) 50%, transparent 0),
+    linear-gradient(90deg, rgba(127, 208, 189, 0.95) 50%, transparent 0),
+    linear-gradient(0deg, rgba(127, 208, 189, 0.95) 50%, transparent 0),
+    linear-gradient(0deg, rgba(127, 208, 189, 0.95) 50%, transparent 0);
+}
+
+/* Floating clip actions toolbar */
+.timeline-area.at-timeline .timeline-clip-actions.pv-float,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-clip-actions.pv-float {
+  border: 1px solid rgba(127, 208, 189, 0.28);
+  border-radius: 6px;
+  background: rgba(24, 29, 27, 0.94);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+}
+
+.timeline-area.at-timeline .timeline-clip-actions.pv-float button,
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-clip-actions.pv-float button {
+  color: var(--tl-text);
+  font-family: var(--tl-ui);
+  font-size: 11.5px;
+}
+
+.timeline-area.at-timeline .timeline-clip-actions.pv-float button:hover:not(:disabled),
+.rain-studio .pv-edit .timeline-area.at-timeline .timeline-clip-actions.pv-float button:hover:not(:disabled) {
+  background: rgba(127, 208, 189, 0.15);
+  color: var(--tl-accent);
+}
+
+/* Duration popover & context menu inside Ambient Town theme */
+.timeline-area.at-timeline .pv-ctx {
+  background: #1d2220;
+  border: 1px solid rgba(127, 208, 189, 0.25);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  color: var(--tl-text);
+}
+
+.timeline-area.at-timeline .pv-ctx-form button {
+  background: var(--tl-accent);
+  color: var(--tl-accent-ink);
+  font-weight: 600;
+}
+
+/* Vertical Audition scrollbar rail */
+.timeline-area.at-timeline .timeline-vertical-rail {
+  background: var(--tl-header);
+  border-left: 1px solid var(--tl-grid);
+}
+
+.timeline-area.at-timeline .timeline-vertical-thumb {
+  background: rgba(127, 208, 189, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(127, 208, 189, 0.28);
+}
+
+.timeline-area.at-timeline .timeline-vertical-rail:hover .timeline-vertical-thumb,
+.timeline-area.at-timeline .timeline-vertical-rail.is-dragging .timeline-vertical-thumb {
+  background: rgba(127, 208, 189, 0.26);
+}

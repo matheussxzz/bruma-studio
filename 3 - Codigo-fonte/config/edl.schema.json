@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AudionStudioEDL",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "project_id",
+    "uniqueness_seed",
+    "total_duration_sec",
+    "sample_rate",
+    "target_lufs",
+    "true_peak_max_dbtp",
+    "tracks",
+    "chapter_markers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "enum": ["1.0.0", "3.0.0", "4.0.0"] },
+    "headphone_binaural": { "type": ["boolean", "null"] },
+    "creative_brief": { "type": ["object", "null"], "description": "Decisões criativas geradas para este vídeo (v4)" },
+    "project_id": { "type": "string", "format": "uuid" },
+    "uniqueness_seed": { "type": "integer", "minimum": 1 },
+    "total_duration_sec": { "type": "integer", "minimum": 60, "maximum": 86400 },
+    "sample_rate": { "enum": [44100, 48000] },
+    "target_lufs": { "type": "number", "minimum": -28.0, "maximum": -10.0 },
+    "true_peak_max_dbtp": { "type": "number", "minimum": -3.0, "maximum": -0.5 },
+    "cached_calibration_gain": { "type": ["number", "null"] },
+    "sensation": { "type": ["string", "null"] },
+    "tracks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "role", "gain_db", "pan", "segments"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_-]{2,40}$" },
+          "name": { "type": "string", "maxLength": 80 },
+          "role": {
+            "enum": ["base_ambience", "secondary_texture", "event_drama", "sub_room_tone"]
+          },
+          "color_token": {
+            "enum": ["rain_blue", "heavy_rain_indigo", "wind_teal", "thunder_amber", "nature_sage"]
+          },
+          "gain_db": { "type": "number", "minimum": -48.0, "maximum": 6.0 },
+          "pan": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+          "mute": { "type": "boolean", "default": false },
+          "solo": { "type": "boolean", "default": false },
+          "dsp_chain": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "highpass_hz": { "type": "number", "minimum": 20, "maximum": 500 },
+              "lowpass_hz": { "type": "number", "minimum": 100, "maximum": 20000 },
+              "anti_hiss_air_shelf_db": { "type": "number", "minimum": -6.0, "maximum": 0.0 },
+              "de_harsh_band_hz": { "type": "number", "minimum": 2000, "maximum": 12000 },
+              "de_harsh_cut_db": { "type": "number", "minimum": -6.0, "maximum": 0.0 },
+              "downward_expander_enabled": { "type": "boolean", "default": false },
+              "eq_3band": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "low_db": { "type": "number", "minimum": -12.0, "maximum": 12.0 },
+                  "mid_db": { "type": "number", "minimum": -12.0, "maximum": 12.0 },
+                  "high_db": { "type": "number", "minimum": -12.0, "maximum": 12.0 },
+                  "low_hz": { "type": "number", "minimum": 50, "maximum": 360 },
+                  "mid_hz": { "type": "number", "minimum": 400, "maximum": 4000 },
+                  "high_hz": { "type": "number", "minimum": 4500, "maximum": 16000 }
+                }
+              },
+              "reverb_mix": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+              "reverb_room_size": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+              "reverb_damping": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+              "window_occlusion_pct": { "type": "number", "minimum": 0.0, "maximum": 100.0 },
+              "stereo_width": { "type": "number", "minimum": 0.0, "maximum": 2.0 },
+              "distance_offset": { "type": "number", "minimum": -1, "maximum": 1 },
+              "wind_autopan_hz": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+              "wind_autopan_depth": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+              "tape_warmth_pct": { "type": "number", "minimum": 0.0, "maximum": 100.0 },
+              "de_clicker_enabled": { "type": "boolean" },
+              "bypass_all": { "type": "boolean" },
+              "eq_enabled": { "type": "boolean" },
+              "occlusion_enabled": { "type": "boolean" },
+              "reverb_enabled": { "type": "boolean" },
+              "reverb_pre_delay_ms": { "type": "number", "minimum": 0.0, "maximum": 60.0 },
+              "stereo_enabled": { "type": "boolean" },
+              "warmth_enabled": { "type": "boolean" },
+              "autopan_enabled": { "type": "boolean" },
+              "pan_automation": { "type": "array", "maxItems": 512, "items": { "type": "object", "required": ["time_sec", "pan"], "properties": { "time_sec": { "type": "number", "minimum": 0 }, "pan": { "type": "number", "minimum": -1, "maximum": 1 } } } },
+              "distance_automation": { "type": "array", "maxItems": 512, "items": { "type": "object", "required": ["time_sec", "distance"], "properties": { "time_sec": { "type": "number", "minimum": 0 }, "distance": { "type": "number", "minimum": 0, "maximum": 1 } } } },
+              "tone_automation": { "type": "array", "maxItems": 128, "items": { "type": "object", "required": ["time_sec", "bands"], "properties": { "time_sec": { "type": "number", "minimum": 0 }, "bands": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 1 } } } } } },
+              "spatial_enabled": { "type": "boolean" },
+              "slow_drift_enabled": { "type": "boolean" },
+              "slow_drift_depth_db": { "type": "number", "minimum": 0, "maximum": 4 },
+              "slow_drift_seed": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "segment_id",
+                "source_clip_id",
+                "source_start_sec",
+                "source_end_sec",
+                "timeline_start_sec",
+                "timeline_end_sec",
+                "remix_mode",
+                "crossfade_ms"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "segment_id": { "type": "string" },
+                "playback_trim": {
+                  "type": "object",
+                  "required": ["origin_id", "offset_sec", "duration_sec"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "origin_id": { "type": "string", "minLength": 1 },
+                    "offset_sec": { "type": "number", "minimum": 0 },
+                    "duration_sec": { "type": "number", "exclusiveMinimum": 0 }
+                  }
+                },
+                "source_clip_id": { "type": "string", "pattern": "^clip_[a-f0-9]{8,32}$" },
+                "source_start_sec": { "type": "number", "minimum": 0 },
+                "source_end_sec": { "type": "number", "exclusiveMinimum": 0 },
+                "timeline_start_sec": { "type": "number", "minimum": 0 },
+                "timeline_end_sec": { "type": "number", "exclusiveMinimum": 0 },
+                "remix_mode": {
+                  "enum": ["Audition_Seamless_Remix", "SubSlice_Shuffle", "OneShot_Event", "Direct", "SourceLoop"]
+                },
+                "sub_slice_range_sec": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": { "type": "number", "minimum": 1.0, "maximum": 180.0 }
+                },
+                "crossfade_ms": { "type": "integer", "minimum": 20, "maximum": 15000 },
+                "transition_in_crossfade_ms": { "type": "integer", "minimum": 0, "maximum": 1800000 },
+                "crossfade_curve": { "enum": ["equal_power", "linear", "s_curve"] },
+                "zero_crossing_snap_ms": { "type": "integer", "minimum": 0, "maximum": 50 },
+                "segment_seed": { "type": "integer", "minimum": 1 },
+                "slack_variation_pct": { "type": "number", "minimum": 0.0, "maximum": 100.0 },
+                "micro_pitch_cents_range": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": { "type": "number", "minimum": -35.0, "maximum": 35.0 }
+                },
+                "micro_gain_db_range": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": { "type": "number", "minimum": -6.0, "maximum": 6.0 }
+                },
+                "perlin_intensity_mod": { "type": "boolean", "default": true },
+                "automation_points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["time_sec", "gain_db"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "time_sec": { "type": "number", "minimum": 0 },
+                      "gain_db": { "type": "number", "minimum": -60.0, "maximum": 6.0 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "chapter_markers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["time_sec", "label", "highlight_audition"],
+        "additionalProperties": false,
+        "properties": {
+          "time_sec": { "type": "number", "minimum": 0 },
+          "label": { "type": "string", "maxLength": 60 },
+          "highlight_audition": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

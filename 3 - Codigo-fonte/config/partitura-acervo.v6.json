@@ -1,0 +1,162 @@
+{
+  "project_title": "Chuva no telhado e floresta ao anoitecer",
+  "engine": "hybrid",
+  "smart_gain": true,
+  "duration_seconds": 36000,
+  "target_lufs": -16,
+  "selected_assets": {
+    "close_surface": {
+      "file": "telhado/007904533-raininteriorpouringgarageroof-.wav",
+      "mode": "hybrid_ir_plus_granular",
+      "granular_mix": 0.27
+    },
+    "space_acoustics": {
+      "ambient_stem": "vento/194740536-soft-wind-ambience.wav"
+    },
+    "distant_bed": {
+      "spectral_dna_source": "floresta/043037774-heavy-rain-forest-hq-stereo.wav"
+    },
+    "rare_events": [
+      {
+        "file": "trovoadas/049674400-distant-thunder-rumble-no-rain.wav",
+        "window_seconds": [
+          2400,
+          6900
+        ],
+        "max_occurrences": 3,
+        "lowpass_hz": 440,
+        "gain_db": -15
+      }
+    ]
+  },
+  "hybrid": {
+    "close": {
+      "width": 0.8,
+      "pan": -0.1
+    },
+    "distant": {
+      "width": 1.25,
+      "pan": 0.1
+    },
+    "space": {
+      "width": 1.15,
+      "pan": 0
+    },
+    "master": {
+      "high_pass_hz": 28,
+      "low_pass_hz": 15500,
+      "slope_db_oct": 24,
+      "volume_db": 0
+    }
+  },
+  "automation_keyframes": [
+    {
+      "time_sec": 0,
+      "rainfall": {
+        "density": 0.21,
+        "intensity": 0.33,
+        "wetness": 0.22,
+        "distance": 0.42
+      },
+      "spectral": {
+        "mass": [
+          0.62,
+          0.67
+        ],
+        "strength": [
+          0.48,
+          0.57
+        ],
+        "presence": [
+          0.36,
+          0.39
+        ]
+      },
+      "environment": {
+        "blend": -0.18,
+        "drops": 0.63
+      }
+    },
+    {
+      "time_sec": 3600,
+      "rainfall": {
+        "density": 0.73,
+        "intensity": 0.68,
+        "wetness": 0.79,
+        "distance": 0.26
+      },
+      "spectral": {
+        "mass": [
+          0.62,
+          0.67
+        ],
+        "strength": [
+          0.48,
+          0.57
+        ],
+        "presence": [
+          0.36,
+          0.39
+        ]
+      },
+      "environment": {
+        "blend": 0.24,
+        "drops": 0.72
+      }
+    },
+    {
+      "time_sec": 16800,
+      "rainfall": {
+        "density": 0.51,
+        "intensity": 0.48,
+        "wetness": 0.74,
+        "distance": 0.41
+      },
+      "spectral": {
+        "mass": [
+          0.62,
+          0.67
+        ],
+        "strength": [
+          0.48,
+          0.57
+        ],
+        "presence": [
+          0.36,
+          0.39
+        ]
+      },
+      "environment": {
+        "blend": -0.1,
+        "drops": 0.53
+      }
+    },
+    {
+      "time_sec": 34500,
+      "rainfall": {
+        "density": 0.16,
+        "intensity": 0.27,
+        "wetness": 0.84,
+        "distance": 0.46
+      },
+      "spectral": {
+        "mass": [
+          0.62,
+          0.67
+        ],
+        "strength": [
+          0.48,
+          0.57
+        ],
+        "presence": [
+          0.36,
+          0.39
+        ]
+      },
+      "environment": {
+        "blend": -0.4,
+        "drops": 0.69
+      }
+    }
+  ]
+}

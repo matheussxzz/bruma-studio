@@ -1,0 +1,983 @@
+/* ============================================================================
+   Bruma Studio v7 — Unified Ambient Studio Dark Theme
+   Palette matched to Ambient Town:
+     #181c1b (header / deepest chrome)
+     #1b1f1d (left sidebar / headers / mixer deck)
+     #202424 (main canvas / timeline / iframe background)
+     #252b29 (elevated cards / active pills)
+     #2c3331 (hairlines / borders)
+     #7fd0bd (mint-teal studio accent)
+     #e5ecea (primary ink) / #9aa8a4 (secondary) / #6f7d79 (muted)
+   ============================================================================ */
+
+.rain-studio .pv-edit.pv-v7-studio,
+.rain-theme-light .pv-edit.pv-v7-studio,
+.rain-theme-system .pv-edit.pv-v7-studio {
+  --v7-void: #151918;
+  --v7-bar: #181c1b;
+  --v7-sidebar: #1b1f1d;
+  --v7-bg: #202424;
+  --v7-surface: #1b1f1d;
+  --v7-raised: #252b29;
+  --v7-well: #161a19;
+  --v7-border: #2c3331;
+  --v7-border-strong: rgba(127, 208, 189, 0.28);
+  --v7-accent: #7fd0bd;
+  --v7-accent-hi: #96e3d1;
+  --v7-accent-dim: rgba(127, 208, 189, 0.14);
+  --v7-accent-ink: #0f1615;
+  --v7-blue: #60a5fa;
+  --v7-amber: #e2b866;
+  --v7-text: #e5ecea;
+  --v7-text-2: #9aa8a4;
+  --v7-text-3: #6f7d79;
+  --v7-font: "Jost", "Inter", "Segoe UI Variable", system-ui, sans-serif;
+  --v7-mono: "JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --v7-sidebar-w: clamp(304px, 23vw, 344px);
+
+  /* Override Bruma legacy + pvEdit tokens so ZERO light/white leakage occurs */
+  --pv-bg: var(--v7-bg);
+  --pv-panel: var(--v7-sidebar);
+  --pv-raised: var(--v7-raised);
+  --pv-well: var(--v7-well);
+  --pv-hair: var(--v7-border);
+  --pv-hair-2: rgba(229, 236, 234, 0.12);
+  --pv-text: var(--v7-text);
+  --pv-text-2: var(--v7-text-2);
+  --pv-text-3: var(--v7-text-3);
+  --pv-blue: var(--v7-accent);
+  --pv-amber: var(--v7-amber);
+  --pv-font: var(--v7-font);
+  --pv-mono: var(--v7-mono);
+
+  --bg-deep: var(--v7-well);
+  --bg-canvas: var(--v7-bg);
+  --bg-surface: var(--v7-sidebar);
+  --bg-raised: var(--v7-raised);
+  --bg-frosted-card: var(--v7-raised);
+  --border-hairline: var(--v7-border);
+  --text-primary: var(--v7-text);
+  --text-secondary: var(--v7-text-2);
+  --text-muted: var(--v7-text-3);
+  --accent-blue: var(--v7-accent);
+  --accent-ink: var(--v7-accent-ink);
+  --rain-bg: var(--v7-bg);
+  --rain-surface: var(--v7-sidebar);
+  --rain-well: var(--v7-well);
+  --rain-raised: var(--v7-raised);
+  --rain-line: var(--v7-border);
+  --rain-text: var(--v7-text);
+  --rain-muted: var(--v7-text-2);
+  --rain-accent: var(--v7-accent);
+  --rain-accent-ink: var(--v7-accent-ink);
+
+  color-scheme: dark;
+  background: var(--v7-bg);
+  color: var(--v7-text);
+  font-family: var(--v7-font);
+}
+
+/* ==================== Top Control Bar (v7 Dark Slate) ==================== */
+.rain-studio .pv-edit.pv-v7-studio .pv-bar {
+  background: var(--v7-bar);
+  border-bottom: 1px solid var(--v7-border);
+  backdrop-filter: none;
+  height: 52px;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: var(--v7-accent-dim);
+  border: 1px solid rgba(127, 208, 189, 0.34);
+  color: var(--v7-accent);
+  font-family: var(--v7-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex: none;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-badge i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--v7-accent);
+  box-shadow: 0 0 8px rgba(127, 208, 189, 0.75);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-back {
+  border-color: var(--v7-border);
+  background: var(--v7-well);
+  color: var(--v7-text-2);
+  height: 28px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .file-menu-trigger {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--v7-text-2);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .file-menu-trigger:hover,
+.rain-studio .pv-edit.pv-v7-studio .file-menu-trigger.is-open {
+  background: var(--v7-raised);
+  border-color: var(--v7-border);
+  color: var(--v7-text);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .file-menu-pop {
+  background: #1b201f;
+  border: 1px solid var(--v7-border);
+  color: var(--v7-text);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .file-menu-pop button {
+  border: 0;
+  background: transparent;
+  min-height: 28px;
+  color: var(--v7-text);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .file-menu-pop button:hover:not(:disabled) {
+  background: var(--v7-accent-dim);
+  color: var(--v7-accent);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .apple-switch-wrap {
+  border: 0;
+  background: transparent;
+  min-height: 22px;
+  padding: 0;
+  color: var(--v7-text-2);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .apple-switch-track {
+  background: var(--v7-well);
+  border-color: var(--v7-border);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .apple-slider-track {
+  background: var(--v7-well);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-back:hover {
+  border-color: var(--v7-border-strong);
+  color: var(--v7-text);
+  background: var(--v7-raised);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-mode-switch {
+  background: var(--v7-well);
+  box-shadow: inset 0 0 0 1px var(--v7-border);
+  border-radius: 8px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-mode-switch button {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  color: var(--v7-text-2);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-mode-switch button.is-active {
+  background: var(--v7-raised);
+  color: var(--v7-text);
+  box-shadow: inset 0 0 0 1px var(--v7-border-strong);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-mode-switch button.is-active.is-ambient {
+  background: var(--v7-accent-dim);
+  color: var(--v7-accent);
+  box-shadow: inset 0 0 0 1px rgba(127, 208, 189, 0.45);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-transport {
+  height: 38px;
+  padding: 0 12px 0 5px;
+  border-radius: 10px;
+  background: var(--v7-well);
+  border: 1px solid var(--v7-border);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-play {
+  width: 30px;
+  height: 30px;
+  background: var(--v7-raised);
+  color: var(--v7-accent);
+  box-shadow: inset 0 0 0 1px rgba(127, 208, 189, 0.3);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-play:hover:not(:disabled) {
+  background: var(--v7-accent);
+  color: var(--v7-accent-ink);
+}
+
+/* Editable blue cursor clock */
+.rain-studio .pv-edit.pv-v7-studio .pv-clock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 2px 7px;
+  height: 26px;
+  min-height: 26px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v7-text-3);
+  font-family: var(--v7-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-clock-btn b {
+  color: var(--v7-blue);
+  font-weight: 600;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-clock-btn:hover:not(:disabled) {
+  background: rgba(96, 165, 250, 0.1);
+  border-color: rgba(96, 165, 250, 0.32);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-clock-edit {
+  margin-left: 8px;
+  width: 82px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--v7-blue);
+  background: var(--v7-void);
+  color: var(--v7-blue);
+  font-family: var(--v7-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-primary {
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 7px;
+  background: var(--v7-accent);
+  color: var(--v7-accent-ink);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-primary:hover:not(:disabled) {
+  background: var(--v7-accent-hi);
+  color: var(--v7-accent-ink);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-menu {
+  background: #1d2221;
+  border-color: var(--v7-border);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-menu > button:hover:not(:disabled) {
+  background: var(--v7-accent-dim);
+  color: var(--v7-accent);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-menu-field select {
+  background: var(--v7-well);
+  border-color: var(--v7-border);
+  color: var(--v7-text);
+}
+
+/* ==================== Unified v7 Workspace Grid ==================== */
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: var(--v7-sidebar-w) minmax(0, 1fr);
+  background: var(--v7-bg);
+  overflow: hidden;
+}
+
+/* ==================== Left Unified 9-Tab Sidebar ==================== */
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--v7-sidebar);
+  border-right: 1px solid var(--v7-border);
+  overflow: hidden;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-tabs {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 9px;
+  background: var(--v7-bar);
+  border-bottom: 1px solid var(--v7-border);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-tab-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-group-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--v7-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--v7-text-3);
+  padding: 0 2px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-group-label em {
+  font-style: normal;
+  color: var(--v7-accent);
+  opacity: 0.75;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-tab-row {
+  display: grid;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--v7-well);
+  border: 1px solid var(--v7-border);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-tab-row.is-pluvora {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-tab-row.is-wasm {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 25px;
+  min-height: 25px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v7-text-2);
+  font-family: var(--v7-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-tab:hover:not(.is-active) {
+  color: var(--v7-text);
+  background: rgba(229, 236, 234, 0.05);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-tab.is-active {
+  background: var(--v7-accent-dim);
+  border-color: rgba(127, 208, 189, 0.48);
+  color: var(--v7-accent);
+  box-shadow: inset 0 1px 0 rgba(127, 208, 189, 0.14);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-sidebar-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ==================== Contextual WASM Bridge Sidebar Panel ==================== */
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(127, 208, 189, 0.25) transparent;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--v7-bg);
+  border: 1px solid var(--v7-border);
+  display: grid;
+  gap: 8px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-card-head strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--v7-text);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-pill {
+  font-family: var(--v7-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--v7-accent-dim);
+  color: var(--v7-accent);
+  border: 1px solid rgba(127, 208, 189, 0.35);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--v7-text-2);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-track-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  min-height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--v7-border);
+  background: var(--v7-well);
+  color: var(--v7-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-track-row:hover {
+  background: var(--v7-raised);
+  border-color: var(--v7-border-strong);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-track-row.is-selected {
+  background: var(--v7-accent-dim);
+  border-color: rgba(127, 208, 189, 0.48);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-track-num {
+  font-family: var(--v7-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--v7-accent);
+  flex: none;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-track-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-back {
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(127, 208, 189, 0.42);
+  background: var(--v7-accent-dim);
+  color: var(--v7-accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-wasm-back:hover {
+  background: var(--v7-accent);
+  color: var(--v7-accent-ink);
+}
+
+/* ==================== Restyled Native RightDock Inside Left Sidebar ==================== */
+.rain-studio .pv-edit.pv-v7-studio .right-dock.is-ambient-embedded {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .right-dock.is-ambient-embedded .dock-head {
+  padding: 10px 12px;
+  gap: 8px;
+  background: rgba(22, 26, 25, 0.55);
+  border-bottom: 1px solid var(--v7-border);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .right-dock.is-ambient-embedded .dock-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(127, 208, 189, 0.24) transparent;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .right-dock.is-ambient-embedded .dock-input {
+  flex: none;
+  padding: 10px 12px 12px;
+  background: var(--v7-bar);
+  border-top: 1px solid var(--v7-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Cards, chat bubbles, tags, chips, inputs */
+.rain-studio .pv-edit.pv-v7-studio .chat-card {
+  background: var(--v7-bg);
+  border: 1px solid var(--v7-border);
+  border-radius: 9px;
+  padding: 10px 11px;
+  color: var(--v7-text);
+  box-shadow: none;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .chat-card.user {
+  background: rgba(127, 208, 189, 0.1);
+  border-color: rgba(127, 208, 189, 0.34);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .agent-tag,
+.rain-studio .pv-edit.pv-v7-studio .badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--v7-raised);
+  border: 1px solid var(--v7-border);
+  color: var(--v7-accent);
+  font-family: var(--v7-mono);
+  font-size: 10px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .chip {
+  height: auto;
+  min-height: 24px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--v7-border);
+  background: var(--v7-well);
+  color: var(--v7-text-2);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .chip:hover:not(:disabled) {
+  background: var(--v7-raised);
+  border-color: var(--v7-border-strong);
+  color: var(--v7-text);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .input {
+  background: var(--v7-well);
+  border: 1px solid var(--v7-border);
+  border-radius: 8px;
+  color: var(--v7-text);
+  font-size: 12px;
+  padding: 7px 10px;
+  min-height: 34px;
+  width: 100%;
+  outline: none;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .input:focus {
+  border-color: var(--v7-accent);
+  box-shadow: 0 0 0 2px rgba(127, 208, 189, 0.16);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .input::placeholder {
+  color: var(--v7-text-3);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .btn {
+  border: 1px solid var(--v7-border);
+  background: var(--v7-raised);
+  color: var(--v7-text);
+  border-radius: 7px;
+  font-size: 11.5px;
+  min-height: 28px;
+  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .btn:hover:not(:disabled) {
+  border-color: var(--v7-border-strong);
+  background: #2c3432;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .btn.btn-primary {
+  background: var(--v7-accent);
+  border-color: var(--v7-accent);
+  color: var(--v7-accent-ink);
+  font-weight: 600;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .btn.btn-primary:hover:not(:disabled) {
+  background: var(--v7-accent-hi);
+  border-color: var(--v7-accent-hi);
+  color: var(--v7-accent-ink);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .btn.btn-ab-active,
+.rain-studio .pv-edit.pv-v7-studio .pv-insp-head .ab-toggle-btn.active {
+  background: var(--v7-amber);
+  border-color: var(--v7-amber);
+  color: #181305;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .studio-chat-outcome {
+  margin: 8px 12px 0;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--v7-accent-dim);
+  border: 1px solid rgba(127, 208, 189, 0.35);
+  color: var(--v7-accent);
+  font-size: 11.5px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .studio-chat-outcome.is-error {
+  background: rgba(255, 107, 107, 0.12);
+  border-color: rgba(255, 107, 107, 0.4);
+  color: #ffb4b4;
+}
+
+/* Team & Report cards */
+.rain-studio .pv-edit.pv-v7-studio .team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .team-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--v7-bg);
+  border: 1px solid var(--v7-border);
+  color: var(--v7-text);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .team-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--v7-text);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .team-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--v7-text-2);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .section-title {
+  font-family: var(--v7-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--v7-accent);
+  margin: 4px 0 4px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .originality {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .originality-cell {
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--v7-bg);
+  border: 1px solid var(--v7-border);
+  display: grid;
+  gap: 3px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .originality-label {
+  font-size: 10.5px;
+  color: var(--v7-text-2);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .originality-value {
+  font-family: var(--v7-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--v7-accent);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .notes-list {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--v7-text-2);
+}
+
+/* DSP cards, sliders, XY pads, recording selector */
+.rain-studio .pv-edit.pv-v7-studio .pv-recording select {
+  background: var(--v7-well);
+  border-color: var(--v7-border);
+  color: var(--v7-text);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-drawer {
+  background: var(--v7-bg);
+  box-shadow: inset 0 0 0 1px var(--v7-border);
+  margin-bottom: 4px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-seg {
+  background: var(--v7-well);
+  box-shadow: inset 0 0 0 1px var(--v7-border);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-seg button[aria-selected="true"] {
+  background: var(--v7-accent-dim);
+  color: var(--v7-accent);
+  box-shadow: inset 0 0 0 1px rgba(127, 208, 189, 0.45);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-fader {
+  background: var(--v7-well);
+  box-shadow: inset 0 0 0 1px var(--v7-border);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-fader input[type="range"] {
+  background: linear-gradient(to top, var(--v7-accent) var(--pv-fill), var(--v7-border) var(--pv-fill));
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-drawer .rain-pad .rain-cross-x,
+.rain-studio .pv-edit.pv-v7-studio .pv-drawer .rain-pad .rain-cross-y {
+  background: rgba(127, 208, 189, 0.4);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-drawer .rain-pad .rain-pad-dot {
+  border-color: var(--v7-accent);
+  box-shadow: 0 0 0 6px rgba(127, 208, 189, 0.2);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .plugin-card {
+  padding: 12px 0;
+  border-bottom-color: var(--v7-border);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .preset-btn {
+  background: var(--v7-well);
+  border-color: var(--v7-border);
+  color: var(--v7-text-2);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .preset-btn:hover {
+  background: var(--v7-accent-dim);
+  border-color: rgba(127, 208, 189, 0.45);
+  color: var(--v7-accent);
+}
+
+/* ==================== Center/Right Stage (Timeline 10h + Mixer OR WASM Studio) ==================== */
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-main {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--v7-bg);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-timeline-pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--v7-bg);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-timeline-pane.is-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-timeline-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--v7-bg);
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-mixer-slot {
+  flex: none;
+  min-width: 0;
+  border-top: 1px solid var(--v7-border);
+  background: var(--v7-sidebar);
+}
+
+/* Import success banner on Timeline 10h */
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-import-banner {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: rgba(27, 31, 29, 0.96);
+  border: 1px solid rgba(127, 208, 189, 0.52);
+  color: var(--v7-text);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+
+.rain-studio .pv-edit.pv-v7-studio .pv-v7-import-banner button {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--v7-text-2);
+  cursor: pointer;
+}
+
+@media (max-width: 1100px) {
+  .rain-studio .pv-edit.pv-v7-studio {
+    --v7-sidebar-w: 286px;
+  }
+}
+
+@media (max-width: 900px) {
+  .rain-studio .pv-edit.pv-v7-studio .pv-v7-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 290px minmax(0, 1fr);
+  }
+  .rain-studio .pv-edit.pv-v7-studio .pv-v7-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--v7-border);
+  }
+}
+
+/* 7.3: painel Manual/Diretor/Equipe por cima da lista do painel Samples do Ambient Town */
+.rain-studio .pv-edit.pv-v7-studio .pv-at-panel {
+  position: fixed;
+  z-index: 40;
+  overflow: auto;
+  background: var(--v7-sidebar);
+  border-top: 1px solid var(--v7-border);
+}
+/* 7.3: tela cheia do estúdio — só o Ambient Town */
+.rain-studio .pv-edit.pv-v7-studio.is-studio-full > .pv-bar,
+.rain-studio .pv-edit.pv-v7-studio.is-studio-full .pv-v7-sidebar,
+.rain-studio .pv-edit.pv-v7-studio.is-studio-full .at-bridge-bar { display: none; }
+.rain-studio .pv-edit.pv-v7-studio.is-studio-full .pv-v7-body { grid-template-columns: minmax(0, 1fr); }
+.at-full-exit {
+  position: fixed;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--v7-border, #333b38);
+  background: var(--v7-raised, #252b29);
+  color: var(--v7-text, #cfd8d3);
+  font-size: 11px;
+  opacity: 0.85;
+}
+.at-full-exit:hover { opacity: 1; }
+
+/* 7.3.1: Mudo / Ouvir só esta no Manual */
+.pv-mute-solo { display: flex; gap: 8px; margin-top: 10px; }
+.pv-mute-solo .btn { flex: 1; }
+/* !important: o .btn do painel vem de uma folha com seletor mais forte */
+.pv-mute-solo .btn[aria-pressed="true"] { background: #7fd6c2 !important; color: #0b1512 !important; border-color: transparent !important; }
+
+/* Ações da camada/clipe no Manual (vindas da timeline da 6.11.34) */
+.pv-clip-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.pv-clip-actions .btn:disabled { opacity: .45; cursor: not-allowed; }
+.pv-clip-actions .pv-danger:not(:disabled):hover { color: #ffb4a8; border-color: rgba(224, 122, 106, .6); }
+.pv-clip-msg { margin: 6px 0 0; font-size: 11.5px; color: var(--text-muted, #9aa); }
+.pv-clip-msg.is-error { color: #ff9d8c; }

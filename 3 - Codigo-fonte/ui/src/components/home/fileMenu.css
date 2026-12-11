@@ -1,0 +1,34 @@
+/* Menu Arquivo (6.11.40), no estilo da barra de menus do Audition */
+.file-menu { position: relative; display: inline-flex; flex: none; }
+.file-menu-trigger {
+  height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
+  color: inherit; font: inherit; font-size: 13px; cursor: pointer; transition: background-color 120ms ease;
+}
+.file-menu-trigger:hover, .file-menu-trigger.is-open { background: rgba(127, 127, 127, .18); }
+.file-menu-pop {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 200; display: grid; min-width: 270px; padding: 6px;
+  border-radius: 10px; background: #26262b; color: #eceff4; box-shadow: 0 14px 36px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .08);
+  transform-origin: top left; transition: opacity 140ms cubic-bezier(.23, 1, .32, 1), transform 140ms cubic-bezier(.23, 1, .32, 1);
+  @starting-style { opacity: 0; transform: scale(.97); }
+}
+.file-menu-pop button {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; padding: 7px 10px;
+  border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.file-menu-pop button:hover:not(:disabled), .file-menu-pop button:focus-visible { background: #2d8ceb; color: #fff; outline: none; }
+.file-menu-pop button:disabled { opacity: .4; cursor: default; }
+.file-menu-pop button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-menu-pop kbd { font: inherit; font-size: 12px; opacity: .65; }
+.file-menu-pop hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid rgba(255, 255, 255, .1); }
+.file-menu-sub { position: relative; }
+.file-menu-recent { top: -6px; left: calc(100% + 4px); max-width: 360px; }
+.file-menu-status {
+  position: fixed; right: 16px; bottom: 16px; z-index: 300; display: flex; align-items: center; gap: 10px; max-width: 520px;
+  padding: 10px 12px; border-radius: 10px; background: #26262b; color: #eceff4; font-size: 13px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .08);
+}
+.file-menu-status.is-error { box-shadow: 0 14px 36px rgba(0, 0, 0, .5), inset 0 0 0 1px #e5484d; }
+.file-menu-status span { flex: 1; overflow-wrap: anywhere; }
+.file-menu-status progress { width: 120px; accent-color: #2d8ceb; }
+.file-menu-status button { padding: 4px 8px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; cursor: pointer; }
+.file-menu-main { position: fixed; z-index: 1000; }

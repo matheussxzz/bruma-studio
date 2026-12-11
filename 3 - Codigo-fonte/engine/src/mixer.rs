@@ -1,0 +1,1118 @@
+//! Mixer streaming em blocos (`ChunkedMixer`). Mantém apenas um cache LRU pequeno das
+//! fatias fonte em uso, mantendo a memória constante (< 200 MB) do 00:00:00 até 10:00:00.
+
+use crate::catalog;
+use crate::decode;
+use crate::dsp::{self, HeadphoneCrossfeed, TrackProcessor, TruePeakLimiter};
+use crate::edl::{DspChain, Edl, Segment, Track};
+use crate::remix::{self, ResolvedSlice, SegmentJoin};
+use crate::security;
+use crate::util;
+// Reserva margem para a reconstrução do pico entre amostras ao gravar PCM.
+const TRUE_PEAK_MARGIN_DB: f64 = 0.35;
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TrackOverview {
+    pub track_id: String,
+    pub points: Vec<f32>,
+}
+
+/// Gravações inteiras decodificadas, compartilhadas entre os mixers vivos do processo (a
+/// exportação com cauda de loop abre três). Referência fraca: quando o último mixer que
+/// usa a gravação termina, a memória volta para o sistema.
+type WholeCache = HashMap<(PathBuf, u32), std::sync::Weak<Vec<[f32; 2]>>>;
+
+fn whole_cache() -> &'static std::sync::Mutex<WholeCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<WholeCache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// A gravação inteira decodificada na taxa pedida, se tiver até `max_sec`. Decodifica fora
+/// da trava, para um mixer não esperar o outro.
+fn shared_whole(path: &Path, sample_rate: u32, max_sec: f64) -> Option<Arc<Vec<[f32; 2]>>> {
+    let key = (path.to_path_buf(), sample_rate);
+    if let Some(hit) = whole_cache().lock().ok().and_then(|cache| cache.get(&key).and_then(std::sync::Weak::upgrade)) {
+        return Some(hit);
+    }
+    let audio = decode::decode_window_stereo(path, 0.0, max_sec, sample_rate).ok()?;
+    if audio.is_empty() || audio.len() as f64 >= (max_sec - 1.0) * sample_rate as f64 {
+        return None;
+    }
+    let audio = Arc::new(audio);
+    if let Ok(mut cache) = whole_cache().lock() {
+        cache.retain(|_, clip| clip.strong_count() > 0);
+        if let Some(hit) = cache.get(&key).and_then(std::sync::Weak::upgrade) {
+            return Some(hit);
+        }
+        cache.insert(key, Arc::downgrade(&audio));
+    }
+    Some(audio)
+}
+
+const MATCH_RAMP_SEC: f64 = 14.0;
+const LIVE_DSP_TRANSITION_SEC: f64 = 0.03;
+
+struct TrackRenderDsp {
+    chain: Option<DspChain>,
+    processor: TrackProcessor,
+    level: [f64; 2],
+}
+
+fn apply_track_levels(buffer: &mut [[f64; 2]], level: [f64; 2]) {
+    for [left, right] in buffer {
+        *left *= level[0];
+        *right *= level[1];
+    }
+}
+
+fn blend_dsp_transition(to: &mut [[f64; 2]], from: &[[f64; 2]], transition_frames: usize) {
+    let last = transition_frames.saturating_sub(1).max(1) as f64;
+    for (i, ([new_l, new_r], [old_l, old_r])) in to.iter_mut().zip(from).enumerate() {
+        let mix = i as f64 / last;
+        *new_l = *old_l + (*new_l - *old_l) * mix;
+        *new_r = *old_r + (*new_r - *old_r) * mix;
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TrackJoin {
+    region: SegmentJoin,
+    from: usize,
+    to: usize,
+    level_db: Option<f64>,
+    balance: bool,
+}
+
+#[derive(Clone, Copy)]
+struct JoinEnvelope {
+    region: SegmentJoin,
+    correction_db: f64,
+    guard: f64,
+    entering: bool,
+}
+
+impl JoinEnvelope {
+    fn gain(self, time: f64) -> f64 {
+        let edge = if self.entering { self.region.end } else { self.region.start };
+        let outside = if self.entering { time - edge } else { edge - time };
+        if outside >= self.guard {
+            return 1.0;
+        }
+        let fade = self.region.gain(time, self.entering) as f64;
+        if self.correction_db == 0.0 {
+            return fade;
+        }
+        let x = (1.0 - outside / self.guard.max(0.001)).clamp(0.0, 1.0);
+        let smooth = x * x * (3.0 - 2.0 * x);
+        fade * util::db_to_lin(self.correction_db * smooth)
+    }
+}
+
+struct SegmentPlayback {
+    slices: Vec<ResolvedSlice>,
+    incoming: Option<usize>,
+    outgoing: Option<usize>,
+    ducks: Vec<(SegmentJoin, SegmentJoin)>,
+    end: f64,
+    edge_start: f64,
+    edge_end: f64,
+    fade_in: f64,
+    fade_out: f64,
+}
+
+struct TrackPlayback {
+    seed: u64,
+    duration_sec: u64,
+    segments: Vec<Segment>,
+    playback: Vec<SegmentPlayback>,
+    joins: Vec<TrackJoin>,
+}
+
+impl TrackPlayback {
+    fn compile(edl: &Edl, track: &Track) -> Self {
+        let count = track.segments.len();
+        let mut order: Vec<_> = (0..count).collect();
+        order.sort_by(|&a, &b| track.segments[a].timeline_start_sec
+            .total_cmp(&track.segments[b].timeline_start_sec));
+        let mut joins_in = vec![None; count];
+        let mut joins_out = vec![None; count];
+        let mut predecessor = vec![None; count];
+        let mut successor = vec![None; count];
+        let mut ducks = vec![Vec::new(); count];
+        let mut ends: Vec<_> = track.segments.iter().map(remix::playback_end).collect();
+        let mut joins = Vec::new();
+        let mut previous = None;
+        for &b in &order {
+            let Some(a) = previous else { previous = Some(b); continue };
+            let left: &Segment = &track.segments[a];
+            let right = &track.segments[b];
+            let Some(region) = remix::segment_join(left, right) else {
+                let contiguous_source = left.remix_mode == crate::edl::RemixMode::Direct
+                    && right.remix_mode == crate::edl::RemixMode::Direct
+                    && left.source_clip_id == right.source_clip_id
+                    && (left.source_end_sec - right.source_start_sec).abs() < 1e-6
+                    && (left.timeline_end_sec - right.timeline_start_sec).abs() < 1e-6;
+                if contiguous_source || remix::consecutive_trim(left, right) {
+                    predecessor[b] = Some(a);
+                    successor[a] = Some(b);
+                }
+                previous = Some(b);
+                continue;
+            };
+            if remix::playback_end(right) < remix::playback_end(left) - 1e-6 {
+                let width = ((region.end - region.start) * 0.5).min(5.0);
+                let entry = SegmentJoin { start: region.start, end: region.start + width };
+                let exit = SegmentJoin { start: region.end - width, end: region.end };
+                ducks[a].push((entry, exit));
+                joins_in[b] = Some(joins.len());
+                joins.push(TrackJoin { region: entry, from: a, to: b, level_db: Some(0.0), balance: false });
+                joins_out[b] = Some(joins.len());
+                joins.push(TrackJoin { region: exit, from: b, to: a, level_db: Some(0.0), balance: false });
+            } else {
+                let generated = |clip: &Segment| matches!(clip.remix_mode,
+                    crate::edl::RemixMode::SubSliceShuffle | crate::edl::RemixMode::AuditionSeamlessRemix | crate::edl::RemixMode::SourceLoop
+                    | crate::edl::RemixMode::TextureWeave);
+                let balance = generated(left) && generated(right) && region.end - region.start <= 6.001;
+                predecessor[b] = Some(a);
+                successor[a] = Some(b);
+                joins_out[a] = Some(joins.len());
+                joins_in[b] = Some(joins.len());
+                joins.push(TrackJoin { region, from: a, to: b, level_db: None, balance });
+                ends[a] = ends[a].max(region.end);
+                previous = Some(b);
+            }
+        }
+
+        let mut first = (0..count).collect::<Vec<_>>();
+        let mut last = first.clone();
+        for &i in &order {
+            if let Some(before) = predecessor[i] { first[i] = first[before]; }
+        }
+        for &i in order.iter().rev() {
+            if let Some(after) = successor[i] { last[i] = last[after]; }
+        }
+        let playback = track.segments.iter().enumerate().map(|(i, seg)| {
+            let incoming = joins_in[i];
+            let outgoing = joins_out[i];
+            let mut extended = seg.clone();
+            extended.timeline_end_sec = ends[i];
+            if let Some(trim) = &seg.playback_trim {
+                extended.segment_id = trim.origin_id.clone();
+                extended.timeline_start_sec -= trim.offset_sec;
+                extended.timeline_end_sec = (extended.timeline_start_sec + trim.duration_sec).max(ends[i]);
+            }
+            let mut slices = remix::compile_segment(edl, &extended);
+            if let Some(slice) = slices.first_mut() { slice.fade_in_sec = 0.0; }
+            if let Some(slice) = slices.last_mut() { slice.fade_out_sec = 0.0; }
+            let edge_start = track.segments[first[i]].timeline_start_sec;
+            let edge_end = ends[last[i]];
+            let (entry, exit) = if seg.remix_mode == crate::edl::RemixMode::OneShotEvent {
+                (0.35_f64, 2.0_f64)
+            } else if edge_end - edge_start >= 900.0 {
+                (900.0_f64, 5.0_f64)
+            } else {
+                (3.0_f64, 5.0_f64)
+            };
+            let cap = (edge_end - edge_start).max(0.0) * 0.25;
+            let entry_cap = if entry < 900.0 {
+                cap
+            } else {
+                (edge_end - edge_start).max(0.0)
+            };
+            let fade_in = if joins_in[first[i]].is_some() || edge_start <= 1e-6 { 0.0 } else { entry.min(entry_cap) };
+            let fade_out = if joins_out[last[i]].is_some() || edge_end >= edl.total_duration_sec as f64 - 1e-6 { 0.0 } else { exit.min(cap) };
+            SegmentPlayback {
+                slices, incoming, outgoing, ducks: std::mem::take(&mut ducks[i]), end: ends[i],
+                edge_start, edge_end, fade_in, fade_out,
+            }
+        }).collect();
+
+        Self {
+            seed: edl.uniqueness_seed,
+            duration_sec: edl.total_duration_sec,
+            segments: track.segments.clone(),
+            playback,
+            joins,
+        }
+    }
+}
+
+fn slice_gain(slice: &ResolvedSlice, time: f64) -> f64 {
+    let elapsed = time - slice.timeline_start_sec;
+    let remaining = slice.timeline_end_sec - time;
+    let mut gain = slice.gain_linear as f64;
+    if slice.fade_in_sec > 0.0 && elapsed < slice.fade_in_sec {
+        gain *= remix::fade_gain(&slice.curve, elapsed / slice.fade_in_sec, true) as f64;
+    }
+    if slice.fade_out_sec > 0.0 && remaining < slice.fade_out_sec {
+        gain *= remix::fade_gain(&slice.curve, 1.0 - remaining / slice.fade_out_sec, false) as f64;
+    }
+    gain
+}
+/// Largura do estéreo por meio/lado: `w` < 1 estreita (mais distante), > 1 alarga.
+fn narrow(l: f64, r: f64, width: Option<f64>) -> [f64; 2] {
+    let Some(w) = width else { return [l, r] };
+    let (mid, side) = (0.5 * (l + r), 0.5 * (l - r) * w);
+    [mid + side, mid - side]
+}
+
+fn read_sample(audio: &[[f32; 2]], position: f64, pitch: f64) -> Option<[f64; 2]> {
+    if (pitch - 1.0).abs() < 1e-6 {
+        return audio.get(position.round().max(0.0) as usize).map(|s| [s[0] as f64, s[1] as f64]);
+    }
+    (position < audio.len() as f64).then(|| dsp::sample_lanczos_stereo(audio, position))
+}
+
+pub struct ChunkedMixer {
+    sample_rate: u32,
+    allowed_roots: Vec<String>,
+    cache_dir: Option<PathBuf>,
+    clip_paths: HashMap<String, PathBuf>,
+    merged_audio: HashMap<String, crate::clip_bounce::ProjectWave>,
+    lru_order: VecDeque<(String, u64, u64)>,
+    cache: HashMap<(String, u64, u64), Arc<Vec<[f32; 2]>>>,
+    cached_audio_bytes: usize,
+    /// Gravações curtas decodificadas inteiras, uma vez só (`None` = longa demais). A
+    /// remontagem tira milhares de pedaços da mesma gravação; sem isto cada pedaço abriria
+    /// o arquivo de novo (no Google Drive, dezenas de ms por abertura).
+    whole_clips: HashMap<String, Option<Arc<Vec<[f32; 2]>>>>,
+    /// Maior gravação guardada inteira: ~3 min na prévia ao vivo, 10 min na exportação.
+    whole_max_sec: f64,
+    timelines: HashMap<String, TrackPlayback>,
+    processors: HashMap<String, TrackRenderDsp>,
+    limiter: TruePeakLimiter,
+    crossfeed: Option<HeadphoneCrossfeed>,
+    bass_lp: [f64; 2],
+    last_end_sec: Option<f64>,
+}
+
+impl ChunkedMixer {
+    pub fn new(
+        edl: &Edl,
+        db_path: &Path,
+        allowed_roots: &[String],
+        cache_dir: Option<&Path>,
+    ) -> Result<Self> {
+        let resolved_cache = cache_dir
+            .map(Path::to_path_buf)
+            .or_else(|| db_path.parent().map(Path::to_path_buf));
+        let sr_f = edl.sample_rate as f64;
+        let mut mixer = Self {
+            sample_rate: edl.sample_rate,
+            allowed_roots: allowed_roots.to_vec(),
+            cache_dir: resolved_cache,
+            clip_paths: HashMap::new(),
+            merged_audio: HashMap::new(),
+            lru_order: VecDeque::new(),
+            cache: HashMap::new(),
+            cached_audio_bytes: 0,
+            whole_clips: HashMap::new(),
+            whole_max_sec: 200.0,
+            timelines: HashMap::new(),
+            processors: HashMap::new(),
+            limiter: TruePeakLimiter::new(sr_f, edl.true_peak_max_dbtp - TRUE_PEAK_MARGIN_DB),
+            crossfeed: None,
+            bass_lp: [0.0, 0.0],
+            last_end_sec: None,
+        };
+        mixer.sync_clip_paths(edl, db_path, allowed_roots)?;
+        Ok(mixer)
+    }
+
+    /// Resolve caminhos de novos clipes adicionados em hot-reload sem recriar o mixer.
+    pub fn sync_clip_paths(
+        &mut self,
+        edl: &Edl,
+        db_path: &Path,
+        allowed_roots: &[String],
+    ) -> Result<()> {
+        for trk in &edl.tracks {
+            for seg in &trk.segments {
+                if seg.remix_mode == crate::edl::RemixMode::Direct {
+                    if !self.merged_audio.contains_key(&seg.source_clip_id) {
+                        self.merged_audio.insert(seg.source_clip_id.clone(),
+                            crate::clip_bounce::open_project_audio(db_path, &edl.project_id, &seg.source_clip_id)?);
+                    }
+                } else if !self.clip_paths.contains_key(&seg.source_clip_id) {
+                    let rec = catalog::get_clip_by_id(db_path, &seg.source_clip_id)?;
+                    let full = security::resolve_vault_file(
+                        &rec.root_folder,
+                        &rec.rel_path,
+                        allowed_roots,
+                    )?;
+                    self.clip_paths.insert(seg.source_clip_id.clone(), full);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Limita o cache pelo tamanho do PCM, mesmo com gravações e cortes longos.
+    /// Prioriza o cache SSD Proxy (`vault-cache/proxy/<clip_id>.wav`, leitura < 2 ms).
+    fn get_slice_audio(
+        &mut self,
+        clip_id: &str,
+        offset_sec: f64,
+        dur_sec: f64,
+    ) -> Result<Arc<Vec<[f32; 2]>>> {
+        let sample_rate = self.sample_rate as f64;
+        let key = (clip_id.to_string(), (offset_sec * sample_rate).round() as u64,
+            (dur_sec * sample_rate).round() as u64);
+        if let Some(hit) = self.cache.get(&key) {
+            self.lru_order.retain(|entry| entry != &key);
+            self.lru_order.push_back(key);
+            return Ok(Arc::clone(hit));
+        }
+        if let Some(whole) = self.whole_clip(clip_id) {
+            let from = ((offset_sec * sample_rate).round().max(0.0) as usize).min(whole.len());
+            let to = (from + ((dur_sec + 0.025).max(0.05) * sample_rate).ceil() as usize).min(whole.len());
+            return Ok(Arc::new(whole[from..to].to_vec()));
+        }
+
+        let req_dur = (dur_sec + 0.025).max(0.05);
+        let decoded = if let Some(ref cdir) = self.cache_dir {
+            if let Some(proxy_audio) =
+                decode::try_read_proxy_window(cdir, clip_id, offset_sec, req_dur, self.sample_rate)
+            {
+                proxy_audio
+            } else {
+                let path = self
+                    .clip_paths
+                    .get(clip_id)
+                    .ok_or_else(|| anyhow::anyhow!("clip_id sem caminho resolvido: {}", clip_id))?;
+                decode::decode_window_stereo(path, offset_sec, req_dur, self.sample_rate)?
+            }
+        } else {
+            let path = self
+                .clip_paths
+                .get(clip_id)
+                .ok_or_else(|| anyhow::anyhow!("clip_id sem caminho resolvido: {}", clip_id))?;
+            decode::decode_window_stereo(path, offset_sec, req_dur, self.sample_rate)?
+        };
+        let arc = Arc::new(decoded);
+
+        const CACHE_LIMIT: usize = 72 * 1024 * 1024;
+        let bytes = arc.capacity() * std::mem::size_of::<[f32; 2]>();
+        if bytes <= CACHE_LIMIT {
+            while self.cached_audio_bytes + bytes > CACHE_LIMIT || self.lru_order.len() >= 24 {
+                let Some(old_key) = self.lru_order.pop_front() else { break };
+                if let Some(old) = self.cache.remove(&old_key) {
+                    self.cached_audio_bytes -= old.capacity() * std::mem::size_of::<[f32; 2]>();
+                }
+            }
+            self.cached_audio_bytes += bytes;
+            self.lru_order.push_back(key.clone());
+            self.cache.insert(key, Arc::clone(&arc));
+        }
+        Ok(arc)
+    }
+
+    /// Exportação e calibração (fora do tempo real): guarda na memória gravações de até
+    /// 10 min, não só as de até ~3 min. Ler pedaço a pedaço do Google Drive é lento
+    /// (AIFF chega a ~1 s por pedaço); decodificar a gravação inteira uma vez leva poucos
+    /// segundos. A prévia ao vivo fica com o limite menor para não atrasar o play.
+    pub fn for_offline_render(mut self) -> Self {
+        self.whole_max_sec = 610.0;
+        self
+    }
+
+    /// A gravação inteira na memória, se for curta (até `whole_max_sec`). Decide uma vez por
+    /// gravação; o áudio decodificado é compartilhado entre mixers (`shared_whole`).
+    fn whole_clip(&mut self, clip_id: &str) -> Option<Arc<Vec<[f32; 2]>>> {
+        if let Some(known) = self.whole_clips.get(clip_id) {
+            return known.clone();
+        }
+        let max_sec = self.whole_max_sec;
+        let path = self.clip_paths.get(clip_id).cloned();
+        let sample_rate = self.sample_rate;
+        let found = path.as_deref().and_then(|path| {
+            let size = std::fs::metadata(path).ok()?.len();
+            let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+            // ~10 min de WAV 24 bit / 48 kHz estéreo = 173 MB; MP3 de 10 min a 320 kbps = 24 MB.
+            let mb = if max_sec > 300.0 { 1.0 } else { 0.3 };
+            let small = match ext.as_str() {
+                "wav" | "wave" | "flac" | "aif" | "aiff" => size as f64 <= 160.0 * mb * 1024.0 * 1024.0,
+                _ => size as f64 <= 25.0 * mb * 1024.0 * 1024.0,
+            };
+            if !small {
+                return None;
+            }
+            shared_whole(path, sample_rate, max_sec)
+        });
+        self.whole_clips.insert(clip_id.to_string(), found.clone());
+        found
+    }
+
+    /// Renders the actual clip sum before the track fader, pan, DSP and master.
+    /// The timeline player and bounce share this exact path.
+    pub(crate) fn render_track_clips(
+        &mut self,
+        edl: &Edl,
+        track: &Track,
+        start: f64,
+        frames: usize,
+        bounce_edges: Option<(f64, f64)>,
+    ) -> Result<Vec<[f64; 2]>> {
+        let sr = self.sample_rate as f64;
+        let end = start + frames as f64 / sr;
+        let mut plan = self.timelines.remove(&track.id)
+            .filter(|plan| plan.seed == edl.uniqueness_seed
+                && plan.duration_sec == edl.total_duration_sec && plan.segments == track.segments)
+            .unwrap_or_else(|| TrackPlayback::compile(edl, track));
+        let result = self.render_clip_plan(&mut plan, start, end, frames, bounce_edges);
+        self.timelines.insert(track.id.clone(), plan);
+        result
+    }
+
+    fn render_clip_plan(
+        &mut self,
+        plan: &mut TrackPlayback,
+        start: f64,
+        end: f64,
+        frames: usize,
+        bounce_edges: Option<(f64, f64)>,
+    ) -> Result<Vec<[f64; 2]>> {
+        let sr = self.sample_rate as f64;
+        let mut output = vec![[0.0; 2]; frames];
+        for join_index in 0..plan.joins.len() {
+            let join = plan.joins[join_index];
+            if join.level_db.is_some() || !join.balance
+                || start >= join.region.end + MATCH_RAMP_SEC || end <= join.region.start - MATCH_RAMP_SEC
+            {
+                continue;
+            }
+            let a = self.join_power(plan, join.from, join.region)?;
+            let b = self.join_power(plan, join.to, join.region)?;
+            let difference = if a > 1e-9 && b > 1e-9 { 10.0 * (b / a).log10() } else { 0.0 };
+            plan.joins[join_index].level_db = Some(if difference.abs() < 0.75 {
+                0.0
+            } else {
+                (difference * 0.5).clamp(-6.0, 6.0)
+            });
+        }
+        for (segment, playback) in plan.segments.iter().zip(&plan.playback) {
+            let clipped_start = start.max(segment.timeline_start_sec);
+            let clipped_end = end.min(playback.end);
+            if clipped_start >= clipped_end { continue; }
+            let first = playback.slices.partition_point(|sl| sl.timeline_end_sec <= clipped_start);
+            // O clipe mesclado recebe suas rampas externas quando volta à faixa.
+            let entry = playback.fade_in > 0.0 && clipped_start < playback.edge_start + playback.fade_in
+                && bounce_edges.is_none_or(|(start, _)| (playback.edge_start - start).abs() > 1e-6);
+            let exit = playback.fade_out > 0.0 && clipped_end > playback.edge_end - playback.fade_out
+                && bounce_edges.is_none_or(|(_, end)| (playback.edge_end - end).abs() > 1e-6);
+            let incoming = playback.incoming.map(|i| {
+                let join = plan.joins[i];
+                JoinEnvelope { region: join.region, entering: true,
+                    correction_db: -join.level_db.unwrap_or(0.0),
+                    guard: (segment.timeline_end_sec - join.region.end).clamp(0.0, MATCH_RAMP_SEC) }
+            });
+            let outgoing = playback.outgoing.map(|i| {
+                let join = plan.joins[i];
+                JoinEnvelope { region: join.region, entering: false,
+                    correction_db: join.level_db.unwrap_or(0.0),
+                    guard: (join.region.start - segment.timeline_start_sec).clamp(0.0, MATCH_RAMP_SEC) }
+            });
+            // Etapa 3: largura do estéreo do ato (meio/lado), sem estado: troca suave nas emendas.
+            let side = segment.stereo_width.filter(|w| (w - 1.0).abs() > 1e-3);
+            for sl in playback.slices[first..].iter().take_while(|sl| sl.timeline_start_sec < clipped_end) {
+                let f0 = ((sl.timeline_start_sec.max(segment.timeline_start_sec) - start) * sr - 1e-6).ceil().max(0.0) as usize;
+                let f1 = (((sl.timeline_end_sec.min(playback.end) - start) * sr - 1e-6).ceil() as usize).min(frames);
+                if f1 <= f0 { continue; }
+                let ratio = sl.pitch_ratio as f64;
+                let direct = segment.remix_mode == crate::edl::RemixMode::Direct;
+                let skip = if direct {
+                    ((start + f0 as f64 / sr - sl.timeline_start_sec) * sr).round().max(0.0)
+                } else { 0.0 };
+                let (audio, page_offset) = if direct {
+                    let file = self.merged_audio.get(&sl.source_clip_id)
+                        .ok_or_else(|| anyhow::anyhow!("Clipe mesclado indisponível."))?;
+                    (Arc::new(file.read(sl.source_offset_sec + skip / sr, f1 - f0, self.sample_rate)?), 0.0)
+                } else {
+                    self.read_audio_page(sl, start + f0 as f64 / sr, start + f1 as f64 / sr)?
+                };
+                for (offset, mixed) in output[f0..f1].iter_mut().enumerate() {
+                    let time = start + (f0 + offset) as f64 / sr;
+                    let src_pos = (time - sl.timeline_start_sec) * sr * ratio;
+                    let sample = if direct {
+                        audio.get(offset).map(|s| [s[0] as f64, s[1] as f64])
+                    } else {
+                        read_sample(&audio, src_pos - page_offset * sr, ratio)
+                    };
+                    let Some([l, r]) = sample else { continue };
+                    let [l, r] = narrow(l, r, side);
+                    let mut gain = slice_gain(sl, time)
+                        * util::db_to_lin(remix::evaluate_automation_db(segment.automation_points.as_ref(), time));
+                    if let Some(incoming) = incoming { gain *= incoming.gain(time); }
+                    if let Some(outgoing) = outgoing { gain *= outgoing.gain(time); }
+                    for (entry, exit) in &playback.ducks {
+                        if time >= entry.start && time < exit.end {
+                            gain *= if time < entry.end {
+                                entry.gain(time, false) as f64
+                            } else {
+                                exit.gain(time, true) as f64
+                            };
+                        }
+                    }
+                    if entry { gain *= ((time - playback.edge_start) / playback.fade_in).clamp(0.0, 1.0); }
+                    if exit { gain *= ((playback.edge_end - time) / playback.fade_out).clamp(0.0, 1.0); }
+                    mixed[0] += l * gain;
+                    mixed[1] += r * gain;
+                }
+            }
+        }
+        Ok(output)
+    }
+
+    fn read_audio_page(&mut self, slice: &ResolvedSlice, from: f64, to: f64) -> Result<(Arc<Vec<[f32; 2]>>, f64)> {
+        let ratio = slice.pitch_ratio as f64;
+        let duration = (slice.timeline_end_sec - slice.timeline_start_sec) * ratio;
+        let relative = |time: f64| ((time - slice.timeline_start_sec) * ratio).clamp(0.0, duration);
+        // Frame-aligned pages keep long recordings out of the realtime working set.
+        let page = if duration > 24.0 { ((relative(from) - 0.001).max(0.0) / 12.0).floor() * 12.0 } else { 0.0 };
+        let until = if duration > 24.0 { (((relative(to) + 0.002) / 12.0).ceil() * 12.0).min(duration) } else { duration };
+        let audio = self.get_slice_audio(&slice.source_clip_id, slice.source_offset_sec + page, until - page)?;
+        Ok((audio, page))
+    }
+
+    fn join_power(&mut self, plan: &TrackPlayback, index: usize, region: SegmentJoin) -> Result<f64> {
+        // Probe the actual excerpt at the join, including its sub-slices and automation.
+        let sr = self.sample_rate as f64;
+        let step = 37.0 / sr;
+        let segments = &plan.playback[index].slices;
+        let mut meter = vec![[0.0; 2]; ((region.end - region.start) / step).ceil() as usize];
+        for slice in segments.iter().filter(|s| s.timeline_end_sec > region.start && s.timeline_start_sec < region.end) {
+            let ratio = slice.pitch_ratio as f64;
+            let (source, page) = self.read_audio_page(slice, region.start, region.end)?;
+            for (i, frame) in meter.iter_mut().enumerate() {
+                let t = region.start + i as f64 * step;
+                if t < slice.timeline_start_sec || t >= slice.timeline_end_sec
+                    || t < plan.segments[index].timeline_start_sec || t >= plan.playback[index].end
+                { continue; }
+                let offset = ((t - slice.timeline_start_sec) * ratio - page) * sr;
+                if let Some([l, r]) = read_sample(&source, offset, ratio) {
+                    let [l, r] = narrow(l, r, plan.segments[index].stereo_width.filter(|w| (w - 1.0).abs() > 1e-3));
+                    let gain = slice_gain(slice, t) * util::db_to_lin(remix::evaluate_automation_db(
+                        plan.segments[index].automation_points.as_ref(), t));
+                    frame[0] += l * gain;
+                    frame[1] += r * gain;
+                }
+            }
+        }
+        Ok(meter.iter().map(|[l, r]| l * l + r * r).sum::<f64>() / (2 * meter.len().max(1)) as f64)
+    }
+
+    pub fn render_window(
+        &mut self, edl: &Edl, start_sec: f64, duration_sec: f64, master_gain_lin: f64,
+    ) -> Result<Vec<[f32; 2]>> {
+        self.render_window_with_edges(edl, start_sec, duration_sec, master_gain_lin, true)
+    }
+
+    pub(crate) fn render_window_with_edges(
+        &mut self,
+        edl: &Edl,
+        start_sec: f64,
+        duration_sec: f64,
+        master_gain_lin: f64,
+        fade_master_edges: bool,
+    ) -> Result<Vec<[f32; 2]>> {
+        let mut master = self.mix_window(edl, start_sec, duration_sec, master_gain_lin, fade_master_edges)?;
+        self.limiter.process(&mut master);
+        Ok(master
+            .into_iter()
+            .map(|s| [s[0] as f32, s[1] as f32])
+            .collect())
+    }
+
+    /// O trecho mixado com ganho 1, antes do limitador final. Tudo entre o ganho geral e
+    /// o limitador é linear, então a calibração renderiza cada trecho uma vez e testa
+    /// ganhos só passando o limitador de novo (`calibration_limiter`).
+    pub fn render_window_pre_limiter(&mut self, edl: &Edl, start_sec: f64, duration_sec: f64) -> Result<Vec<[f64; 2]>> {
+        self.mix_window(edl, start_sec, duration_sec, 1.0, true)
+    }
+
+    /// Limitador igual ao da saída, novo (sem estado), para medir um trecho de calibração.
+    pub fn calibration_limiter(edl: &Edl) -> TruePeakLimiter {
+        TruePeakLimiter::new(edl.sample_rate as f64, edl.true_peak_max_dbtp - TRUE_PEAK_MARGIN_DB)
+    }
+
+    fn mix_window(
+        &mut self,
+        edl: &Edl,
+        start_sec: f64,
+        duration_sec: f64,
+        master_gain_lin: f64,
+        fade_master_edges: bool,
+    ) -> Result<Vec<[f64; 2]>> {
+        let _ = &self.allowed_roots;
+        let total_frames = (duration_sec * self.sample_rate as f64).round() as usize;
+        if total_frames == 0 {
+            return Ok(Vec::new());
+        }
+        let end_sec = start_sec + duration_sec;
+        let sr_f = self.sample_rate as f64;
+        let any_solo = edl.tracks.iter().any(|t| t.solo.unwrap_or(false));
+
+        let is_contiguous = self
+            .last_end_sec
+            .map(|e| (start_sec - e).abs() <= 0.05)
+            .unwrap_or(false);
+        if !is_contiguous {
+            for proc in self.processors.values_mut() {
+                proc.processor.reset();
+            }
+            self.limiter = TruePeakLimiter::new(sr_f, edl.true_peak_max_dbtp - TRUE_PEAK_MARGIN_DB);
+            if let Some(cf) = self.crossfeed.as_mut() {
+                cf.reset();
+            }
+            self.bass_lp = [0.0, 0.0];
+        }
+        // Modo fone v4 (liga/desliga ao vivo sem recriar o mixer)
+        if edl.headphone_binaural.unwrap_or(false) {
+            if self.crossfeed.is_none() {
+                self.crossfeed = Some(HeadphoneCrossfeed::new(sr_f));
+            }
+        } else {
+            self.crossfeed = None;
+        }
+
+        self.timelines.retain(|id, _| edl.tracks.iter().any(|track| &track.id == id));
+        let mut master = vec![[0.0f64; 2]; total_frames];
+        for track in &edl.tracks {
+            if track.mute.unwrap_or(false) || (any_solo && !track.solo.unwrap_or(false)) {
+                continue;
+            }
+            let mut track_buf = self.render_track_clips(edl, track, start_sec, total_frames, None)?;
+            let gain = util::db_to_lin(track.gain_db);
+            let angle = (track.pan.clamp(-1.0, 1.0) + 1.0) * std::f64::consts::FRAC_PI_4;
+            let (pan_r, pan_l) = angle.sin_cos();
+            let level = [gain * pan_l, gain * pan_r];
+            let dsp = self.processors.entry(track.id.clone()).or_insert_with(|| TrackRenderDsp {
+                processor: TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref()),
+                chain: track.dsp_chain.clone(),
+                level,
+            });
+            let transition_frames = (sr_f * LIVE_DSP_TRANSITION_SEC).round() as usize;
+            let prefix_len = track_buf.len().min(transition_frames);
+            let changed = dsp.chain != track.dsp_chain || dsp.level != level;
+            if dsp.chain == track.dsp_chain && dsp.level != level && is_contiguous && prefix_len > 1 {
+                let last = transition_frames.saturating_sub(1).max(1) as f64;
+                for (i, frame) in track_buf[..prefix_len].iter_mut().enumerate() {
+                    let mix = i as f64 / last;
+                    for channel in 0..2 {
+                        frame[channel] *= dsp.level[channel] + (level[channel] - dsp.level[channel]) * mix;
+                    }
+                }
+                apply_track_levels(&mut track_buf[prefix_len..], level);
+                dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
+                dsp.level = level;
+            } else if changed && is_contiguous && prefix_len > 1 {
+                let mut previous = track_buf[..prefix_len].to_vec();
+                apply_track_levels(&mut previous, dsp.level);
+                dsp.processor.process_buffer_at(&mut previous, sr_f, start_sec);
+
+                let mut updated = TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref());
+                apply_track_levels(&mut track_buf, level);
+                updated.process_buffer_at(&mut track_buf, sr_f, start_sec);
+                blend_dsp_transition(&mut track_buf, &previous, transition_frames);
+                *dsp = TrackRenderDsp { chain: track.dsp_chain.clone(), processor: updated, level };
+            } else {
+                if changed {
+                    *dsp = TrackRenderDsp {
+                        processor: TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref()),
+                        chain: track.dsp_chain.clone(),
+                        level,
+                    };
+                }
+                apply_track_levels(&mut track_buf, level);
+                dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
+            }
+            for (mixed, sample) in master.iter_mut().zip(track_buf) {
+                mixed[0] += sample[0];
+                mixed[1] += sample[1];
+            }
+        }
+        if (master_gain_lin - 1.0).abs() > 1e-4 {
+            for m in &mut master {
+                m[0] *= master_gain_lin;
+                m[1] *= master_gain_lin;
+            }
+        }
+
+        // v5.1 Nivelador: correção de volume suave no tempo (função pura do tempo: prévia == render).
+        if let Some(pts) = edl.master_automation.as_ref().filter(|p| !p.is_empty()) {
+            const BLOCK: usize = 1024;
+            let mut i = 0;
+            while i < master.len() {
+                let end = (i + BLOCK).min(master.len());
+                let g0 = util::db_to_lin(remix::evaluate_automation_db(Some(pts), start_sec + i as f64 / sr_f));
+                let g1 = util::db_to_lin(remix::evaluate_automation_db(Some(pts), start_sec + end as f64 / sr_f));
+                let n = (end - i) as f64;
+                for (k, m) in master[i..end].iter_mut().enumerate() {
+                    let g = g0 + (g1 - g0) * (k as f64 / n);
+                    m[0] *= g;
+                    m[1] *= g;
+                }
+                i = end;
+            }
+        }
+        // v5.1: graves em mono (complemento exato de um passa-baixa de 1ª ordem: sem perda de energia).
+        if let Some(hz) = edl.bass_mono_hz.filter(|h| *h > 20.0 && *h <= 300.0) {
+            let a = (-2.0 * std::f64::consts::PI * hz / sr_f).exp();
+            for m in master.iter_mut() {
+                self.bass_lp[0] = (1.0 - a) * m[0] + a * self.bass_lp[0];
+                self.bass_lp[1] = (1.0 - a) * m[1] + a * self.bass_lp[1];
+                let mono = 0.5 * (self.bass_lp[0] + self.bass_lp[1]);
+                m[0] = m[0] - self.bass_lp[0] + mono;
+                m[1] = m[1] - self.bass_lp[1] + mono;
+            }
+        }
+        if let Some(cf) = self.crossfeed.as_mut() {
+            cf.process(&mut master);
+        }
+        let duration = edl.total_duration_sec as f64;
+        if fade_master_edges && (start_sec < 3.0 || end_sec > duration - 5.0) {
+            for (i, frame) in master.iter_mut().enumerate() {
+                let t = start_sec + i as f64 / sr_f;
+                let u = (t / 3.0).min((duration - t) / 5.0).clamp(0.0, 1.0);
+                let gain = u * u * (3.0 - 2.0 * u);
+                frame[0] *= gain;
+                frame[1] *= gain;
+            }
+        }
+        self.last_end_sec = Some(end_sec);
+        Ok(master)
+    }
+}
+
+/// Gera envelope visual `0..1` de cada pista para desenhar na timeline/minimap sem abrir arquivos.
+pub fn compute_track_overviews(edl: &Edl, points: usize) -> Vec<TrackOverview> {
+    let points = points.clamp(64, 4000);
+    let dur = (edl.total_duration_sec as f64).max(1.0);
+    edl.tracks
+        .iter()
+        .map(|trk| {
+            let mut pts = vec![0.0f32; points];
+            let base = util::db_to_lin(trk.gain_db);
+            for (i, slot) in pts.iter_mut().enumerate() {
+                let t = (i as f64 + 0.5) / points as f64 * dur;
+                let mut amp = 0.0f64;
+                for seg in &trk.segments {
+                    if t >= seg.timeline_start_sec && t <= seg.timeline_end_sec {
+                        let auto = util::db_to_lin(remix::evaluate_automation_db(
+                            seg.automation_points.as_ref(),
+                            t,
+                        ));
+                        let micro = 0.85 + 0.15 * (t * 0.031).sin().abs();
+                        amp = amp.max((base * auto * micro).clamp(0.05, 1.0));
+                    }
+                }
+                *slot = amp as f32;
+            }
+            TrackOverview {
+                track_id: trk.id.clone(),
+                points: pts,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edl::{ColorToken, CrossfadeCurve, RemixMode, TrackRole};
+    use std::fs::File;
+    use std::io::{BufWriter, Write};
+
+    fn write_test_wav(path: &Path, sr: u32, secs: usize, l_val: i16, r_val: i16) {
+        let frames = sr as usize * secs;
+        let mut w = BufWriter::new(File::create(path).unwrap());
+        let data_bytes = (frames * 4) as u32;
+        w.write_all(b"RIFF").unwrap();
+        w.write_all(&(36 + data_bytes).to_le_bytes()).unwrap();
+        w.write_all(b"WAVEfmt ").unwrap();
+        w.write_all(&16u32.to_le_bytes()).unwrap();
+        w.write_all(&1u16.to_le_bytes()).unwrap();
+        w.write_all(&2u16.to_le_bytes()).unwrap();
+        w.write_all(&sr.to_le_bytes()).unwrap();
+        w.write_all(&(sr * 4).to_le_bytes()).unwrap();
+        w.write_all(&4u16.to_le_bytes()).unwrap();
+        w.write_all(&16u16.to_le_bytes()).unwrap();
+        w.write_all(b"data").unwrap();
+        w.write_all(&data_bytes.to_le_bytes()).unwrap();
+        for _ in 0..frames {
+            w.write_all(&l_val.to_le_bytes()).unwrap();
+            w.write_all(&r_val.to_le_bytes()).unwrap();
+        }
+        w.flush().unwrap();
+    }
+
+    #[test]
+    fn live_dsp_blend_preserves_first_frame_and_reaches_new_output() {
+        let mut updated = [[1.0, -1.0]; 5];
+        let previous = [[0.25, 0.5]; 4];
+        blend_dsp_transition(&mut updated, &previous, 4);
+        assert_eq!(updated[0], previous[0]);
+        assert!((updated[1][0] - 0.5).abs() < 1e-12);
+        assert_eq!(updated[3], [1.0, -1.0]);
+        assert_eq!(updated[4], [1.0, -1.0]);
+    }
+
+    #[test]
+    fn mute_solo_hot_reload_and_continuous_stereo_join() {
+        let base = std::env::temp_dir().join(format!("audion_mixer_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let vault = base.join("vault");
+        let cat = vault.join("rain");
+        std::fs::create_dir_all(&cat).unwrap();
+        let db_path = base.join("catalog.sqlite");
+
+        // Faixa A: sinal puramente Mid (+12000, +12000) -> L - R == 0
+        // Faixa B: sinal puramente Side (+10000, -10000) -> L + R == 0
+        // Faixa C: para testar sync_clip_paths em hot-reload
+        let wav_a = cat.join("mid_rain.wav");
+        let wav_b = cat.join("side_wind.wav");
+        let wav_c = cat.join("extra_fire.wav");
+        write_test_wav(&wav_a, 48000, 10, 12000, 12000);
+        write_test_wav(&wav_b, 48000, 10, 10000, -10000);
+        write_test_wav(&wav_c, 48000, 10, 8000, 8000);
+
+        let roots = vec![vault.to_string_lossy().into_owned()];
+        catalog::scan_vault(&db_path, &roots, |_| {}).unwrap();
+        let clips = catalog::search_library(&db_path, "", &[], None, None, 10).unwrap();
+        let id_a = clips.iter().find(|c| c.filename == "mid_rain.wav").unwrap().clip_id.clone();
+        let id_b = clips.iter().find(|c| c.filename == "side_wind.wav").unwrap().clip_id.clone();
+        let id_c = clips.iter().find(|c| c.filename == "extra_fire.wav").unwrap().clip_id.clone();
+
+        let mk_seg = |sid: &str, cid: &str| Segment {
+            home_window_sec: None, stereo_width: None,
+            playback_trim: None,
+            segment_id: sid.into(),
+            source_clip_id: cid.into(),
+            source_start_sec: 0.0,
+            source_end_sec: 9.0,
+            timeline_start_sec: 0.0,
+            timeline_end_sec: 10.0,
+            remix_mode: RemixMode::OneShotEvent,
+            sub_slice_range_sec: None,
+            crossfade_ms: 50,
+            transition_in_crossfade_ms: None,
+            crossfade_curve: Some(CrossfadeCurve::Linear),
+            zero_crossing_snap_ms: None,
+            segment_seed: None,
+            slack_variation_pct: None,
+            micro_pitch_cents_range: None,
+            micro_gain_db_range: None,
+            perlin_intensity_mod: None,
+            automation_points: None,
+        };
+
+        let mut edl = Edl {
+            schema_version: "3.0.0".into(),
+            project_id: "550e8400-e29b-41d4-a716-446655440042".into(),
+            uniqueness_seed: 1,
+            total_duration_sec: 60,
+            sample_rate: 48000,
+            target_lufs: -17.0,
+            true_peak_max_dbtp: -1.0,
+            cached_calibration_gain: None,
+            sensation: Some("relaxar".into()),
+            tracks: vec![
+                Track {
+                    id: "trk_a".into(),
+                    name: "Mid".into(),
+                    role: TrackRole::BaseAmbience,
+                    color_token: Some(ColorToken::RainBlue),
+                    gain_db: 0.0,
+                    pan: 0.0,
+                    mute: Some(false),
+                    solo: Some(false),
+                    dsp_chain: None,
+                    segments: vec![mk_seg("seg_a", &id_a)],
+                },
+                Track {
+                    id: "trk_b".into(),
+                    name: "Side".into(),
+                    role: TrackRole::SecondaryTexture,
+                    color_token: Some(ColorToken::WindTeal),
+                    gain_db: 0.0,
+                    pan: 0.0,
+                    mute: Some(false),
+                    solo: Some(false),
+                    dsp_chain: None,
+                    segments: vec![mk_seg("seg_b", &id_b)],
+                },
+            ],
+            chapter_markers: vec![],
+            headphone_binaural: None,
+            creative_brief: None,
+            master_automation: None,
+            bass_mono_hz: None,
+        };
+
+        let mut mixer = ChunkedMixer::new(&edl, &db_path, &roots, None).unwrap();
+
+        // 1. Mute na faixa A -> apenas energia Side (L + R ~ 0, |L - R| > 0)
+        edl.tracks[0].mute = Some(true);
+        let out_mute = mixer.render_window(&edl, 4.0, 0.5, 1.0).unwrap();
+        let mid_rms = (out_mute[1000..].iter().map(|s| ((s[0] + s[1]) * 0.5).powi(2)).sum::<f32>()
+            / (out_mute.len() - 1000) as f32)
+            .sqrt();
+        let side_rms = (out_mute[1000..].iter().map(|s| ((s[0] - s[1]) * 0.5).powi(2)).sum::<f32>()
+            / (out_mute.len() - 1000) as f32)
+            .sqrt();
+        assert!(mid_rms < 1e-4, "muted Mid track leaked: {}", mid_rms);
+        assert!(side_rms > 0.1, "unmuted Side track missing: {}", side_rms);
+
+        // 2. Solo na faixa A (sem mute) -> apenas energia Mid (|L - R| ~ 0, |L + R| > 0)
+        edl.tracks[0].mute = Some(false);
+        edl.tracks[0].solo = Some(true);
+        let out_solo = mixer.render_window(&edl, 5.0, 0.5, 1.0).unwrap();
+        let mid_rms_s = (out_solo[1000..].iter().map(|s| ((s[0] + s[1]) * 0.5).powi(2)).sum::<f32>()
+            / (out_solo.len() - 1000) as f32)
+            .sqrt();
+        let side_rms_s = (out_solo[1000..].iter().map(|s| ((s[0] - s[1]) * 0.5).powi(2)).sum::<f32>()
+            / (out_solo.len() - 1000) as f32)
+            .sqrt();
+        assert!(side_rms_s < 1e-4, "non-solo Side track leaked: {}", side_rms_s);
+        assert!(mid_rms_s > 0.1, "solo Mid track missing: {}", mid_rms_s);
+
+        // 3. Hot-reload: adiciona faixa C e sincroniza caminhos
+        edl.tracks[0].solo = Some(false);
+        edl.tracks.push(Track {
+            id: "trk_c".into(),
+            name: "Extra".into(),
+            role: TrackRole::SecondaryTexture,
+            color_token: Some(ColorToken::NatureSage),
+            gain_db: 0.0,
+            pan: 0.0,
+            mute: Some(false),
+            solo: Some(true),
+            dsp_chain: None,
+            segments: vec![mk_seg("seg_c", &id_c)],
+        });
+        mixer.sync_clip_paths(&edl, &db_path, &roots).unwrap();
+        let out_c = mixer.render_window(&edl, 3.0, 0.5, 1.0).unwrap();
+        let c_rms = (out_c[1000..].iter().map(|s| s[0] * s[0]).sum::<f32>()
+            / (out_c.len() - 1000) as f32)
+            .sqrt();
+        assert!(c_rms > 0.1, "hot-reloaded track C should render after sync_clip_paths");
+
+        // Sinais ortogonais permitem identificar as duas fontes no meio da emenda.
+        edl.tracks.truncate(1);
+        let mut a = mk_seg("outgoing", &id_a);
+        a.timeline_end_sec = 12.0;
+        a.remix_mode = RemixMode::SubSliceShuffle;
+        a.crossfade_curve = Some(CrossfadeCurve::EqualPower);
+        a.slack_variation_pct = Some(0.0);
+        a.perlin_intensity_mod = Some(false);
+        let mut b = a.clone();
+        b.segment_id = "incoming".into();
+        b.source_clip_id = id_b;
+        b.timeline_start_sec = 12.0;
+        b.timeline_end_sec = 60.0;
+        b.transition_in_crossfade_ms = Some(4000);
+        edl.tracks[0].segments = vec![a, b];
+        let mut long = edl.clone();
+        long.total_duration_sec = 12_000;
+        let segments = &mut long.tracks[0].segments;
+        segments[0].timeline_start_sec = 100.0;
+        segments[0].timeline_end_sec = 5004.0;
+        segments[0].remix_mode = RemixMode::SourceLoop;
+        segments[1].timeline_start_sec = 5000.0;
+        segments[1].timeline_end_sec = 12000.0;
+        segments[1].remix_mode = RemixMode::SourceLoop;
+        let legacy = TrackPlayback::compile(&long, &long.tracks[0]);
+        assert_eq!(legacy.joins[0].region.end, 5900.0);
+        assert_eq!(legacy.playback[0].fade_in, 900.0);
+        assert_eq!(legacy.playback[1].edge_start, 100.0);
+        long.tracks[0].segments[1].transition_in_crossfade_ms = Some(1_800_000);
+        let extended = TrackPlayback::compile(&long, &long.tracks[0]);
+        assert_eq!(extended.joins[0].region.end, 6800.0);
+
+        let joined = mixer.render_window(&edl, 11.8, 4.5, 1.0).unwrap();
+        let at = |seconds: f64| joined[((seconds - 11.8) * 48000.0) as usize];
+        let [left, right] = at(14.0);
+        assert!((left + right).abs() > 0.22 && (left - right).abs() > 0.18,
+            "both sources must be audible in the same frame");
+        for seconds in [11.9, 12.0, 12.03, 13.1, 14.0, 15.2, 16.0] {
+            let [l, r] = at(seconds);
+            assert!((l * l + r * r).sqrt() >= 0.28, "energy dip at {seconds}s");
+        }
+
+        let opening = mixer.render_window(&edl, 0.0, 3.2, 1.0).unwrap();
+        let ending = mixer.render_window(&edl, 54.9, 5.1, 1.0).unwrap();
+        assert!(opening[4800][0].abs() < 0.003);
+        assert!(opening.last().unwrap()[0].abs() > 0.19);
+        assert!(ending[960][0].abs() > 0.18);
+        assert!(ending.last().unwrap()[0].abs() < 0.003);
+
+        let track = &mut edl.tracks[0];
+        track.segments.truncate(1);
+        track.segments[0].remix_mode = RemixMode::SourceLoop;
+        let reference = mixer.render_track_clips(&edl, &edl.tracks[0], 5.9, 9600, None).unwrap();
+
+        let track = &mut edl.tracks[0];
+        let left = &mut track.segments[0];
+        let mut right = left.clone();
+        let origin = crate::edl::PlaybackTrim {
+            origin_id: left.segment_id.clone(),
+            offset_sec: 0.0,
+            duration_sec: 12.0,
+        };
+        left.timeline_end_sec = 6.0;
+        left.playback_trim = Some(origin.clone());
+        right.segment_id = "outgoing_right".into();
+        right.timeline_start_sec = 6.0;
+        right.playback_trim = Some(crate::edl::PlaybackTrim { offset_sec: 6.0, ..origin });
+        track.segments.push(right);
+        let cut = mixer.render_track_clips(&edl, &edl.tracks[0], 5.9, 9600, None).unwrap();
+        assert_eq!(reference, cut, "splitting a loop must keep its phase and gain");
+
+        let mut isolated = mk_seg("isolated", &id_a);
+        isolated.remix_mode = RemixMode::OneShotEvent;
+        isolated.timeline_start_sec = 20.0;
+        isolated.timeline_end_sec = 29.0;
+        edl.tracks[0].segments = vec![isolated];
+        let level = |mixer: &mut ChunkedMixer, time| {
+            mixer.render_track_clips(&edl, &edl.tracks[0], time, 1, None).unwrap()[0][0]
+        };
+        let full = level(&mut mixer, 24.5);
+        assert!(full > 0.25);
+        for (time, gain) in [(20.0, 0.0), (20.0875, 0.25), (20.175, 0.5), (20.2625, 0.75),
+            (27.5, 0.75), (28.0, 0.5), (28.5, 0.25), (29.0, 0.0)] {
+            assert!((level(&mut mixer, time) - gain * full).abs() < 1e-6, "envelope at {time}s");
+        }
+
+        let mut ambient = mk_seg("isolated_ambient", &id_a);
+        ambient.remix_mode = RemixMode::SourceLoop;
+        ambient.timeline_start_sec = 20.0;
+        ambient.timeline_end_sec = 40.0;
+        ambient.slack_variation_pct = Some(0.0);
+        ambient.perlin_intensity_mod = Some(false);
+        edl.tracks[0].segments = vec![ambient.clone()];
+        let at = |mixer: &mut ChunkedMixer, state: &Edl, time| {
+            mixer.render_track_clips(state, &state.tracks[0], time, 1, None).unwrap()[0][0]
+        };
+        assert!((at(&mut mixer, &edl, 21.5) - 0.5 * full).abs() < 1e-6);
+        assert!((at(&mut mixer, &edl, 37.5) - 0.5 * full).abs() < 1e-6);
+        let reference = mixer.render_track_clips(&edl, &edl.tracks[0], 20.9, 9600, None).unwrap();
+        let mut left = ambient.clone();
+        let origin = crate::edl::PlaybackTrim { origin_id: ambient.segment_id.clone(), offset_sec: 0.0, duration_sec: 20.0 };
+        left.timeline_end_sec = 21.0;
+        left.playback_trim = Some(origin.clone());
+        ambient.segment_id.push_str("_right");
+        ambient.timeline_start_sec = 21.0;
+        ambient.playback_trim = Some(crate::edl::PlaybackTrim { offset_sec: 1.0, ..origin });
+        edl.tracks[0].segments = vec![left, ambient];
+        let cut = mixer.render_track_clips(&edl, &edl.tracks[0], 20.9, 9600, None).unwrap();
+        assert_eq!(reference, cut, "a cut inside a fade must preserve the original ramp");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

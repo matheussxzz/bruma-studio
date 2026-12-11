@@ -1,0 +1,10 @@
+Bruma Studio v1.2.0 | Windows x64 com WebView2
+Abra Bruma Studio.exe numa pasta com permissão de escrita. Extraia todo o ZIP antes de usar.
+
+1. Em Acervo, clique em Indexar acervo. A pasta Pond5 é detectada se estiver acessível. Para mudar ou adicionar pastas, use os botões em Acervo. Deixe o Google Drive disponível até terminar a leitura inicial.
+2. Escolha uma cena ou Novo projeto, defina entre 60 e 600 minutos e descreva o ambiente. Para começar use a direção local. Os modelos externos são opcionais.
+3. Ouça com Espaço. Limpar som suaviza chiado e aspereza, corta subgraves residuais e ativa o tratamento de cliques. Nivelar mede trechos e ajusta o volume. Use Desfazer e Refazer para comparar.
+4. No painel Manual ajuste uma camada. Use Diretor para pedidos por texto. A equipe cria variações com histórico independente da instalação anterior. Confira as emendas antes de publicar.
+5. Exporte com Ctrl+E. Para uma sessão do Adobe Audition use Arquivo > Salvar como (.sesx). Mantenha a pasta Audio junto da sessão.
+6. Faça backup de Dados-v1 antes de atualizar. Instalação e portátil usam pastas separadas. O servidor Bruma-MCP.exe usa a mesma pasta do programa ao lado dele. Não mova só o executável.
+O programa inclui FFmpeg em pasta própria com sua licença. As gravações Pond5 ficam fora do pacote.

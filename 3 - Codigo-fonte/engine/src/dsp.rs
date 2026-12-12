@@ -231,21 +231,32 @@ pub fn resample_sinc_stereo(
     target_sr: u32,
     max_out_frames: Option<usize>,
 ) -> Vec<[f32; 2]> {
+    resample_checked(input, src_sr, target_sr, max_out_frames, || Ok(()))
+        .expect("a reamostragem sem cancelamento é infalível")
+}
+
+pub(crate) fn resample_checked(
+    input: &[[f32; 2]],
+    src_sr: u32,
+    target_sr: u32,
+    max_out_frames: Option<usize>,
+    check: impl Fn() -> anyhow::Result<()>,
+) -> anyhow::Result<Vec<[f32; 2]>> {
     if input.is_empty() || src_sr == 0 || target_sr == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     if src_sr == target_sr {
         let limit = max_out_frames
             .map(|m| m.min(input.len()))
             .unwrap_or(input.len());
-        return input[..limit].to_vec();
+        return Ok(input[..limit].to_vec());
     }
 
     let ratio = src_sr as f64 / target_sr as f64;
     let est_len = ((input.len() as f64) * (target_sr as f64 / src_sr as f64)).round() as usize;
     let out_len = max_out_frames.map(|m| m.min(est_len)).unwrap_or(est_len);
     if out_len == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     let cutoff = (target_sr as f64 / src_sr as f64).min(1.0);
@@ -253,11 +264,12 @@ pub fn resample_sinc_stereo(
 
     if cutoff >= 0.999999 {
         for i in 0..out_len {
+            if i % 16384 == 0 { check()?; }
             let pos = i as f64 * ratio;
             let [l, r] = sample_lanczos_stereo(input, pos);
             out.push([l as f32, r as f32]);
         }
-        return out;
+        return Ok(out);
     }
 
     let radius = (6.0 / cutoff).clamp(6.0, 48.0);
@@ -265,6 +277,7 @@ pub fn resample_sinc_stereo(
     let max_i = (input.len() - 1) as isize;
 
     for i in 0..out_len {
+        if i % 16384 == 0 { check()?; }
         let pos = (i as f64 * ratio).clamp(0.0, max_i as f64);
         let base = pos.floor() as isize;
         let mut sum_l = 0.0f64;
@@ -291,7 +304,7 @@ pub fn resample_sinc_stereo(
             out.push([(sum_l * inv) as f32, (sum_r * inv) as f32]);
         }
     }
-    out
+    Ok(out)
 }
 
 #[derive(Clone, Debug)]
@@ -1253,9 +1266,9 @@ impl TruePeakLimiter {
             if step_target < self.gain {
                 self.gain = step_target.min(req_cur);
             } else {
-                // Release dependente do programa (65..220 ms)
+                // Recuperação adaptativa de 35 a 95 ms para que picos breves não abaixem a cama por vários blocos.
                 let load = (self.gr_activity * 4.0).clamp(0.0, 1.0);
-                let rel_ms = 65.0 + load * (220.0 - 65.0);
+                let rel_ms = 35.0 + load * (95.0 - 35.0);
                 let rel_coeff = (-1.0 / ((rel_ms / 1000.0) * self.sr)).exp();
                 let next_g = rel_coeff * self.gain + (1.0 - rel_coeff) * min_future;
                 self.gain = next_g.min(req_cur).clamp(0.0, 1.0);
@@ -1310,6 +1323,8 @@ pub struct QaBadge {
     pub hiss_ratio_db: f64,
     pub phase_correlation: f64,
     pub seam_max_delta_db: f64,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub failed_join_sec: Option<f64>,
     pub approved: bool,
 }
 
@@ -1322,7 +1337,7 @@ pub fn evaluate_qa(buf: &[[f32; 2]], sr: u32, max_tp_dbtp: f64) -> QaBadge {
             noise_floor_dbfs: -90.0,
             hiss_ratio_db: -24.0,
             phase_correlation: 0.5,
-            seam_max_delta_db: 0.0,
+            seam_max_delta_db: 0.0, failed_join_sec:None,
             approved: false,
         };
     }
@@ -1424,6 +1439,7 @@ pub fn evaluate_qa(buf: &[[f32; 2]], sr: u32, max_tp_dbtp: f64) -> QaBadge {
         noise_floor_dbfs: (noise_floor_dbfs * 10.0).round() / 10.0,
         hiss_ratio_db: (hiss_ratio_db * 10.0).round() / 10.0,
         phase_correlation: (phase_corr * 100.0).round() / 100.0,
+        failed_join_sec:None,
         seam_max_delta_db: (seam_max_delta_db * 10.0).round() / 10.0,
         approved,
     }

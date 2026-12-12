@@ -10,8 +10,10 @@ import type {SensationId} from './ipc/types'
 import type {LibraryFile} from './components/intake/rainAgentTools'
 import './components/intake/rainStudio.css'
 import './creator.css'
+import './liquid/create.css'
 export default function Creator({preset,close}:{preset:string[],close:()=>void}){
- const [name,N]=useState(''),[location,L]=useState(''),[files,F]=useState<LibraryFile[]>([])
+ const [autoName,setAutoName]=useState('')
+ const [name,N]=useState<string>(),[location,L]=useState(''),[files,F]=useState<LibraryFile[]>([])
  const scan=useStudio(s=>s.scanning)
  const [store]=useState(()=>{
  const id=(preset[1]||'dormir_profundo') as SensationId
@@ -22,17 +24,17 @@ export default function Creator({preset,close}:{preset:string[],close:()=>void})
  const {project,revision,canUndo}=useProjectState(store)
  const scene=useMemo(()=>sceneFromProject(project),[project])
  useEffect(()=>{let valid=true;if(!scan)void invoke<LibraryFile[]>('rain_library_files').then(v=>{if(valid)F(v)}).catch(()=>F([]));return()=>{valid=false}},[scan])
- return <NewProjectDialog mode="director" name={name} onName={N} durationSeconds={scene.duration_seconds}
- onDuration={v=>store.editScene(resizeScene(scene,Math.max(3600,Math.min(36000,Math.round(v)))),'user')}
+ return <NewProjectDialog mode="director" name={name??autoName} onName={N} durationSeconds={scene.duration_seconds}
+ onDuration={v=>store.editScene(resizeScene(scene,Math.max(60,Math.min(39600,Math.round(v)))),'user')}
  location={location} onLocation={L} sensation={project.meta.sensation} notes={project.meta.extraNotes||''}
  onSensation={id=>store.editScene(withSensation(scene,id,files.find(f=>/trovoadas/i.test(f.category))?.file),'user',{sensation:id})}
  onNotes={extraNotes=>store.editScene(scene,'user',{extraNotes})}
  loopSeconds={project.meta.loopTailSeconds??0} onLoop={seconds=>store.dispatch([seconds?{op:'set',path:['meta','loopTailSeconds'],value:seconds}:{op:'remove',path:['meta','loopTailSeconds']}],'user')}
  onCancel={close} onCreate={()=>{}}>
- {cancel=><RainDirector scene={scene} project={project} revision={revision} index={0} files={files} onChange={(next,extras)=>{
+ {(cancel,footer) => <RainDirector onVideoTitle={setAutoName} footer={footer} scene={scene} project={project} revision={revision} index={0} files={files} onChange={(next,extras)=>{
  const result=store.editScene(next,'ai',extras)
  const p=store.getSnapshot().project
  return {...result,project:p,scene:sceneFromProject(p)}
- }} onUndo={()=>store.undo()} canUndo={canUndo} onCompose={()=>{}} onBrief={()=>{}} onCancel={cancel} projectName={name.trim()||undefined} location={location}/>}
+ }} onUndo={()=>store.undo()} canUndo={canUndo} onCompose={()=>{}} onBrief={()=>{}} onCancel={cancel} projectName={name?.trim()||undefined} location={location}/>}
  </NewProjectDialog>
 }

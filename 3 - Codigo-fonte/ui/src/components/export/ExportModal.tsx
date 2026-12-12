@@ -1,3 +1,4 @@
+import {openEncoder} from "../../Encoder"
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, isTauri } from "../../ipc/api";
@@ -98,6 +99,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     setRendering(true);
     try {
       await api.startExport(opts);
+      setRendering(false);setExportProgress(null);setExportOpen(false);openEncoder();
     } catch (e) {
       setRendering(false);
       setExportError(String(e));
@@ -309,7 +311,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
                 disabled={!estimate?.ok || (!wav && !mp3 && !m4a)}
                 onClick={start}
               >
-                Exportar ({[wav && "WAV", mp3 && "MP3", m4a && "AAC"].filter(Boolean).join(" + ")})
+                Enviar à fila ({[wav && "WAV", mp3 && "MP3", m4a && "AAC"].filter(Boolean).join(" + ")})
               </button>
             </>
           )}

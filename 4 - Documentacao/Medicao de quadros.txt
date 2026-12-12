@@ -1,0 +1,5 @@
+36000 9
+[ 'visible', 1855, 843, 'dark' ]
+{"phase":"play","maxZoom":1,"start":"00:00:00.682","end":"00:00:05.691","fps":239.8,"median":4.2,"p95":4.3,"max":8.3,"above25":0,"above50":0}
+{"phase":"arraste","maxZoom":1,"start":"00:59:59.999","end":"08:59:36.000","fps":239.4,"median":4.2,"p95":4.3,"max":8.4,"above25":0,"above50":0}
+{"phase":"zoom","maxZoom":8,"start":"08:59:59.998","end":"09:00:05.108","fps":234.72,"median":4.2,"p95":4.3,"max":12.7,"above25":0,"above50":0}

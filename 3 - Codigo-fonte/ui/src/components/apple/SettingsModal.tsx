@@ -1,3 +1,4 @@
+import {Optics} from '../../Glass'
 import {applyTheme} from "../../theme"
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -33,6 +34,7 @@ export function SettingsModal() {
     setAgentModel,
   } = useStudio();
 
+  const [mini,setMini]=useState(()=>localStorage.getItem('miniOutput24')||'')
   const [page,choose]=useState<string>("appearance")
   const pages=[["appearance","Aparência"],["audio","Saída de áudio"],["library","Acervo"],["folder","Exportação"],["cache","Armazenamento"],["models","Modelos de IA"],["keys","Chaves de API"],["mcp","MCP"]]
   useEffect(()=>{if(settingsOpen)choose(settingsFocus||"appearance")},[settingsOpen,settingsFocus])
@@ -55,6 +57,23 @@ export function SettingsModal() {
     }
   }, [settingsOpen, settingsFocus]);
 
+  const [latency,showLatency]=useState('')
+  useEffect(()=>{
+    if(!settingsOpen||page!=='audio'||!isTauri())return
+    let active=true
+    async function refresh(){
+      try{
+        const result=await api.nativePosition()
+        if(!active)return
+        const ms=(us:number)=> (us/1000).toLocaleString('pt-BR',{maximumFractionDigits:2})+' ms'
+        showLatency(result.is_playing&&result.output_period_us?
+        ['Bloco de saída '+ms(result.output_period_us),result.seek_callback_us?'Último salto até o callback '+ms(result.seek_callback_us):'', 'Amostras em falta '+(result.underrun_frames??0)].filter(Boolean).join(' · '):'')
+      }catch{if(active)showLatency('')}
+    }
+    void refresh()
+    const id=setInterval(refresh,500)
+    return()=>{active=false;clearInterval(id)}
+  },[settingsOpen,page])
   if (!settingsOpen) return null;
 
   const notifySaved = (msg: string) => {
@@ -122,7 +141,7 @@ export function SettingsModal() {
         <div className="prefs-main">
         <header><h2>{pages.find(p=>p[0]===page)?.[1]}</h2><small>{savingNotice}</small><button className="btn" onClick={()=>setSettingsOpen(false)}>Concluído</button></header>
         <div className="settings-sections" key={page} data-page={page}>
-          {page==="appearance"&&<section className="looks"><h3>Tema do Bruma</h3><div>{[["system","Windows"],["light","Claro"],["dark","Escuro"]].map(([id,label])=><button key={id} className={id} aria-pressed={(localStorage.getItem("audion-rain-theme")||"system")===id} onClick={()=>{applyTheme(id);notifySaved("Tema · "+label)}}><i/><span>{label}</span></button>)}</div><p>Windows acompanha automaticamente o tema do sistema. As mudanças de aparência são salvas neste computador.</p></section>}
+          {page==="appearance"&&<section className="looks"><h3>Tema do Bruma</h3><div>{[["system","Windows"],["light","Claro"],["dark","Escuro"]].map(([id,label])=><button key={id} className={id} aria-pressed={(localStorage.getItem("audion-rain-theme")||"system")===id} onClick={()=>{applyTheme(id);notifySaved("Tema · "+label)}}><i/><span>{label}</span></button>)}</div><p>Windows acompanha automaticamente o tema do sistema. As mudanças de aparência são salvas neste computador.</p><Optics/></section>}
           {page==="library"&&<div id="audion-settings-library"><LibraryPanel /></div>}
           {/* 1. Dispositivo de Saída de Áudio (Radio Cards sem <select>) */}
           <section hidden={page!=="audio"} className="vault-box">
@@ -145,6 +164,24 @@ export function SettingsModal() {
               </button>
             </div>
 
+            <label style={{display:'flex',alignItems:'center',gap:12,padding:'12px 14px',marginBottom:12,borderRadius:14,background:'rgba(127,145,167,.13)'}}>
+              <input type="checkbox" checked={!!settings?.exclusive_preview} onChange={e=>void updateSettings({exclusivePreview:e.currentTarget.checked})}/>
+              <span><strong>Prévia exclusiva · WASAPI</strong><small style={{display:'block',lineHeight:1.45,marginTop:4}}>Usa a saída em PCM de 16 bits na taxa do dispositivo e pode interromper outros aplicativos. A exportação mantém a resolução escolhida. Se não houver som, desmarque e inicie a reprodução novamente.</small></span>
+            </label>
+            <p style={{fontSize:12,margin:'6px 0 12px',fontVariantNumeric:'tabular-nums',color:'var(--text-secondary)'}}>{latency||'Inicie a reprodução para conferir o bloco da saída ativa e as amostras em falta.'}</p>
+            <label style={{display:'grid',gap:7,padding:'12px 14px',marginBottom:16,borderRadius:14,background:'rgba(127,145,167,.13)'}}>
+              <strong>Saída do miniplayer</strong>
+              <select aria-label="Saída do miniplayer" style={{width:'100%',minWidth:0}} value={mini} onChange={e=>{
+                localStorage.setItem('miniOutput24',e.target.value)
+                setMini(e.target.value)
+              }}>
+                <option value="">Usar a saída do editor</option>
+                {mini&&!audioDevices.some(d=>d.name===mini)&&<option value={mini}>Indisponível · usando o padrão do Windows</option>}
+                {[...audioDevices].sort((a,b)=>(a.shared_min_us??Infinity)-(b.shared_min_us??Infinity)).map(d=>
+                  <option key={d.name} value={d.name}>{d.shared_min_us?(Math.max(/steelseries sonar/i.test(d.name)?3000:0,d.shared_min_us)/1000).toLocaleString('pt-BR')+' ms · ':''}{d.name} · {d.sample_rate/1000} kHz</option>)}
+              </select>
+              <small style={{lineHeight:1.45}}>Bloco compartilhado previsto. No Sonar, o Bruma pede pelo menos 3 ms para manter o ritmo da prévia. A escolha vale ao reabrir a prévia de um projeto. Para uma saída virtual, confira o destino dos fones no aplicativo de áudio.</small>
+            </label>
             <div className="device-radio-list" role="radiogroup" aria-label="Dispositivo de Saída de Áudio">
               <button
                 type="button"

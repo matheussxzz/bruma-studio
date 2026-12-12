@@ -1,5 +1,14 @@
 use super::*;
 pub(super) fn refresh_revision_report(bundle: &Path, edl: &Edl) -> Result<()> {
+    let path=bundle.join("manifest.json");
+    if let Ok(bytes)=std::fs::read(&path){
+        if let Ok(mut info)=serde_json::from_slice::<super::ProjectInfo>(&bytes){
+            if info.project_id==edl.project_id && (info.duration_sec as f64)!=edl.total_duration_sec as f64{
+                info.duration_sec=edl.total_duration_sec as _;
+                crate::util::atomic_write(&path,&serde_json::to_vec_pretty(&info)?)?;
+            }
+        }
+    }
     let Ok(raw) = std::fs::read_to_string(bundle.join("report.json")) else {
         return Ok(());
     };

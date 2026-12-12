@@ -1,0 +1,2296 @@
+@scope (.tahoe) {
+    /* ==========================================================================
+       1. TOKENS CSS — APPLE LIQUID GLASS (TAHOE 26 / iOS 26)
+       Edite facilmente cores, desfoque, opacidade e raios concêntricos aqui.
+       ========================================================================== */
+    :scope {
+      /* Tipografia nativa Apple com fallback limpo */
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+
+      /* Geometria e raios concêntricos */
+      --shell-pad: 12px;
+      --gap-main: 10px;
+      --radius-outer: 22px;
+      --radius-inner: 16px;
+      --radius-track: 12px;
+      --radius-clip: 10px;
+      --radius-pill: 9999px;
+
+      /* Dimensões estruturais */
+      --header-h: 58px;
+      --toolbar-h: 46px;
+      --dock-h: 66px;
+      --track-head-w: 276px;
+      --track-h: 64px;
+      --master-h: 54px;
+      --inspector-w: 288px;
+
+      /* Controles ópticos ajustáveis em tempo real pelo menu Ajustes */
+      --glass-blur: 28px;
+      --glass-sat: 190%;
+      --glass-alpha-scale: 1;
+
+      /* Curva de mola suave padrão Apple */
+      --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+
+      /* Cores de destaque Apple */
+      --accent: #0A84FF;
+      --accent-hover: #2E96FF;
+      --accent-soft: rgba(10, 132, 255, 0.22);
+      --accent-text: #64B5FF;
+      --mute-bg: rgba(255, 159, 10, 0.28);
+      --mute-border: rgba(255, 179, 64, 0.55);
+      --mute-text: #FFD166;
+      --solo-bg: rgba(10, 132, 255, 0.32);
+      --solo-border: rgba(100, 181, 255, 0.62);
+      --solo-text: #B8DEFF;
+      --danger: #FF453A;
+      --ok: #30D158;
+
+      /* Superfícies — Modo Escuro (Liquid Glass Noturno — padrão) */
+      --bg-fallback: #0b1322;
+      --glass-surface: rgba(18, 26, 40, calc(0.50 * var(--glass-alpha-scale)));
+      --glass-surface-strong: rgba(15, 22, 35, calc(0.66 * var(--glass-alpha-scale)));
+      --glass-surface-soft: rgba(255, 255, 255, 0.065);
+      --glass-surface-hover: rgba(255, 255, 255, 0.12);
+      --glass-surface-active: rgba(255, 255, 255, 0.18);
+      --glass-lcd: rgba(8, 13, 22, calc(0.46 * var(--glass-alpha-scale)));
+      --glass-lane-bg: rgba(10, 15, 26, calc(0.30 * var(--glass-alpha-scale)));
+      --glass-lane-alt: rgba(255, 255, 255, 0.02);
+      --glass-popover: rgba(18, 25, 38, 0.78);
+      --glass-sheen: linear-gradient(150deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.07) 100%);
+      --glass-border:
+        inset 0 1px 0 rgba(255, 255, 255, 0.32),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.17),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+      --glass-border-subtle:
+        inset 0 1px 0 rgba(255, 255, 255, 0.20),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.11);
+      --glass-shadow: 0 22px 54px rgba(2, 6, 16, 0.48), 0 4px 16px rgba(2, 6, 16, 0.24);
+      --glass-shadow-sm: 0 10px 26px rgba(2, 6, 16, 0.34);
+
+      /* Linhas divisórias e grade */
+      --divider: rgba(255, 255, 255, 0.10);
+      --divider-soft: rgba(255, 255, 255, 0.055);
+      --grid-major: rgba(255, 255, 255, 0.085);
+      --grid-minor: rgba(255, 255, 255, 0.035);
+
+      /* Texto */
+      --text-primary: rgba(255, 255, 255, 0.94);
+      --text-secondary: rgba(235, 242, 255, 0.68);
+      --text-tertiary: rgba(220, 232, 250, 0.44);
+
+      /* Sliders estilo Central de Controle Apple */
+      --slider-track: rgba(255, 255, 255, 0.16);
+      --slider-fill: rgba(255, 255, 255, 0.90);
+      --slider-thumb: #FFFFFF;
+
+      /* Playhead e scrollbars */
+      --playhead-color: rgba(255, 255, 255, 0.96);
+      --playhead-glow: 0 0 12px rgba(255, 255, 255, 0.65);
+      --scroll-thumb: rgba(255, 255, 255, 0.22);
+      --scroll-thumb-hover: rgba(255, 255, 255, 0.38);
+
+      /* Botão protagonista Tocar */
+      --play-btn-bg: rgba(255, 255, 255, 0.94);
+      --play-btn-fg: #0D1420;
+      --play-btn-shadow: 0 8px 24px rgba(255, 255, 255, 0.28), inset 0 1px 0 #FFFFFF;
+    }
+
+    /* Modo Claro (Apple Frost / Apple Music + macOS Tahoe claro) */
+    :scope[data-theme="light"] {
+      --bg-fallback: #e8eff8;
+      --accent: #007AFF;
+      --accent-hover: #0066D6;
+      --accent-soft: rgba(0, 122, 255, 0.14);
+      --accent-text: #0062CC;
+      --mute-bg: rgba(255, 149, 0, 0.20);
+      --mute-border: rgba(217, 119, 6, 0.42);
+      --mute-text: #9A4E00;
+      --solo-bg: rgba(0, 122, 255, 0.18);
+      --solo-border: rgba(0, 102, 214, 0.44);
+      --solo-text: #0055B3;
+
+      --glass-surface: rgba(255, 255, 255, calc(0.62 * var(--glass-alpha-scale)));
+      --glass-surface-strong: rgba(255, 255, 255, calc(0.76 * var(--glass-alpha-scale)));
+      --glass-surface-soft: rgba(17, 24, 39, 0.045);
+      --glass-surface-hover: rgba(17, 24, 39, 0.085);
+      --glass-surface-active: rgba(17, 24, 39, 0.13);
+      --glass-lcd: rgba(255, 255, 255, calc(0.70 * var(--glass-alpha-scale)));
+      --glass-lane-bg: rgba(244, 247, 252, calc(0.54 * var(--glass-alpha-scale)));
+      --glass-lane-alt: rgba(17, 24, 39, 0.018);
+      --glass-popover: rgba(255, 255, 255, 0.86);
+      --glass-sheen: linear-gradient(150deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.44) 100%);
+      --glass-border:
+        inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.80),
+        0 0 0 0.5px rgba(15, 23, 42, 0.08);
+      --glass-border-subtle:
+        inset 0 1px 0 rgba(255, 255, 255, 0.88),
+        0 0 0 0.5px rgba(15, 23, 42, 0.08);
+      --glass-shadow: 0 22px 54px rgba(15, 28, 52, 0.12), 0 4px 16px rgba(15, 28, 52, 0.06);
+      --glass-shadow-sm: 0 10px 26px rgba(15, 28, 52, 0.10);
+
+      --divider: rgba(15, 23, 42, 0.09);
+      --divider-soft: rgba(15, 23, 42, 0.05);
+      --grid-major: rgba(15, 23, 42, 0.08);
+      --grid-minor: rgba(15, 23, 42, 0.032);
+
+      --text-primary: #111827;
+      --text-secondary: rgba(17, 24, 39, 0.68);
+      --text-tertiary: rgba(17, 24, 39, 0.45);
+
+      --slider-track: rgba(15, 23, 42, 0.13);
+      --slider-fill: #007AFF;
+      --slider-thumb: #FFFFFF;
+
+      --playhead-color: #111827;
+      --playhead-glow: 0 0 8px rgba(17, 24, 39, 0.25);
+      --scroll-thumb: rgba(15, 23, 42, 0.20);
+      --scroll-thumb-hover: rgba(15, 23, 42, 0.34);
+
+      --play-btn-bg: #007AFF;
+      --play-btn-fg: #FFFFFF;
+      --play-btn-shadow: 0 8px 22px rgba(0, 122, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.48);
+    }
+
+    /* ==========================================================================
+       2. RESET E BASE
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    :scope {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      background: var(--bg-fallback);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+      transition: all 0.24s var(--ease-apple);
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.965);
+    }
+
+    button:disabled {
+      opacity: 0.36;
+      cursor: not-allowed;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .tabular {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Scrollbars overlay ultrafinas estilo macOS */
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scroll-thumb) transparent;
+    }
+
+    *::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    *::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    *::-webkit-scrollbar-thumb {
+      background: var(--scroll-thumb);
+      border-radius: 9999px;
+    }
+
+    *::-webkit-scrollbar-thumb:hover {
+      background: var(--scroll-thumb-hover);
+    }
+
+    /* Utilitário óptico de vidro líquido */
+    .glass-panel {
+      background: var(--glass-surface);
+      background-image: var(--glass-sheen);
+      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+      box-shadow: var(--glass-border), var(--glass-shadow);
+    }
+
+    /* ==========================================================================
+       3. WALLPAPER ATMOSFÉRICO VIVO
+       ========================================================================== */
+    #wallpaper-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* ==========================================================================
+       4. SHELL PRINCIPAL FLUTUANTE
+       ========================================================================== */
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      width: 100vw;
+      height: 100vh;
+      padding: var(--shell-pad);
+      display: flex;
+      flex-direction: column;
+      gap: var(--gap-main);
+    }
+
+    /* ==========================================================================
+       5. A. BARRA SUPERIOR UNIFICADA (FLOATING GLASS HEADER)
+       ========================================================================== */
+    .top-header {
+      height: var(--header-h);
+      flex-shrink: 0;
+      border-radius: var(--radius-outer);
+      padding: 0 12px 0 14px;
+      display: grid;
+      grid-template-columns: minmax(250px, 1fr) minmax(280px, 540px) minmax(250px, 1fr);
+      align-items: center;
+      gap: 12px;
+      position: relative;
+      z-index: 30;
+    }
+
+    .header-left, .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .header-right {
+      justify-content: flex-end;
+    }
+
+    /* Semáforo macOS sutilmente vitrificado */
+    .traffic-lights {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-right: 4px;
+      flex-shrink: 0;
+    }
+
+    .tl-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(0, 0, 0, 0.22);
+      opacity: 0.9;
+    }
+
+    .tl-red { background: radial-gradient(circle at 35% 30%, #ff7b72, #ff5f57); }
+    .tl-yellow { background: radial-gradient(circle at 35% 30%, #ffd46a, #febc2e); }
+    .tl-green { background: radial-gradient(circle at 35% 30%, #5ee06d, #28c840); }
+
+    /* Marca compacta */
+    .brand-mark {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-right: 2px;
+      flex-shrink: 0;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: linear-gradient(155deg, rgba(90, 200, 250, 0.85), rgba(10, 132, 255, 0.92));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 12px rgba(10, 132, 255, 0.36);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+    }
+
+    .brand-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.022em;
+      white-space: nowrap;
+    }
+
+    .brand-ver {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      padding: 2px 6px;
+      border-radius: var(--radius-pill);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Botões cápsula e circulares de vidro */
+    .glass-pill-btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .glass-pill-btn:hover:not(:disabled) {
+      background: var(--glass-surface-hover);
+    }
+
+    .glass-pill-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(10, 132, 255, 0.45);
+    }
+
+    .glass-icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .glass-icon-btn:hover:not(:disabled) {
+      background: var(--glass-surface-hover);
+    }
+
+    .glass-group {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 2px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      flex-shrink: 0;
+    }
+
+    .glass-group button {
+      width: 29px;
+      height: 28px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-primary);
+    }
+
+    .glass-group button:hover:not(:disabled) {
+      background: var(--glass-surface-hover);
+    }
+
+    .queue-badge {
+      position: absolute;
+      top: -3px;
+      right: -3px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 9999px;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 600;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 8px rgba(10, 132, 255, 0.55);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .queue-badge.visible {
+      display: inline-flex;
+    }
+
+    /* CTA Principal em vidro azul líquido Apple */
+    .cta-export {
+      height: 34px;
+      padding: 0 15px;
+      border-radius: var(--radius-pill);
+      background: linear-gradient(180deg, rgba(46, 152, 255, 0.96) 0%, rgba(10, 132, 255, 0.96) 100%);
+      color: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.52),
+        inset 0 -1px 0 rgba(0, 62, 148, 0.36),
+        0 8px 20px rgba(10, 132, 255, 0.38);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .cta-export:hover {
+      background: linear-gradient(180deg, rgba(68, 165, 255, 1) 0%, rgba(22, 140, 255, 1) 100%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.62),
+        0 10px 24px rgba(10, 132, 255, 0.48);
+    }
+
+    /* Cápsula LCD Central inspirada no Apple Music */
+    .lcd-capsule {
+      height: 44px;
+      border-radius: 15px;
+      background: var(--glass-lcd);
+      box-shadow:
+        inset 0 1px 2px rgba(0, 0, 0, 0.22),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+        0 1px 0 rgba(255, 255, 255, 0.12);
+      padding: 0 12px 0 7px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    :scope[data-theme="light"] .lcd-capsule {
+      box-shadow:
+        inset 0 1px 2px rgba(15, 23, 42, 0.06),
+        0 0 0 0.5px rgba(15, 23, 42, 0.09);
+    }
+
+    #lcd-art {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32), inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
+    }
+
+    .lcd-text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 1px;
+    }
+
+    .lcd-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: -0.018em;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: text;
+      border-radius: 4px;
+      padding: 0 2px;
+    }
+
+    .lcd-title:hover {
+      background: var(--glass-surface-soft);
+    }
+
+    .lcd-title-input {
+      width: 100%;
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: -0.018em;
+      background: var(--glass-surface-hover);
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      padding: 1px 6px;
+      outline: none;
+      user-select: text;
+    }
+
+    .lcd-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+      padding: 0 2px;
+    }
+
+    .lcd-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--divider-soft);
+    }
+
+    .lcd-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #5AC8FA, var(--accent));
+      box-shadow: 0 0 8px rgba(10, 132, 255, 0.65);
+      transition: width 0.08s linear;
+    }
+
+    /* ==========================================================================
+       6. B. BARRA SECUNDÁRIA DE FERRAMENTAS (TOOLBAR FLUTUANTE)
+       ========================================================================== */
+    .sub-toolbar {
+      height: var(--toolbar-h);
+      flex-shrink: 0;
+      border-radius: var(--radius-outer);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: relative;
+      z-index: 25;
+    }
+
+    .toolbar-left, .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    /* Segmented Control Liquid Glass com indicador deslizante */
+    .segmented {
+      position: relative;
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      height: 32px;
+      padding: 3px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-soft);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16), var(--glass-border-subtle);
+      width: 162px;
+      flex-shrink: 0;
+    }
+
+    .segmented-indicator {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      height: calc(100% - 6px);
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-strong);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 3px 10px rgba(0, 0, 0, 0.22);
+      transition: transform 0.34s var(--ease-apple);
+      pointer-events: none;
+    }
+
+    :scope[data-theme="light"] .segmented-indicator {
+      background: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12), 0 0 0 0.5px rgba(15, 23, 42, 0.06);
+    }
+
+    .segmented.is-mixer .segmented-indicator {
+      transform: translateX(100%);
+    }
+
+    .segmented button {
+      position: relative;
+      z-index: 1;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      border-radius: var(--radius-pill);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .segmented button.active {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .v-divider {
+      width: 1px;
+      height: 20px;
+      background: var(--divider);
+      flex-shrink: 0;
+    }
+
+    /* Cápsula de Zoom */
+    .zoom-capsule {
+      height: 32px;
+      padding: 0 6px 0 4px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .zoom-capsule .mini-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+    }
+
+    .zoom-capsule .mini-icon:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .zoom-fit-btn {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      padding: 3px 8px;
+      border-radius: var(--radius-pill);
+    }
+
+    .zoom-fit-btn:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    /* ==========================================================================
+       7. SLIDERS ESTILO CENTRAL DE CONTROLE APPLE (macOS TAHOE)
+       ========================================================================== */
+    input[type="range"].apple-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      background: linear-gradient(
+        to right,
+        var(--slider-fill) 0%,
+        var(--slider-fill) var(--val, 50%),
+        var(--slider-track) var(--val, 50%),
+        var(--slider-track) 100%
+      );
+      outline: none;
+      cursor: pointer;
+      transition: height 0.16s ease;
+    }
+
+    input[type="range"].apple-slider.thick {
+      height: 10px;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+    }
+
+    input[type="range"].apple-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--slider-thumb);
+      box-shadow: 0 2px 7px rgba(0, 0, 0, 0.34), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+      transition: transform 0.18s var(--ease-apple);
+    }
+
+    input[type="range"].apple-slider.thick::-webkit-slider-thumb {
+      width: 15px;
+      height: 15px;
+    }
+
+    input[type="range"].apple-slider:hover::-webkit-slider-thumb,
+    input[type="range"].apple-slider:active::-webkit-slider-thumb {
+      transform: scale(1.18);
+    }
+
+    input[type="range"].apple-slider::-moz-range-thumb {
+      width: 13px;
+      height: 13px;
+      border: none;
+      border-radius: 50%;
+      background: var(--slider-thumb);
+      box-shadow: 0 2px 7px rgba(0, 0, 0, 0.34);
+    }
+
+    /* ==========================================================================
+       8. WORKSPACE PRINCIPAL (EDITOR + INSPETOR + MIXER)
+       ========================================================================== */
+    .workspace-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      gap: var(--gap-main);
+      position: relative;
+      z-index: 10;
+    }
+
+    .main-stage {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      border-radius: var(--radius-outer);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .view-pane {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      opacity: 1;
+      transform: scale(1);
+      transition: opacity 0.24s ease, transform 0.28s var(--ease-apple);
+    }
+
+    .view-pane.hidden {
+      display: none;
+    }
+
+    /* --- C1. Faixa Superior: Timecode + Minimapa --- */
+    .overview-bar {
+      height: 48px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid var(--divider);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .overview-left {
+      width: var(--track-head-w);
+      flex-shrink: 0;
+      padding: 0 12px 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-right: 1px solid var(--divider);
+      height: 100%;
+    }
+
+    .overview-tc {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent-text);
+      letter-spacing: 0.01em;
+    }
+
+    .overview-left-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .camadas-label {
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.09em;
+      color: var(--text-tertiary);
+    }
+
+    .add-track-mini {
+      height: 24px;
+      padding: 0 8px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .add-track-mini:hover {
+      background: var(--glass-surface-hover);
+    }
+
+    .overview-right {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .minimap-box {
+      flex: 1;
+      min-width: 0;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--glass-lane-bg);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.10);
+      position: relative;
+      overflow: hidden;
+      cursor: grab;
+    }
+
+    .minimap-box:active {
+      cursor: grabbing;
+    }
+
+    #minimap-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .duration-pill {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .duration-pill:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    /* --- C2. Corpo Sincronizado da Timeline --- */
+    .timeline-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .timeline-head-row {
+      height: 54px;
+      flex-shrink: 0;
+      display: flex;
+      border-bottom: 1px solid var(--divider);
+      background: rgba(255, 255, 255, 0.018);
+    }
+
+    .acts-corner {
+      width: var(--track-head-w);
+      flex-shrink: 0;
+      border-right: 1px solid var(--divider);
+      padding: 0 12px 6px 14px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+
+    .acts-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.09em;
+      color: var(--text-tertiary);
+      padding-bottom: 3px;
+    }
+
+    .circle-xs {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+    }
+
+    .circle-xs:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .ruler-viewport {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .ruler-inner {
+      height: 100%;
+      position: relative;
+    }
+
+    .time-ruler {
+      height: 24px;
+      position: relative;
+      border-bottom: 1px solid var(--divider-soft);
+      cursor: pointer;
+    }
+
+    #ruler-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .acts-lane {
+      height: 30px;
+      position: relative;
+      background: var(--glass-lane-alt);
+    }
+
+    .act-pill {
+      position: absolute;
+      top: 4px;
+      height: 22px;
+      padding: 0 9px;
+      border-radius: 7px;
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .act-pill span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .act-pill:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .act-pill.active {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 0 0 1px rgba(10, 132, 255, 0.42);
+    }
+
+    /* Pino do Playhead na régua */
+    .playhead-head {
+      position: absolute;
+      top: 2px;
+      width: 12px;
+      height: 18px;
+      margin-left: -6px;
+      border-radius: 6px;
+      background: var(--playhead-color);
+      box-shadow: var(--playhead-glow), 0 2px 6px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    /* Área rolável vertical de camadas + horizontal de pistas */
+    .tracks-split {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .track-headers-col {
+      width: var(--track-head-w);
+      flex-shrink: 0;
+      border-right: 1px solid var(--divider);
+      overflow-y: hidden;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .track-lanes-scroll {
+      flex: 1;
+      min-width: 0;
+      overflow: auto;
+      position: relative;
+      background: var(--glass-lane-bg);
+    }
+
+    .track-lanes-inner {
+      position: relative;
+      padding: 6px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-height: 100%;
+    }
+
+    /* Cabeçalho individual de faixa */
+    .track-header {
+      height: var(--track-h);
+      flex-shrink: 0;
+      border-radius: var(--radius-track);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      padding: 8px 10px 7px 12px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      cursor: pointer;
+      transition: background 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .track-header:hover {
+      background: var(--glass-surface-hover);
+    }
+
+    .track-header.selected {
+      background: var(--glass-surface-active);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(10, 132, 255, 0.45);
+    }
+
+    .track-header.muted {
+      opacity: 0.56;
+    }
+
+    .track-color-bar {
+      position: absolute;
+      left: 4px;
+      top: 9px;
+      bottom: 9px;
+      width: 3.5px;
+      border-radius: 9999px;
+      box-shadow: 0 0 10px var(--t-color);
+      background: var(--t-color);
+    }
+
+    .th-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .th-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .th-num {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+      flex-shrink: 0;
+    }
+
+    .th-name {
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: -0.012em;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .th-count {
+      font-size: 10px;
+      color: var(--text-tertiary);
+      background: var(--glass-surface-soft);
+      padding: 1px 5px;
+      border-radius: 9999px;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .th-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .ms-btn {
+      width: 21px;
+      height: 21px;
+      border-radius: 6px;
+      background: var(--glass-surface-soft);
+      color: var(--text-secondary);
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ms-btn:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .ms-btn.mute-on {
+      background: var(--mute-bg);
+      color: var(--mute-text);
+      box-shadow: inset 0 0 0 1px var(--mute-border);
+    }
+
+    .ms-btn.solo-on {
+      background: var(--solo-bg);
+      color: var(--solo-text);
+      box-shadow: inset 0 0 0 1px var(--solo-border);
+    }
+
+    .more-btn {
+      width: 20px;
+      height: 21px;
+      border-radius: 6px;
+      color: var(--text-tertiary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .more-btn:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .th-controls {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .th-gain-slider {
+      flex: 1;
+      min-width: 72px;
+    }
+
+    .th-readout {
+      font-size: 10px;
+      color: var(--text-secondary);
+      width: 34px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .th-pan-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .th-pan-slider {
+      width: 40px;
+    }
+
+    .th-pan-val {
+      font-size: 9.5px;
+      color: var(--text-tertiary);
+      width: 22px;
+      text-align: right;
+    }
+
+    /* Micro VU horizontal na base do cabeçalho */
+    .th-vu-track {
+      position: absolute;
+      left: 12px;
+      right: 10px;
+      bottom: 2px;
+      height: 2px;
+      border-radius: 9999px;
+      background: var(--divider-soft);
+      overflow: hidden;
+    }
+
+    .th-vu-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 9999px;
+      background: var(--t-color);
+      opacity: 0.85;
+      transition: width 0.07s linear;
+    }
+
+    /* Pista de áudio */
+    .track-lane {
+      height: var(--track-h);
+      flex-shrink: 0;
+      position: relative;
+      border-radius: var(--radius-track);
+      background: var(--glass-lane-alt);
+      box-shadow: inset 0 -1px 0 var(--divider-soft);
+    }
+
+    .track-lane.muted-lane {
+      opacity: 0.36;
+    }
+
+    /* Clipe de áudio em vidro colorido sutil */
+    .audio-clip {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      border-radius: var(--radius-clip);
+      overflow: hidden;
+      cursor: grab;
+      background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--c-color) 28%, transparent) 0%,
+        color-mix(in srgb, var(--c-color) 16%, transparent) 100%
+      );
+      box-shadow:
+        inset 0 1.5px 0 color-mix(in srgb, var(--c-color) 78%, white 22%),
+        inset 0 0 0 0.75px color-mix(in srgb, var(--c-color) 44%, transparent),
+        0 2px 8px rgba(0, 0, 0, 0.16);
+      transition: box-shadow 0.16s ease, filter 0.16s ease;
+    }
+
+    :scope[data-theme="light"] .audio-clip {
+      background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--c-color) 24%, rgba(255,255,255,0.65)) 0%,
+        color-mix(in srgb, var(--c-color) 13%, rgba(255,255,255,0.55)) 100%
+      );
+      box-shadow:
+        inset 0 1.5px 0 color-mix(in srgb, var(--c-color) 82%, white 10%),
+        inset 0 0 0 0.75px color-mix(in srgb, var(--c-color) 42%, transparent),
+        0 2px 6px rgba(15, 23, 42, 0.06);
+    }
+
+    .audio-clip:hover {
+      filter: brightness(1.1);
+    }
+
+    .audio-clip:active {
+      cursor: grabbing;
+    }
+
+    .audio-clip.selected {
+      box-shadow:
+        0 0 0 1.8px #FFFFFF,
+        0 0 0 3.5px rgba(10, 132, 255, 0.55),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.85);
+      z-index: 6;
+    }
+
+    :scope[data-theme="light"] .audio-clip.selected {
+      box-shadow:
+        0 0 0 2px var(--accent),
+        0 4px 12px rgba(0, 122, 255, 0.26);
+    }
+
+    .clip-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    .clip-label {
+      position: absolute;
+      top: 4px;
+      left: 6px;
+      max-width: calc(100% - 12px);
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(10, 14, 22, 0.48);
+      backdrop-filter: blur(6px);
+      color: rgba(255, 255, 255, 0.92);
+      font-size: 9.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+
+    :scope[data-theme="light"] .clip-label {
+      background: rgba(255, 255, 255, 0.78);
+      color: #111827;
+    }
+
+    .clip-shift-tag {
+      position: absolute;
+      top: 4px;
+      right: 6px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(10, 14, 22, 0.62);
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 9px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s ease;
+    }
+
+    .audio-clip:hover .clip-shift-tag {
+      opacity: 1;
+    }
+
+    .audio-clip.is-micro .clip-label,
+    .audio-clip.is-micro .clip-shift-tag {
+      display: none;
+    }
+
+    /* Haste do Playhead na timeline */
+    .playhead-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1.5px;
+      margin-left: -0.75px;
+      background: var(--playhead-color);
+      box-shadow: var(--playhead-glow);
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    /* Faixa Master fixada na base do Editor */
+    .master-strip-row {
+      height: var(--master-h);
+      flex-shrink: 0;
+      display: flex;
+      border-top: 1px solid var(--divider);
+      background: var(--glass-surface-strong);
+    }
+
+    .master-head {
+      width: var(--track-head-w);
+      flex-shrink: 0;
+      border-right: 1px solid var(--divider);
+      padding: 7px 12px 7px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .master-head-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .master-title {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.012em;
+    }
+
+    .master-sub {
+      font-size: 10px;
+      color: var(--text-tertiary);
+    }
+
+    .master-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .master-lane-summary {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .master-sum-bar {
+      flex: 1;
+      height: 10px;
+      border-radius: 9999px;
+      background: var(--glass-lane-bg);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 2px;
+    }
+
+    .master-sum-fill {
+      height: 3px;
+      width: 0%;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, #30D158 0%, #5AC8FA 55%, #F5B82E 84%, #FF4F86 100%);
+      transition: width 0.06s linear;
+    }
+
+    .master-sum-lufs {
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    /* --- Painel Inspetor Liquid Glass (deslizante à direita) --- */
+    .inspector-panel {
+      width: 0;
+      opacity: 0;
+      overflow: hidden;
+      flex-shrink: 0;
+      border-radius: var(--radius-outer);
+      transition: width 0.32s var(--ease-apple), opacity 0.22s ease, margin 0.32s var(--ease-apple);
+      margin-left: calc(var(--gap-main) * -1);
+      pointer-events: none;
+    }
+
+    .inspector-panel.open {
+      width: var(--inspector-w);
+      opacity: 1;
+      margin-left: 0;
+      pointer-events: auto;
+    }
+
+    .inspector-inner {
+      width: var(--inspector-w);
+      height: 100%;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+
+    .inspector-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--divider);
+    }
+
+    .inspector-head h3 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.018em;
+    }
+
+    .insp-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .insp-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .insp-input, .insp-select {
+      width: 100%;
+      height: 32px;
+      border-radius: 10px;
+      border: none;
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      padding: 0 10px;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      outline: none;
+      user-select: text;
+    }
+
+    .insp-input:focus, .insp-select:focus {
+      box-shadow: inset 0 0 0 1.5px var(--accent);
+      background: var(--glass-surface-hover);
+    }
+
+    .insp-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .insp-stat {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+    }
+
+    .insp-stat span {
+      display: block;
+      font-size: 10px;
+      color: var(--text-tertiary);
+    }
+
+    .insp-stat strong {
+      font-size: 12px;
+      font-weight: 600;
+      margin-top: 2px;
+      display: block;
+    }
+
+    .insp-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--divider);
+    }
+
+    .insp-btn {
+      height: 33px;
+      border-radius: 10px;
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .insp-btn:hover {
+      background: var(--glass-surface-hover);
+    }
+
+    .insp-btn.danger {
+      color: var(--danger);
+    }
+
+    .insp-btn.danger:hover {
+      background: rgba(255, 69, 58, 0.16);
+    }
+
+    /* ==========================================================================
+       9. D. VISÃO 2: MIXER (CONSOLE VERTICAL LIQUID GLASS)
+       ========================================================================== */
+    .mixer-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 14px;
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    .channel-strip {
+      width: 148px;
+      flex-shrink: 0;
+      border-radius: var(--radius-inner);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      padding: 12px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: background 0.18s ease;
+    }
+
+    .channel-strip.is-master {
+      width: 168px;
+      margin-left: auto;
+      background: var(--glass-surface-strong);
+      box-shadow: var(--glass-border), var(--glass-shadow-sm);
+    }
+
+    .cs-head {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--divider-soft);
+    }
+
+    .cs-top-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .cs-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--t-color);
+      box-shadow: 0 0 8px var(--t-color);
+      flex-shrink: 0;
+    }
+
+    .cs-num {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+    }
+
+    .cs-name {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.012em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cs-input-tag {
+      font-size: 10px;
+      color: var(--text-tertiary);
+    }
+
+    /* EQ Rápido 3 bandas */
+    .cs-eq {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 11px;
+      background: var(--glass-lane-bg);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+    }
+
+    .eq-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .eq-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      color: var(--text-secondary);
+    }
+
+    .cs-pan-box {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    /* Área do Fader Vertical + VU L/R */
+    .cs-fader-area {
+      flex: 1;
+      min-height: 110px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 4px 0;
+    }
+
+    .v-fader-wrap {
+      width: 34px;
+      height: 100%;
+      border-radius: 9999px;
+      background: var(--glass-lane-bg);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+      position: relative;
+      cursor: ns-resize;
+      overflow: hidden;
+    }
+
+    .v-fader-fill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 66%;
+      background: linear-gradient(180deg, var(--slider-fill) 0%, color-mix(in srgb, var(--slider-fill) 72%, transparent) 100%);
+      border-radius: 9999px;
+      pointer-events: none;
+    }
+
+    .v-fader-cap {
+      position: absolute;
+      left: 5px;
+      right: 5px;
+      height: 4px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.35);
+      pointer-events: none;
+    }
+
+    .v-vu-pair {
+      height: 100%;
+      display: flex;
+      gap: 4px;
+      padding: 4px 0;
+    }
+
+    .v-vu-bar {
+      width: 6px;
+      height: 100%;
+      border-radius: 9999px;
+      background: var(--glass-lane-bg);
+      overflow: hidden;
+      display: flex;
+      align-items: flex-end;
+    }
+
+    .v-vu-fill {
+      width: 100%;
+      height: 0%;
+      border-radius: 9999px;
+      background: linear-gradient(0deg, #30D158 0%, #5AC8FA 52%, #F5B82E 82%, #FF4F86 100%);
+      transition: height 0.06s linear;
+    }
+
+    .cs-footer {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .cs-db {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .cs-ms-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .cs-ms-row .ms-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      font-size: 11px;
+    }
+
+    /* ==========================================================================
+       10. E. DOCK DE TRANSPORTE FLUTUANTE INFERIOR
+       ========================================================================== */
+    .transport-dock {
+      height: var(--dock-h);
+      flex-shrink: 0;
+      border-radius: var(--radius-outer);
+      padding: 0 18px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+      position: relative;
+      z-index: 20;
+    }
+
+    .dock-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .dock-tc-group {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .dock-tc {
+      font-size: 21px;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .dock-meta {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .speed-btn {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .speed-btn:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .speed-btn.fast {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    /* Controles centrais */
+    .dock-center {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+    }
+
+    .transport-btn {
+      height: 36px;
+      min-width: 36px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .transport-btn:hover {
+      background: var(--glass-surface-hover);
+    }
+
+    .play-main-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--play-btn-bg);
+      color: var(--play-btn-fg);
+      box-shadow: var(--play-btn-shadow);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .play-main-btn:hover {
+      transform: scale(1.05);
+    }
+
+    .play-main-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* Direita: Volume Master + Medidor L/R + LUFS */
+    .dock-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .dock-vol-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-secondary);
+    }
+
+    .dock-meter-box {
+      width: 128px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .dock-meter-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+
+    .dock-vu-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .dock-vu-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: var(--slider-track);
+      overflow: hidden;
+    }
+
+    .dock-vu-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, #30D158 0%, #5AC8FA 56%, #F5B82E 84%, #FF4F86 100%);
+      transition: width 0.06s linear;
+    }
+
+    /* ==========================================================================
+       11. POPOVERS, MODAIS E TOAST (DYNAMIC ISLAND)
+       ========================================================================== */
+    .popover {
+      position: fixed;
+      z-index: 60;
+      min-width: 224px;
+      border-radius: 18px;
+      background: var(--glass-popover);
+      background-image: var(--glass-sheen);
+      backdrop-filter: blur(36px) saturate(210%);
+      -webkit-backdrop-filter: blur(36px) saturate(210%);
+      box-shadow: var(--glass-border), 0 24px 60px rgba(0, 0, 0, 0.44);
+      padding: 8px;
+      opacity: 0;
+      transform: translateY(-6px) scale(0.97);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.24s var(--ease-apple);
+    }
+
+    .popover.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+
+    .pop-title {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-tertiary);
+      padding: 4px 10px 6px;
+    }
+
+    .pop-item {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+    }
+
+    .pop-item-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pop-item:hover {
+      background: var(--glass-surface-hover);
+    }
+
+    .pop-item.danger {
+      color: var(--danger);
+    }
+
+    .pop-sep {
+      height: 1px;
+      background: var(--divider);
+      margin: 5px 8px;
+    }
+
+    .pop-section {
+      padding: 6px 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .theme-grid, .wall-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .choice-card {
+      padding: 8px 10px;
+      border-radius: 11px;
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      text-align: left;
+    }
+
+    .choice-card:hover {
+      background: var(--glass-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .choice-card.active {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      box-shadow: inset 0 0 0 1.2px rgba(10, 132, 255, 0.58);
+    }
+
+    .wall-swatch {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45);
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    .toggle-row input {
+      accent-color: var(--accent);
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+    }
+
+    /* Modais Liquid Glass */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(4, 8, 18, 0.46);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 480px;
+      border-radius: 24px;
+      background: var(--glass-popover);
+      background-image: var(--glass-sheen);
+      box-shadow: var(--glass-border), 0 32px 84px rgba(0, 0, 0, 0.52);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transform: translateY(12px) scale(0.97);
+      transition: transform 0.28s var(--ease-apple);
+    }
+
+    .modal-backdrop.open .modal-card {
+      transform: translateY(0) scale(1);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-head h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.022em;
+    }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    .project-item {
+      padding: 11px 12px;
+      border-radius: 14px;
+      background: var(--glass-surface-soft);
+      box-shadow: var(--glass-border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      text-align: left;
+    }
+
+    .project-item:hover {
+      background: var(--glass-surface-hover);
+    }
+
+    .project-item strong {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.012em;
+    }
+
+    .project-item span {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .progress-bar-bg {
+      height: 8px;
+      border-radius: 9999px;
+      background: var(--slider-track);
+      overflow: hidden;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, #5AC8FA, var(--accent));
+      transition: width 0.16s linear;
+    }
+
+    .queue-item {
+      padding: 9px 10px;
+      border-radius: 11px;
+      background: var(--glass-surface-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11.5px;
+    }
+
+    .queue-item-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .queue-item-name {
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Toast estilo Dynamic Island */
+    .toast-island {
+      position: fixed;
+      top: 78px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px) scale(0.95);
+      z-index: 95;
+      padding: 8px 16px;
+      border-radius: 9999px;
+      background: rgba(14, 20, 32, 0.84);
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      color: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 14px 36px rgba(0, 0, 0, 0.42);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.28s var(--ease-apple);
+    }
+
+    .toast-island.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+
+    .toast-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #5AC8FA;
+      box-shadow: 0 0 8px #5AC8FA;
+    }
+
+    /* Ajustes compactos para telas 1280×720 */
+    @media (max-width: 1320px) {
+      :scope {
+        --track-head-w: 256px;
+        --track-h: 56px;
+        --header-h: 54px;
+        --dock-h: 62px;
+      }
+      .top-header {
+        grid-template-columns: auto minmax(240px, 1fr) auto;
+      }
+      .brand-ver {
+        display: none;
+      }
+    }
+}

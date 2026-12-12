@@ -108,6 +108,10 @@ export function FileMenu() {
         </div>}
       </div>
       <hr />
+      <button type="button" role="menuitem" disabled={!edl} onClick={()=>run(async()=>{
+        const path=await saveDialog({defaultPath:'Bruma-snapshot.json',filters:[{name:'Timeline JSON',extensions:['json']}]})
+        if(path)await invoke('session_snapshot',{path})
+      })}>Salvar snapshot (.json)…</button>
       <button type="button" role="menuitem" disabled={!edl} onClick={() => run(saveNow)}><span>Salvar</span><kbd>Ctrl+S</kbd></button>
       <button type="button" role="menuitem" disabled={!edl || status?.busy} onClick={() => run(saveAs)}
         title="Salva a timeline como sessão editável do Adobe Audition (.sesx)"><span>Salvar como… (.sesx)</span><kbd>Ctrl+Shift+S</kbd></button>

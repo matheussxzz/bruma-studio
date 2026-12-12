@@ -1,3 +1,5 @@
+import { DirectorProvider } from './DirectorStage'
+import {Encoder} from "./Encoder"
 import { lazy, Suspense, useCallback, useEffect, useRef,  } from "react";
 import { api, isTauri, toAssetSrc } from "./ipc/api";
 import { useStudio } from "./stores/studioStore";
@@ -36,7 +38,10 @@ export function App() {
   const pollIntervalRef = useRef<number | null>(null);
   const playSessionRef = useRef<number>(0);
   const usingNativeRef = useRef<boolean>(false);
+  const pendingPosition = useRef<number | null>(null);
+  const seekRevision = useRef(0);
   const scrubbingRef = useRef<boolean>(false);
+  const lastSentPosition = useRef(-1);
   const lastScrubRef = useRef<number>(0);
 
   useEffect(() => {
@@ -77,6 +82,7 @@ export function App() {
   }, []);
 
   const stopPlayback = useCallback(() => {
+    pendingPosition.current = null;
     playSessionRef.current += 1;
     stopTimersAndAudio();
     // Sempre: um play nativo ainda carregando também precisa ser cancelado.
@@ -101,9 +107,18 @@ export function App() {
       // Já tocando: pula sem reiniciar o som (resposta imediata, como no Audition).
       if (usingNativeRef.current && store.isPlaying) {
         setPlayhead(clampedStart);
+        seekRevision.current++;
         const moved = await api.nativeSeek(clampedStart).catch(() => false);
         if (moved) return;
       }
+      const audioWindow = audioRef.current;
+      const offset = clampedStart - windowStartRef.current;
+      if (!usingNativeRef.current && store.isPlaying && audioWindow && !audioWindow.paused && offset >= 0 && offset < audioWindow.duration) {
+        audioWindow.currentTime = offset;
+        setPlayhead(clampedStart);
+        return;
+      }
+      pendingPosition.current = null;
       const session = ++playSessionRef.current;
 
       stopTimersAndAudio();
@@ -117,6 +132,9 @@ export function App() {
         // Parar aqui podia cancelar o play mais novo.
         if (playSessionRef.current !== session) return;
         usingNativeRef.current = true;
+        const pending = pendingPosition.current;
+        pendingPosition.current = null;
+        if(pending !== null && pending !== clampedStart) void api.nativeSeek(pending).catch(()=>{});
         setPreviewMetrics(res.integrated_lufs, res.true_peak_dbtp);
         setPlayingState(true, false);
 
@@ -126,7 +144,9 @@ export function App() {
           if (playSessionRef.current !== session || polling) return;
           polling = true;
           try {
+            const revision = seekRevision.current;
             const pos = await api.nativePosition();
+            if (revision !== seekRevision.current) return;
             if (playSessionRef.current !== session) return;
             if (!scrubbingRef.current) setPlayhead(pos.position_sec);
             setLiveMeter({
@@ -155,7 +175,7 @@ export function App() {
           }
         };
 
-        pollIntervalRef.current = window.setInterval(syncNativePos, 55);
+        pollIntervalRef.current = window.setInterval(syncNativePos, 16);
         return;
       } catch {
         if (playSessionRef.current !== session) return;
@@ -222,17 +242,22 @@ export function App() {
 
   /** Arrastar a agulha: começa a tocar no primeiro toque e segue a mão, como no Audition. */
   const scrubTo = useCallback((sec: number, phase: "start" | "move" | "end") => {
+    const wasDragging=scrubbingRef.current;
     scrubbingRef.current = phase !== "end";
     const st = useStudio.getState();
     setPlayhead(sec);
     if (st.isPlaying && usingNativeRef.current) {
       const now = performance.now();
-      if (phase === "move" && now - lastScrubRef.current < 40) return;
+      if(phase==="end" && wasDragging && sec===lastSentPosition.current && now-lastScrubRef.current<35)return;
+      if (phase === "move" && now - lastScrubRef.current < 4) return;
+      lastSentPosition.current=sec;
       lastScrubRef.current = now;
+      seekRevision.current++;
       void api.nativeSeek(sec).then(moved => { if (!moved && phase === "end") void playFrom(sec); }).catch(() => {});
       return;
     }
-    if (st.isBufferingPreview) return;
+    if(st.isBufferingPreview){pendingPosition.current=sec;return}
+    if(phase!=="end" && st.isPlaying)return;
     void playFrom(sec);
   }, [playFrom, setPlayhead]);
 
@@ -249,7 +274,7 @@ export function App() {
   // Atalhos de teclado DAW + macOS (Ctrl+, para Ajustes em qualquer tela)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if(document.querySelector('.director-stage,.compose-page'))return;
+      if(document.querySelector('.encoder,.director-stage,.compose-page'))return;
       if(useStudio.getState().exportOpen && document.querySelector('.shipping[data-busy=true]'))return;
       if((useStudio.getState().exportOpen||useStudio.getState().settingsOpen)&&e.key!=='Escape')return;
       if ((e.ctrlKey || e.metaKey) && e.key === ",") {
@@ -316,8 +341,8 @@ export function App() {
 
   return (
     <>
-      {screen!=="workspace"?<Start/>:<Suspense fallback={<p>Preparando estúdio…</p>}><Desk home={()=>{stopPlayback();setScreen("home")}} toggle={togglePlay} stop={stopPlayback} seek={playFrom} scrub={scrubTo}/><ExportModal onJumpAndPlay={playFrom} stop={stopPlayback}/></Suspense>}
-      <SettingsModal />
+      <DirectorProvider>{screen!=="workspace"?<Start/>:<Suspense fallback={<p>Preparando estúdio…</p>}><Desk home={()=>{stopPlayback();setScreen("home")}} toggle={togglePlay} stop={stopPlayback} seek={playFrom} scrub={scrubTo}/><ExportModal onJumpAndPlay={playFrom} stop={stopPlayback}/></Suspense>}</DirectorProvider>
+      <SettingsModal /><Encoder/>
 
       {manualPrompt && screen==="workspace" && (
         <div className="modal-backdrop">

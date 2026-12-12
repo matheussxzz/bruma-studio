@@ -89,6 +89,7 @@ fn run_process(exe: &Path, args: &[String], stdin_text: &str, cwd: &Path, timeou
     }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
+    audion_engine::composition::check().map_err(|e|e.to_string())?;
     let mut child = cmd.spawn().map_err(|e| format!("falha ao iniciar {}: {}", exe.display(), e))?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(stdin_text.as_bytes());
@@ -114,6 +115,18 @@ fn run_process(exe: &Path, args: &[String], stdin_text: &str, cwd: &Path, timeou
         match child.try_wait() {
             Ok(Some(st)) => break st,
             Ok(None) => {
+                if audion_engine::composition::check().is_err() {
+                    // Encerrar apenas a árvore da CLI iniciada para esta composição.
+                    #[cfg(windows)]
+                    if let Some(root)=std::env::var_os("SystemRoot"){
+                        let _=Command::new(PathBuf::from(root).join("System32/taskkill.exe"))
+                            .args(["/PID",&child.id().to_string(),"/T","/F"])
+                            .creation_flags(CREATE_NO_WINDOW).output();
+                    }
+                    let _=child.kill();
+                    let _=child.wait();
+                    return Err("Criação cancelada".into());
+                }
                 if start.elapsed() > timeout {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -247,19 +260,18 @@ pub(crate) fn run_model_with_system(model: &AiModel, prompt: &str, image: Option
     };
 
     let envs = crate::keys::env_for(&model.provider);
-    let (ok, stdout, stderr) = run_process(&exe, &args, &stdin_text, &cwd, timeout, &envs)?;
+    let response = run_process(&exe, &args, &stdin_text, &cwd, timeout, &envs);
+    let output = out_file.map(|path| {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let _ = std::fs::remove_file(path);
+        text
+    });
+    let (ok, stdout, stderr) = response?;
     let combined = format!("{}\n{}", stdout, stderr);
     if is_login_error(&combined) {
         return Err(login_hint(&model.provider));
     }
-    let text = match out_file {
-        Some(p) => {
-            let t = std::fs::read_to_string(&p).unwrap_or_default();
-            let _ = std::fs::remove_file(&p);
-            t
-        }
-        None => stdout,
-    };
+    let text = output.unwrap_or(stdout);
     if !ok && text.trim().is_empty() {
         let msg = stderr
             .lines()

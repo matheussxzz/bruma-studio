@@ -1,0 +1,381 @@
+    .liquid {
+      /* Tipografia nativa Apple com fallback limpo */
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+
+      /* Geometria e raios concêntricos */
+      --shell-pad: 12px;
+      --gap-main: 10px;
+      --radius-outer: 22px;
+      --radius-inner: 16px;
+      --radius-track: 12px;
+      --radius-clip: 10px;
+      --radius-pill: 9999px;
+
+      /* Dimensões estruturais */
+      --header-h: 58px;
+      --toolbar-h: 46px;
+      --dock-h: 66px;
+      --track-head-w: 276px;
+      --track-h: 64px;
+      --master-h: 54px;
+      --inspector-w: 288px;
+
+      /* Controles ópticos ajustáveis em tempo real pelo menu Ajustes */
+      --glass-blur: 28px;
+      --glass-sat: 190%;
+      --glass-alpha-scale: 1;
+
+      /* Curva de mola suave padrão Apple */
+      --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+
+      /* Cores de destaque Apple */
+      --accent: #0A84FF;
+      --accent-hover: #2E96FF;
+      --accent-soft: rgba(10, 132, 255, 0.22);
+      --accent-text: #64B5FF;
+      --mute-bg: rgba(255, 159, 10, 0.28);
+      --mute-border: rgba(255, 179, 64, 0.55);
+      --mute-text: #FFD166;
+      --solo-bg: rgba(10, 132, 255, 0.32);
+      --solo-border: rgba(100, 181, 255, 0.62);
+      --solo-text: #B8DEFF;
+      --danger: #FF453A;
+      --ok: #30D158;
+
+      /* Superfícies — Modo Escuro (Liquid Glass Noturno — padrão) */
+      --bg-fallback: #0b1322;
+      --glass-surface: rgba(18, 26, 40, calc(0.50 * var(--glass-alpha-scale)));
+      --glass-surface-strong: rgba(15, 22, 35, calc(0.66 * var(--glass-alpha-scale)));
+      --glass-surface-soft: rgba(255, 255, 255, 0.065);
+      --glass-surface-hover: rgba(255, 255, 255, 0.12);
+      --glass-surface-active: rgba(255, 255, 255, 0.18);
+      --glass-lcd: rgba(8, 13, 22, calc(0.46 * var(--glass-alpha-scale)));
+      --glass-lane-bg: rgba(10, 15, 26, calc(0.30 * var(--glass-alpha-scale)));
+      --glass-lane-alt: rgba(255, 255, 255, 0.02);
+      --glass-popover: rgba(18, 25, 38, 0.78);
+      --glass-sheen: linear-gradient(150deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.07) 100%);
+      --glass-border:
+        inset 0 1px 0 rgba(255, 255, 255, 0.32),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.17),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+      --glass-border-subtle:
+        inset 0 1px 0 rgba(255, 255, 255, 0.20),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.11);
+      --glass-shadow: 0 22px 54px rgba(2, 6, 16, 0.48), 0 4px 16px rgba(2, 6, 16, 0.24);
+      --glass-shadow-sm: 0 10px 26px rgba(2, 6, 16, 0.34);
+
+      /* Linhas divisórias e grade */
+      --divider: rgba(255, 255, 255, 0.10);
+      --divider-soft: rgba(255, 255, 255, 0.055);
+      --grid-major: rgba(255, 255, 255, 0.085);
+      --grid-minor: rgba(255, 255, 255, 0.035);
+
+      /* Texto */
+      --text-primary: rgba(255, 255, 255, 0.94);
+      --text-secondary: rgba(235, 242, 255, 0.68);
+      --text-tertiary: rgba(220, 232, 250, 0.44);
+
+      /* Sliders estilo Central de Controle Apple */
+      --slider-track: rgba(255, 255, 255, 0.16);
+      --slider-fill: rgba(255, 255, 255, 0.90);
+      --slider-thumb: #FFFFFF;
+
+      /* Playhead e scrollbars */
+      --playhead-color: rgba(255, 255, 255, 0.96);
+      --playhead-glow: 0 0 12px rgba(255, 255, 255, 0.65);
+      --scroll-thumb: rgba(255, 255, 255, 0.22);
+      --scroll-thumb-hover: rgba(255, 255, 255, 0.38);
+
+      /* Botão protagonista Tocar */
+      --play-btn-bg: rgba(255, 255, 255, 0.94);
+      --play-btn-fg: #0D1420;
+      --play-btn-shadow: 0 8px 24px rgba(255, 255, 255, 0.28), inset 0 1px 0 #FFFFFF;
+    }
+
+    /* Modo Claro (Apple Frost / Apple Music + macOS Tahoe claro) */
+    html[data-mode="light"] .liquid {
+      --bg-fallback: #e8eff8;
+      --accent: #007AFF;
+      --accent-hover: #0066D6;
+      --accent-soft: rgba(0, 122, 255, 0.14);
+      --accent-text: #0062CC;
+      --mute-bg: rgba(255, 149, 0, 0.20);
+      --mute-border: rgba(217, 119, 6, 0.42);
+      --mute-text: #9A4E00;
+      --solo-bg: rgba(0, 122, 255, 0.18);
+      --solo-border: rgba(0, 102, 214, 0.44);
+      --solo-text: #0055B3;
+
+      --glass-surface: rgba(255, 255, 255, calc(0.62 * var(--glass-alpha-scale)));
+      --glass-surface-strong: rgba(255, 255, 255, calc(0.76 * var(--glass-alpha-scale)));
+      --glass-surface-soft: rgba(17, 24, 39, 0.045);
+      --glass-surface-hover: rgba(17, 24, 39, 0.085);
+      --glass-surface-active: rgba(17, 24, 39, 0.13);
+      --glass-lcd: rgba(255, 255, 255, calc(0.70 * var(--glass-alpha-scale)));
+      --glass-lane-bg: rgba(244, 247, 252, calc(0.54 * var(--glass-alpha-scale)));
+      --glass-lane-alt: rgba(17, 24, 39, 0.018);
+      --glass-popover: rgba(255, 255, 255, 0.86);
+      --glass-sheen: linear-gradient(150deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.44) 100%);
+      --glass-border:
+        inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.80),
+        0 0 0 0.5px rgba(15, 23, 42, 0.08);
+      --glass-border-subtle:
+        inset 0 1px 0 rgba(255, 255, 255, 0.88),
+        0 0 0 0.5px rgba(15, 23, 42, 0.08);
+      --glass-shadow: 0 22px 54px rgba(15, 28, 52, 0.12), 0 4px 16px rgba(15, 28, 52, 0.06);
+      --glass-shadow-sm: 0 10px 26px rgba(15, 28, 52, 0.10);
+
+      --divider: rgba(15, 23, 42, 0.09);
+      --divider-soft: rgba(15, 23, 42, 0.05);
+      --grid-major: rgba(15, 23, 42, 0.08);
+      --grid-minor: rgba(15, 23, 42, 0.032);
+
+      --text-primary: #111827;
+      --text-secondary: rgba(17, 24, 39, 0.68);
+      --text-tertiary: rgba(17, 24, 39, 0.45);
+
+      --slider-track: rgba(15, 23, 42, 0.13);
+      --slider-fill: #007AFF;
+      --slider-thumb: #FFFFFF;
+
+      --playhead-color: #111827;
+      --playhead-glow: 0 0 8px rgba(17, 24, 39, 0.25);
+      --scroll-thumb: rgba(15, 23, 42, 0.20);
+      --scroll-thumb-hover: rgba(15, 23, 42, 0.34);
+
+      --play-btn-bg: #007AFF;
+      --play-btn-fg: #FFFFFF;
+      --play-btn-shadow: 0 8px 22px rgba(0, 122, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.48);
+    }
+
+    .glass-panel {
+      background: var(--glass-surface);
+      background-image: var(--glass-sheen);
+      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+      box-shadow: var(--glass-border), var(--glass-shadow);
+    }
+
+    .traffic-lights {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-right: 4px;
+      flex-shrink: 0;
+    }
+
+    .tl-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(0, 0, 0, 0.22);
+      opacity: 0.9;
+    }
+
+    .tl-red { background: radial-gradient(circle at 35% 30%, #ff7b72, #ff5f57); }
+    .tl-yellow { background: radial-gradient(circle at 35% 30%, #ffd46a, #febc2e); }
+    .tl-green { background: radial-gradient(circle at 35% 30%, #5ee06d, #28c840); }
+    .lcd-capsule {
+      height: 44px;
+      border-radius: 15px;
+      background: var(--glass-lcd);
+      box-shadow:
+        inset 0 1px 2px rgba(0, 0, 0, 0.22),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+        0 1px 0 rgba(255, 255, 255, 0.12);
+      padding: 0 12px 0 7px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    html[data-mode="light"] .liquid .lcd-capsule {
+      box-shadow:
+        inset 0 1px 2px rgba(15, 23, 42, 0.06),
+        0 0 0 0.5px rgba(15, 23, 42, 0.09);
+    }
+
+    #lcd-art {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32), inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
+    }
+
+    .lcd-text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 1px;
+    }
+
+    .lcd-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: -0.018em;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: text;
+      border-radius: 4px;
+      padding: 0 2px;
+    }
+
+    .lcd-title:hover {
+      background: var(--glass-surface-soft);
+    }
+
+    .lcd-title-input {
+      width: 100%;
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: -0.018em;
+      background: var(--glass-surface-hover);
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      padding: 1px 6px;
+      outline: none;
+      user-select: text;
+    }
+
+    .lcd-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+      padding: 0 2px;
+    }
+
+    .lcd-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--divider-soft);
+    }
+
+    .lcd-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #5AC8FA, var(--accent));
+      box-shadow: 0 0 8px rgba(10, 132, 255, 0.65);
+      transition: width 0.08s linear;
+    }
+
+
+[data-sky="0"]{--sky18:radial-gradient(ellipse at 15% 16%,#448fa6,transparent 58%),radial-gradient(ellipse at 86% 85%,#404787,transparent 60%),#102236}
+[data-sky="1"]{--sky18:radial-gradient(ellipse at 20% 0%,#c3d3de,transparent 52%),linear-gradient(130deg,#39536e,#508b91,#566883)}
+[data-sky="2"]{--sky18:radial-gradient(ellipse at 10% 80%,#b46935,transparent 48%),radial-gradient(ellipse at 85% 24%,#604264,transparent 62%),#241c29}
+[data-sky="3"]{--sky18:linear-gradient(120deg,#17171a,#42444c,#18191c)}
+#viewMulti.liquid{--glass-blur:var(--frost18);--glass-alpha-scale:var(--alpha18);--timeline-lane:#142034;--timeline-lane-alt:#16253a;--timeline-grid:#29394a;--timeline-ruler:#172639;--timeline-label:#d1e4ff;--ink:var(--text-primary);--sub:var(--text-secondary);--au-head:var(--glass-surface);--au-line:var(--glass-surface-hover);--action:#268dfd;position:relative;isolation:isolate;background:var(--bg-fallback)!important;font:13px/1.35 "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--text-primary);gap:9px;padding:12px}
+.sky18{position:absolute;inset:-8%;z-index:-1;background:var(--sky18);animation:drift18 26s ease-in-out infinite alternate;pointer-events:none}
+[data-sky="0"] .sky18:before{content:"";position:absolute;inset:-20%;background:repeating-linear-gradient(109deg,transparent 0 22px,#dcfaff17 23px,transparent 24px 56px);mask-image:linear-gradient(#000,transparent 48%,#000);animation:rain18 7s linear infinite}
+@keyframes drift18{to{transform:translate3d(4%,3%,0) scale(1.08)}}
+@keyframes rain18{to{transform:translate3d(-60px,350px,0)}}
+html[data-mode=light] .sky18{opacity:.5}
+html[data-mode=light] #viewMulti.liquid{--timeline-lane:#dce5ee;--timeline-lane-alt:#e6edf5;--timeline-ruler:#e2eaf3;--timeline-grid:#bdcddc;--timeline-label:#273b55}
+#viewMulti.liquid :is(.top-header,.tools,.deck,.inspect,.channels section,.timeline-area){border-radius:22px;border:0;box-shadow:var(--glass-border),var(--glass-shadow-sm);background:var(--glass-sheen),var(--glass-surface)!important;color:var(--text-primary)}
+#viewMulti.liquid :is(.top-header,.tools,.deck,.inspect,.home18>div,.file-menu-pop){backdrop-filter:blur(var(--frost18)) saturate(190%)}
+#viewMulti.liquid .top-header{min-height:58px;flex-wrap:nowrap;padding:7px 14px;position:relative;z-index:12;gap:7px}
+#viewMulti.liquid .tools{padding:6px 12px;gap:6px;min-height:45px}
+#viewMulti.liquid header button:not(.tl-dot),#viewMulti.liquid .home18 summary,#viewMulti.liquid .inspect nav button,#viewMulti.liquid .deck button{display:inline-flex;gap:6px;align-items:center;justify-content:center;border-radius:999px;min-height:31px;font:500 12px "Segoe UI";padding:6px 12px;color:var(--text-primary);background:var(--glass-surface-soft);border:0;box-shadow:var(--glass-border-subtle);white-space:nowrap;cursor:pointer;transition:background .15s}
+#viewMulti.liquid header button:not(.tl-dot):hover,#viewMulti.liquid .home18 summary:hover,#viewMulti.liquid header button[aria-pressed=true]{background:var(--glass-surface-active)}
+#viewMulti.liquid header button.blue,#viewMulti.liquid .deck button.blue{background:linear-gradient(#329bff,#0072ed);color:white;box-shadow:inset 0 1px 1px #ffffff7a,0 3px 12px #007aff39}
+#viewMulti.liquid .traffic-lights{padding:0 6px;gap:7px}
+#viewMulti.liquid .tl-dot{padding:0!important;border:0;width:12px;height:12px;min-height:12px;min-width:12px;border-radius:50%;cursor:pointer}
+#viewMulti.liquid .lcd-capsule{flex:1;margin:0 clamp(0px,2vw,38px)}
+#lcd-art{background:repeating-radial-gradient(ellipse at 10% 123%,transparent 0 3px,#c3ffff69 4px,transparent 5px),linear-gradient(160deg,#6be4fd,#206395 54%,#242852)}
+#viewMulti.liquid .lcd-title{cursor:text}
+#viewMulti.liquid .lcd-progress-fill{background:#48b7ff;transition:none}
+#viewMulti.liquid .tools .au-tabs{gap:2px;padding:3px;border-radius:999px;background:var(--glass-lcd)!important}
+#viewMulti.liquid .tools button.au-tab{background:transparent;box-shadow:none}
+#viewMulti.liquid .tools button.au-tab-on{background:var(--glass-surface-active);box-shadow:var(--glass-border-subtle)}
+#viewMulti.liquid .deck{min-height:62px;padding:9px 19px}
+#viewMulti.liquid .deck .master meter{display:none}
+#viewMulti.liquid .timeline-navigation,#viewMulti.liquid .timeline-lanes,#viewMulti.liquid .track-headers,#viewMulti.liquid .track-header,#viewMulti.liquid .au-master-h,#viewMulti.liquid .tl-ruler-left,#viewMulti.liquid .au-acts-h,#viewMulti.liquid .au-acts{background:var(--glass-surface)!important;color:var(--text-primary)!important;border-color:var(--glass-surface-hover)}
+#viewMulti.liquid .track-header.au-th{box-shadow:inset 3px 0 var(--c);border-radius:12px 0 0 12px}
+#viewMulti.liquid .track-header.au-th :is(.nm em,.au-r2 b,.au-in,.au-b,.clip-count),#viewMulti.liquid .timeline-navigation :is(input,button),#viewMulti.liquid .zoom18{color:var(--text-primary)!important;background:var(--glass-surface-soft)!important;border-radius:9px;border-color:var(--glass-surface-hover)}
+#viewMulti.liquid .track-header.au-th :is(.on-m,.on-s){background:var(--accent)!important;color:white!important}
+#viewMulti.liquid .track-header.au-th.selected{background:color-mix(in srgb,var(--c) 35%,var(--glass-surface))!important}
+#viewMulti.liquid .au-acts span{background:var(--glass-surface-hover);border:0;border-radius:6px;box-shadow:var(--glass-border-subtle);color:var(--text-primary);cursor:pointer;pointer-events:auto;user-select:none}
+#viewMulti.liquid .au-acts span:hover{background:var(--accent-soft)}
+#viewMulti.liquid .au-acts-h button{pointer-events:auto;float:right;min-height:16px;height:16px;width:24px;padding:0;border-radius:9px;color:inherit;background:var(--glass-surface-active)}
+#viewMulti.liquid .zoom18{font:12px Segoe UI;width:59px;padding:3px}
+#viewMulti.liquid .zoom18 option{background:var(--bg-fallback)}
+.home18{position:relative}.home18>div{position:absolute;top:40px;left:0;width:290px;padding:8px;display:grid;gap:4px;border-radius:16px;background:var(--glass-popover);box-shadow:var(--glass-border),var(--glass-shadow);max-height:65vh;overflow:auto}
+#viewMulti.liquid .home18>div button{display:block;overflow:hidden;text-overflow:ellipsis;text-align:left;max-width:270px}
+.home18 small{padding:6px 12px}.q18{background:#0783ff;border-radius:999px;padding:1px 6px;color:white}
+#viewMulti.liquid .inspect{animation:slide18 .2s var(--ease-apple);overflow:hidden}
+@keyframes slide18{from{opacity:0;transform:translateX(14px)}}
+#viewMulti.liquid .channels{padding:2px;align-items:stretch}
+#viewMulti.liquid .channels section{padding:16px;flex:1;min-width:156px;max-width:226px;gap:12px;box-shadow:var(--glass-border),inset 0 3px var(--strip);overflow:auto}
+.channels strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0}
+#viewMulti.liquid .channels label{display:grid;grid-template-columns:1fr auto;font-size:11px;gap:4px;color:var(--text-secondary)}
+#viewMulti.liquid .channels input{grid-column:1/-1;min-width:0;width:100%;accent-color:var(--strip)}
+#viewMulti.liquid .channels .fader{width:36px;height:100%;min-height:95px;grid-row:2;border-radius:16px}
+.level18{display:flex;flex:1;justify-content:center;gap:12px;min-height:128px}
+.level18 label{grid-template-rows:auto 1fr}
+.meter18{display:flex;gap:3px;width:16px;border-radius:6px;background:#05101c59;overflow:hidden}
+.meter18 i{flex:1;transform:scaleY(0);transform-origin:bottom;background:linear-gradient(#ffd762,#30dcaa 18%,#15b9cd);transition:transform 60ms linear}
+.main18{width:88px;height:13px;flex-direction:column}
+.main18 i{transform-origin:left;background:linear-gradient(90deg,#15b9cd,#30dcaa 70%,#ffd762)}
+.optics{margin-top:22px}.optics>div{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.optics button{display:flex;align-items:center;gap:8px;padding:8px;border-radius:12px;background:var(--tint);color:inherit}
+.optics button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #0a84ff}
+.optics button i{display:block;width:38px;height:31px;background:var(--sky18);border-radius:8px}
+.optics label{display:grid;grid-template-columns:90px 1fr 48px;gap:12px;align-items:center;padding:8px 0}
+#viewMulti.liquid dialog.act18{max-width:390px;padding:22px;background:var(--glass-popover);backdrop-filter:blur(18px);border-radius:22px;color:inherit}
+.act18 input{display:block;width:100%;margin:16px 0;padding:10px;border-radius:10px}
+@media(max-width:1190px){#viewMulti.liquid .top-header{gap:4px}#viewMulti.liquid .lcd-capsule{margin:0}#viewMulti.liquid header button:not(.tl-dot){padding:5px 8px}#viewMulti.liquid .tools{gap:3px}}
+@media(max-width:940px){#viewMulti.liquid .traffic-lights{display:none}#viewMulti.liquid .top-header{flex-wrap:wrap}#viewMulti.liquid .lcd-capsule{min-width:180px}#viewMulti.liquid .inspect{position:absolute;right:0;inset-block:0;z-index:5}}
+@media(prefers-reduced-motion:reduce){.sky18,.sky18:before,#viewMulti.liquid .inspect{animation:none!important}}
+
+
+#viewMulti.liquid .timeline-area canvas{--timeline-lane:inherit;--timeline-lane-alt:inherit;--timeline-grid:inherit;--timeline-ruler:inherit;--timeline-label:inherit}
+#viewMulti.liquid .tl-red{background:radial-gradient(circle at 35% 30%,#ff9996,#ff534b)!important}
+#viewMulti.liquid .tl-yellow{background:radial-gradient(circle at 35% 30%,#ffdf7c,#ffb315)!important}
+#viewMulti.liquid .tl-green{background:radial-gradient(circle at 35% 30%,#69f49b,#20bb48)!important}
+#viewMulti.liquid .timeline-track-ruler,#viewMulti.liquid .timeline-track-ruler .tl-ruler-left,#viewMulti.liquid .timeline-track-ruler button,#viewMulti.liquid .timeline-track-ruler span,#viewMulti.liquid .timeline-track-ruler .tl-ruler-left span{background:var(--timeline-ruler)!important;color:var(--timeline-label)!important}
+#viewMulti.liquid .au-acts-h,#viewMulti.liquid .au-acts{background:var(--timeline-ruler)!important}
+#viewMulti.liquid .au-acts span{background:var(--glass-surface-active);color:var(--timeline-label)}
+#viewMulti.liquid .au-acts span:hover{background:#0a84ff40}
+#viewMulti.liquid .track-header.au-th.sel{background:color-mix(in srgb,var(--c) 30%,var(--timeline-ruler))!important}
+#viewMulti.liquid .track-header.au-th{border-bottom:1px solid var(--glass-surface-hover)!important}
+#viewMulti.liquid .minimap-wrap{position:relative;border-radius:8px;overflow:hidden}
+.needle18{position:absolute;z-index:2;top:0;height:100%;width:1.5px;background:#fff;box-shadow:0 0 2px #142031;pointer-events:none}
+#viewMulti.liquid .channels section button{color:var(--text-primary);background:var(--glass-surface-hover);box-shadow:var(--glass-border-subtle);border-radius:8px;font-weight:600}
+#viewMulti.liquid .channels section button[aria-pressed=true]{background:#0a84ff;color:white}
+#viewMulti.liquid .channels section .au-r1{display:flex;gap:6px}
+#viewMulti.liquid .channels .fader{appearance:none;border-radius:999px;width:30px;background:var(--glass-lcd);box-shadow:inset 0 0 0 1px #80808040;overflow:hidden;cursor:ns-resize}
+#viewMulti.liquid .channels .fader::-webkit-slider-thumb{appearance:none;height:6px;width:28px;border-radius:6px;background:white;box-shadow:0 0 6px #00163233,0 240px 0 237px var(--strip)}
+#viewMulti.liquid .channels .level18 label{position:relative;display:flex;flex-direction:column;height:100%}
+#viewMulti.liquid .channels .level18 label output{font-size:11px}
+#viewMulti.liquid .deck small,#viewMulti.liquid .pin18 span,#viewMulti.liquid .pin18 em,#viewMulti.liquid .pin18 b{color:var(--text-secondary)!important}
+#viewMulti.liquid .pin18{display:grid;grid-template-columns:146px minmax(50px,108px);justify-content:end;align-items:center;gap:2px 10px}
+#viewMulti.liquid .pin18 .au-master-h{height:45px;grid-row:1/3;display:grid;gap:3px;background:none!important;border:0;padding:0}
+#viewMulti.liquid .pin18 .au-r1,#viewMulti.liquid .pin18 .au-r2{display:flex;align-items:center;justify-content:space-between;height:20px}
+#viewMulti.liquid .pin18 .au-r3,#viewMulti.liquid .pin18 .bars{display:none}
+#viewMulti.liquid .pin18 .au-b{min-height:18px;height:18px;font-size:10px;padding:0 9px}
+#viewMulti.liquid .pin18 .au-b.on-m{background:#e4871d}
+#viewMulti.liquid .pin18 .main18{width:100%;align-self:end}
+#viewMulti.liquid .pin18>span{font-size:11px;font-variant-numeric:tabular-nums}
+#viewMulti.liquid .deck{height:65px;grid-template-columns:1fr auto 1fr}
+#viewMulti.liquid .deck .transport{gap:4px}
+#viewMulti.liquid .deck button{padding:7px 10px}
+#viewMulti.liquid .channels::-webkit-scrollbar{height:8px}
+#viewMulti.liquid .channels::-webkit-scrollbar-thumb{background:#819ab680;border-radius:8px}
+#viewMulti.liquid .channels::-webkit-scrollbar-track{background:transparent}
+@media(max-width:1050px){#viewMulti.liquid .pin18{grid-template-columns:130px}#viewMulti.liquid .pin18 .main18,#viewMulti.liquid .pin18>span{display:none}}
+

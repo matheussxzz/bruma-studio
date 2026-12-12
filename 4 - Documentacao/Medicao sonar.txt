@@ -1,0 +1,106 @@
+36000 9
+{
+  seek_callback_us: 2806,
+  seek_ready_us: 2486,
+  output_period_us: 2000,
+  seek_cache_hit: false,
+  underrun_frames: 0,
+  is_playing: true,
+  position_sec: 32400.160864462243,
+  peak_l: 0,
+  peak_r: 0,
+  rms_l: 0,
+  rms_r: 0,
+  momentary_lufs: -70
+}
+jump 0 false 2486 2806 2000 0
+jump 1 true 183 1091 2000 0
+jump 2 true 8 237 2000 0
+jump 3 true 524 1603 2000 0
+jump 4 true 716 1313 2000 0
+jump 5 true 300 1007 2000 0
+jump 6 true 39 1472 2000 0
+jump 7 true 339 2271 2000 0
+jump 8 true 282 1915 2000 0
+jump 9 true 424 473 2000 0
+jump 10 true 13 979 2000 0
+jump 11 true 27 318 2000 0
+jump 12 true 464 2271 2000 0
+jump 13 true 176 833 2000 0
+jump 14 true 285 1433 2000 0
+jump 15 true 77 174 2000 0
+jump 16 true 111 1089 2000 0
+jump 17 true 309 2040 2000 0
+jump 18 true 164 1897 2000 0
+jump 19 true 178 513 2000 0
+jump 20 true 62 988 2000 0
+jump 21 true 19 1706 2000 0
+jump 22 true 576 2299 2000 0
+jump 23 true 356 1243 2000 0
+jump 24 true 439 946 2000 0
+jump 25 true 17 1692 2000 0
+jump 26 true 604 2458 2000 0
+jump 27 true 359 940 2000 0
+jump 28 true 616 1383 2000 0
+jump 29 true 263 1682 2000 0
+jump 30 false 2295 2926 2000 0
+jump 31 false 2505 3798 2000 0
+jump 32 false 2448 4327 2000 0
+jump 33 false 2559 2983 2000 0
+jump 34 false 2393 3599 2000 0
+jump 35 false 5507 6835 2000 0
+jump 36 false 2692 3653 2000 0
+jump 37 false 1939 2526 2000 0
+jump 38 false 2008 2520 2000 0
+jump 39 false 2469 2548 2000 0
+jump 40 false 2443 4099 2000 0
+jump 41 false 2115 2295 2000 0
+jump 42 false 2302 2927 2000 0
+jump 43 false 2481 3253 2000 0
+jump 44 false 2459 4331 2000 0
+jump 45 false 2274 3017 2000 0
+jump 46 false 2631 3724 2000 0
+jump 47 false 2333 2338 2000 0
+jump 48 false 2885 2917 2000 0
+jump 49 false 2646 4117 2000 0
+jump 50 false 2306 3345 2000 0
+jump 51 false 2697 4013 2000 0
+jump 52 false 1950 2734 2000 0
+jump 53 false 2128 2816 2000 0
+jump 54 false 2374 3660 2000 0
+jump 55 false 2527 4147 2000 0
+jump 56 false 2359 2828 2000 0
+jump 57 false 2584 3821 2000 0
+jump 58 false 2674 4611 2000 0
+jump 59 false 2370 3159 2000 0
+before-stress {
+  seek_callback_us: 3159,
+  seek_ready_us: 2370,
+  output_period_us: 2000,
+  seek_cache_hit: false,
+  underrun_frames: 0,
+  is_playing: true,
+  position_sec: 24879.75692805236,
+  peak_l: 0,
+  peak_r: 0,
+  rms_l: 0,
+  rms_r: 0,
+  momentary_lufs: -70
+}
+stress {
+  seek_callback_us: 1945,
+  seek_ready_us: 115,
+  output_period_us: 2000,
+  seek_cache_hit: true,
+  underrun_frames: 0,
+  is_playing: true,
+  position_sec: 34201.10943223133,
+  peak_l: 0,
+  peak_r: 0,
+  rms_l: 0,
+  rms_r: 0,
+  momentary_lufs: -70
+}
+ready [8,13,17,19,27,39,62,77,111,164,176,178,183,263,282,285,300,309,339,356,359,424,439,464,524,576,604,616,716,1939,1950,2008,2115,2128,2274,2295,2302,2306,2333,2359,2370,2374,2393,2443,2448,2459,2469,2481,2486,2505,2527,2559,2584,2631,2646,2674,2692,2697,2885,5507]
+us [174,237,318,473,513,833,940,946,979,988,1007,1089,1091,1243,1313,1383,1433,1472,1603,1682,1692,1706,1897,1915,2040,2271,2271,2295,2299,2338,2458,2520,2526,2548,2734,2806,2816,2828,2917,2926,2927,2983,3017,3159,3253,3345,3599,3653,3660,3724,3798,3821,4013,4099,4117,4147,4327,4331,4611,6835]
+device Bloco de saída 2 ms · Último salto até o callback 1,95 ms · Amostras em falta 0

@@ -1,15 +1,105 @@
-# Bruma Studio v1.2.0
+# Bruma Studio v2.8.0
 
-O Bruma Studio cria e edita paisagens sonoras de chuva para Windows x64. Use suas gravações para compor sessões de uma a dez horas com camadas, variações ao longo do tempo e comparação com o histórico local.
+O Bruma Studio cria e edita paisagens sonoras de chuva para Windows x64. Use suas gravações para compor sessões de 1 minuto a 11 horas com camadas, variações ao longo do tempo e comparação com o histórico local.
 
-[Baixar a v1.2.0](../../releases/tag/v1.2.0) · [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md)
+[Instalador Windows x64](https://github.com/matheussxzz/bruma-studio/releases/download/v2.8.0/Bruma-Studio-v2.8.0-x64.exe) · [Portátil ZIP](https://github.com/matheussxzz/bruma-studio/releases/download/v2.8.0/Bruma-Studio-v2.8.0-portatil.zip) · [SHA-256](SHA256.txt) · [Release v2.8.0](https://github.com/matheussxzz/bruma-studio/releases/tag/v2.8.0)
+
+[Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md)
+
+## Diretor de som na v2.8.0
+
+Para interromper a montagem, clique em **Cancelar** no Diretor de som. Aguarde a mensagem **Cancelando criação…** desaparecer. O Bruma volta a **Novo projeto** com a imagem, o título, a narrativa e os ajustes da mesma sessão. Você pode editar os campos e clicar em **Gerar áudio** novamente. A nova geração começa do início.
+
+O cancelamento fica disponível até o início da gravação final da timeline e do histórico. Depois desse ponto, o Bruma conclui a gravação e abre o editor. A espera para parar depende da leitura de disco e da operação em andamento. As tentativas canceladas ficam fora de Projetos recentes. A preservação do formulário vale enquanto o app permanece aberto.
+
+Ao cancelar, o Bruma espera o motor parar e apaga os arquivos de trabalho da tentativa, incluindo a cópia da capa, o registro de montagem e os novos arquivos de áudio e formas de onda ainda provisórios. A imagem original, as gravações e o cache anterior são preservados. Se houver conteúdo desconhecido na pasta do projeto, ela é preservada e aparece um aviso. A limpeza vale para cancelamentos nesta versão, sem varrer pastas de versões anteriores.
+
+Ao escolher **Gerar áudio**, o Diretor de som mostra a operação em curso e o tempo decorrido. A barra conserva o maior percentual informado durante a composição. Ela pode permanecer parada enquanto o motor prepara gravações ou mede o volume. A etapa e o registro acompanham também novas tentativas.
+
+Em **Ver progresso**, alterne entre **Etapas** e **Log**. Os indicadores mostram reuso de trechos, distância criativa e volume alvo conforme os dados chegam. O alvo em LUFS orienta a mixagem. O volume integrado do arquivo completo só é conhecido depois da exportação.
+
+O editor abre automaticamente assim que o projeto tem timeline e relatório. Em caso de erro, consulte o registro e escolha **Voltar ao projeto**. Durante a composição, Escape e cliques fora do cartão não fecham a tela.
+
+## Novo projeto e sensações
+
+Escolha um perfil antes de analisar a imagem para orientar a narrativa. No computador, os seis presets ficam abaixo do compositor. Em janelas de até 820 px de largura, aparecem no topo. Use as setas para mudar de sensação. A descrição indica como o som evolui. O alvo base é a referência em intensidade equilibrada. O motor ajusta esse valor conforme a intensidade da cena.
+
+Solte uma imagem e clique em **Analisar imagem** quando quiser. Também é possível escrever o título e a narrativa. Use **Prioridades** para escolher gravações ou pastas de preferência. A busca no acervo filtra somente a lista. Para gerar 15 minutos, indique 0 h e 15 min. O botão **Gerar áudio** permanece no rodapé.
+
+## Escolher a saída do miniplayer
+
+Abra Ajustes → Saída de áudio → Saída do miniplayer. A lista mostra primeiro as saídas com menor bloco compartilhado previsto. Para o SteelSeries Sonar, o miniplayer solicita pelo menos 3 ms para evitar que o relógio da prévia avance rápido demais. Esse tempo exclui a transmissão sem fio, o processamento de dispositivos virtuais e o tempo até os fones. A configuração inicial acompanha a saída do editor. Neste PC, use Sonar Gaming para a prévia rápida. Evite o Sonar Chat, que apresentou desvio de tempo mesmo com blocos de 3 ms.
+
+Para testar outro dispositivo, escolha o nome e reabra a prévia de um projeto recente. Um dispositivo escolhido aqui usa WASAPI compartilhado, mesmo quando o editor usa saída exclusiva. Se estiver desconectado, o Bruma tenta a saída padrão do Windows. Se escolher o Sonar, confira o destino do áudio no SteelSeries GG. Para conferir a mixagem, prefira a saída direta dos fones. A opção não modifica a exportação, a reprodução de Ambiente ou o padrão do Windows.
+
+## Retomada do miniplayer
+
+Ao pausar um projeto recente, o Bruma conserva a sessão de áudio e a fila de amostras. Reproduzir retoma do ponto pausado. Fechar o miniplayer libera a saída. A transição dura cerca de 1 ms para suavizar o corte. A primeira abertura do projeto ainda exige preparar a mixagem.
+
+## Minimizar durante a reprodução
+
+O Início acompanha o estado da janela do Windows. Minimizar pausa as animações de chuva, luz, névoa e fundo. Restaurar ou maximizar a janela libera as animações novamente, respeitando as preferências de aparência. Perder o foco para outro programa não equivale a minimizar. Os controles de pausa e volume do miniplayer continuam independentes do estado da janela.
+
+## Ouvir na página inicial
+
+- **Ambiente** toca uma amostra de até 30 segundos em repetição. Use os três pontos ao lado para trocar a paisagem e a gravação. O Bruma procura por palavras no nome e na categoria do acervo. Se não houver correspondência, escolhe outra gravação disponível. O nome aparece no miniplayer.
+- **Projetos recentes** permite ouvir a mixagem pelo botão triangular. O miniplayer controla pausa, retomada, volume e fechamento. Clique no restante do cartão para editar. Os três pontos também oferecem abrir, ouvir e copiar o título.
+- A prévia do projeto usa a saída de áudio configurada no motor. O Ambiente usa a saída padrão do WebView2. O Bruma carrega a sessão selecionada para tocar e, ao fechar a prévia, tenta restaurar a sessão anterior se houver uma.
+- As preferências de movimento, transparência e reflexo ficam em Ajustes → Aparência. A animação pausa com a janela oculta. Feche o miniplayer se quiser interromper o áudio antes de minimizar.
+
+## Interface da versão 2
+
+O Início reúne os projetos recentes. Novo projeto concentra a cena e os ajustes em duas colunas. O Diretor de som acompanha a composição até o editor. Consulte [as telas e os resultados dos testes](4%20-%20Documentacao/Validacao.md).
+
+![Início do Bruma Studio](4%20-%20Documentacao/Inicio-v2.1.png)
 
 ![Editor multifaixa do Bruma Studio](4%20-%20Documentacao/Estudio.png)
 
+## Escuta de baixa latência
+
+Em Ajustes → Saída de áudio, escolha a saída. Pare e inicie novamente a reprodução depois de mudar de dispositivo ou de modo. Durante a escuta, essa página mostra a duração do bloco, o tempo até o callback do último salto e a quantidade de amostras em falta. O contador recomeça em cada reprodução.
+
+Para usar SteelSeries Sonar - Gaming, confira no Sonar se a saída Gaming está encaminhada ao seu fone. Deixe Prévia exclusiva desmarcada. O processamento adicional e a transmissão sem fio podem acrescentar latência após a entrega ao dispositivo virtual.
+
+A opção Prévia exclusiva solicita PCM de 16 bits na taxa do dispositivo, reserva a saída para o Bruma e pode interromper outros aplicativos. É opcional e vem desativada. Se o driver recusar o formato, desmarque a opção e reinicie a reprodução. Para manter o caminho de ponto flutuante do mixer do Windows, use o modo compartilhado. O formato da exportação é escolhido separadamente.
+
+## Editor Liquid Glass
+
+Clique no título do LCD para renomear a sessão. Em Arquivo, salve uma cópia da timeline em JSON. No botão + da linha de atos, escolha o instante de um novo marcador. Dois cliques permitem renomeá-lo. Em Ajustes → Aparência, escolha uma das quatro atmosferas, tema, transparência e desfoque.
+
+![Mixer vertical](4%20-%20Documentacao/Mixer.png)
+
+Use Importar áudio para inserir uma gravação local na agulha. O mixer aplica ganho, panorama e EQ de três bandas à sessão. Prévia sintética oferece uma audição alternativa em Web Audio, separada da exportação. Consulte as [novidades](4%20-%20Documentacao/Novidades.md) para detalhes.
+
+## Multipista e instalação na versão 2.8.0
+
+As faixas mostram ganho, pan, M para silenciar, S para ouvir em solo e a quantidade de clipes. A seleção intensifica a cor da própria faixa. Use o botão direito sobre a forma de onda ou o nome da faixa para estender, editar a narrativa pelo Diretor ou excluir. A camada base continua protegida. O controle Mixagem altera apenas a monitoração nativa.
+
+Segure Alt e arraste um clipe ou um intervalo marcado para criar uma cópia. A barra do nome move o clipe. As transições em X preservam os clipes separados. A régua e a agulha permitem navegar com a reprodução ativa. O motor reutiliza áudio já decodificado e mantém a fila anterior disponível até ter amostras do novo ponto.
+
+Feche o aplicativo e o MCP antes de atualizar. Se detectar uma versão anterior instalada, o instalador oferece uma caixa para desinstalá-la primeiro. Desmarcada, a opção faz uma atualização na mesma pasta. Nenhuma das opções mantém duas instalações lado a lado. Dados-v1 e as cópias portáteis ficam fora da remoção. O menu Iniciar, a área de trabalho e a janela exibem a versão. O Windows pode manter o nome antigo em atalhos já fixados. Nesse caso, desafixe e fixe o atalho novo.
+
+## Projetos recentes e linha do tempo
+
+A página inicial usa a foto salva em cada projeto. Clique na capa para reabrir a sessão. Quando a foto não estiver disponível, o cartão usa a paisagem padrão. A aba Projetos permite pesquisar por título.
+
+Depois da análise da imagem, altere as horas e os minutos sem repetir a leitura. O título e a narrativa são preservados, inclusive referências literais a horários. O mapa de camadas, as curvas de volume e os atos acompanham a nova duração.
+
+- Clique na régua para ouvir a partir de um ponto. Durante a reprodução, clique na forma de onda ou use os saltos de dez segundos para mudar a posição.
+- Arraste no corpo da onda para delimitar um trecho. Segure Alt e arraste o trecho ou um clipe para a posição desejada, inclusive em outra faixa. Solte o mouse para confirmar. A cópia precisa caber na sessão.
+- Para mover um clipe, arraste pela barra do nome. Para aparar, use a borda. A sobreposição na faixa usa transições em X e mantém os clipes editáveis. Para voltar atrás, use Desfazer.
+- A linha de atos acompanha os marcadores do projeto e o zoom. O painel Mixer reúne os controles das faixas.
+
+## Novo projeto
+
+Arraste uma imagem para o Diretor de som. Ajuste título, narrativa, duração e sensação. Clique em **Gerar áudio** no rodapé. Se aparecerem zero gravações, confira a pasta do acervo e clique em **Reindexar**.
+
+![Diretor de som](4%20-%20Documentacao/Analise.png)
+
 ## Instalar ou usar o portátil
 
-- **Instalador.** Baixe e execute `Bruma-Studio-v1.2.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
-- **Portátil.** Baixe `Bruma-Studio-v1.2.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
+- **Instalador.** Baixe e execute `Bruma-Studio-v2.8.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
+- **Portátil.** Baixe `Bruma-Studio-v2.8.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
 - Os dois pacotes incluem Bruma Studio, Bruma-MCP, Bruma-Chuva e FFmpeg. O Windows precisa do **Microsoft Edge WebView2 Runtime**. O arquivo `SHA256.txt` da release permite verificar os downloads com `Get-FileHash`.
 - O ZIP **Source code** gerado pelo GitHub é destinado à compilação. Para abrir o aplicativo diretamente, use o instalador ou o ZIP portátil da release.
 
@@ -19,7 +109,7 @@ O Bruma Studio cria e edita paisagens sonoras de chuva para Windows x64. Use sua
 2. Em **Novo projeto**, escolha a duração e uma sensação. Se quiser usar uma imagem, solte-a na área de prévia e revise o título e a narrativa sugeridos. **Local · sem envio** mantém a imagem no computador.
 3. Clique em **Gerar áudio** e acompanhe a composição no **Diretor de som**. O editor abre quando a sessão estiver pronta.
 4. Edite as faixas, apare ou mova clipes, ajuste o ganho e confira os pontos de escuta no **Relatório**.
-5. Em **Exportar**, ouça a prévia, escolha o destino e selecione **Todos**, **Master WAV** ou **MP3 + AAC**.
+5. Em **Exportar**, ouça a prévia, escolha o destino e selecione **Todos**, **Master WAV** ou **MP3 + AAC**. Clique em **Enviar à fila**. Mantenha o Bruma aberto até a conclusão e acompanhe em **Fila**.
 
 ## O que está incluído
 
@@ -64,4 +154,4 @@ Set-Location 'bruma-studio/3 - Codigo-fonte'
 cargo test --release --workspace --no-fail-fast
 ```
 
-O script instala as dependências de interface pelo lockfile, compila os binários e gera instalador, ZIP e hashes. Para lançar uma atualização, trabalhe em uma branch nova, sincronize as versões do Cargo, Tauri, npm e instalador e teste com uma cópia de `Dados-v1`. A tag `v1.2.0` fixa o código da release. [Instruções técnicas de compilação](3%20-%20Codigo-fonte/README.md)
+O script instala as dependências de interface pelo lockfile, compila os binários e gera instalador, ZIP e hashes. Para lançar uma atualização, trabalhe em uma branch nova, sincronize as versões do Cargo, Tauri, npm e instalador e teste com uma cópia de `Dados-v1`. [Instruções técnicas de compilação](3%20-%20Codigo-fonte/README.md)

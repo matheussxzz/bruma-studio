@@ -327,3 +327,56 @@ mod tests {
         Ok(())
     }
 }
+
+pub fn import_recording(paths:&AppPaths,bundle:&Path,file:&Path,at:f64,gate:&std::sync::Mutex<()>)->Result<()>{
+    let path=bundle.join("edl.json");
+    let original=fs::read(&path)?;
+    let mut edl:Edl=serde_json::from_slice(&original)?;
+    let ext=file.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase();
+    ensure!(file.is_absolute() && file.is_file() && ["wav","flac","mp3","m4a","aac","ogg","aif","aiff"].contains(&ext.as_str()),"Escolha um arquivo de áudio local.");
+    let probe=crate::decode::probe_metadata(file)?;
+    let sr=edl.sample_rate;
+    let duration=probe.duration_sec.min(edl.total_duration_sec as f64-at);
+    ensure!(at>=0. && duration>0.02,"Não há espaço na timeline.");
+    let frames=(duration*sr as f64).round() as u64;
+    let dir=asset_dir(&paths.catalog_db,&edl.project_id,true)?;
+    ensure!(fs2::available_space(&dir)?>frames*8+1048576,"Espaço insuficiente.");
+    let id=format!("clip_{}",Uuid::new_v4().simple());
+    let mut pending=PendingWave{wave:dir.join(format!("{id}.wav")),keep:false};
+    let mut writer=WavRf64Writer::create(&pending.wave,sr,32,edl.uniqueness_seed)?;
+    let mut peaks=vec![0f32;PEAK_BUCKETS];
+    let mut pos=0u64;
+    while pos<frames{
+        let count=(frames-pos).min(sr as u64*20);
+        let mut block=crate::decode::decode_window_stereo(file,pos as f64/sr as f64,count as f64/sr as f64,sr)?;
+        block.truncate(count as usize);
+        if block.is_empty(){break}
+        for (i,f) in block.iter().enumerate(){
+            let j=((pos+i as u64)*PEAK_BUCKETS as u64/frames) as usize;
+            peaks[j]=peaks[j].max(f[0].abs()).max(f[1].abs());
+        }
+        writer.write_frames(&block)?;
+        pos+=block.len() as u64;
+    }
+    ensure!(pos>0 && frames-pos<sr as u64,"A leitura do arquivo ficou incompleta.");
+    writer.finalize()?;
+    crate::util::atomic_write(&pending.wave.with_extension("peaks.json"),&serde_json::to_vec(&peaks)?)?;
+    let mut clip=edl.tracks.iter().flat_map(|t|&t.segments).next().ok_or_else(||anyhow!("Abra uma mixagem primeiro."))?.clone();
+    clip.segment_id=format!("seg_{}",Uuid::new_v4().simple());
+    clip.source_clip_id=id;
+    clip.source_start_sec=0.;clip.source_end_sec=pos as f64/sr as f64;
+    clip.timeline_start_sec=at;clip.timeline_end_sec=at+clip.source_end_sec;
+    clip.remix_mode=RemixMode::Direct;clip.playback_trim=None;clip.automation_points=None;
+    clip.home_window_sec=None;clip.stereo_width=None;clip.sub_slice_range_sec=None;
+    clip.transition_in_crossfade_ms=None;clip.perlin_intensity_mod=None;
+    clip.micro_gain_db_range=None;clip.micro_pitch_cents_range=None;clip.segment_seed=None;
+    edl.tracks.push(edl::Track{id:format!("trk_{}",Uuid::new_v4().simple()),name:file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+        role:edl::TrackRole::SecondaryTexture,color_token:None,gain_db:0.,pan:0.,mute:None,solo:None,dsp_chain:None,segments:vec![clip]});
+    edl.cached_calibration_gain=None;
+    edl::validate_edl(&mut edl,Some(&paths.catalog_db))?;
+    let _hold=gate.lock().map_err(|_|anyhow!("Timeline indisponível"))?;
+    ensure!(fs::read(path)?==original,"A timeline mudou. Repita a importação.");
+    project::save_edl_versioned(bundle,&edl)?;
+    pending.keep=true;
+    Ok(())
+}

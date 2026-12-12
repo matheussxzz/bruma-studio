@@ -1,0 +1,43 @@
+36000 9
+{
+  seek_callback_us: 6352,
+  is_playing: true,
+  position_sec: 32400.148864462186,
+  peak_l: 0,
+  peak_r: 0,
+  rms_l: 0,
+  rms_r: 0,
+  momentary_lufs: -70
+}
+jump 0 undefined undefined 6352 undefined undefined
+jump 1 undefined undefined 3050 undefined undefined
+jump 2 undefined undefined 5502 undefined undefined
+jump 3 undefined undefined 2256 undefined undefined
+jump 4 undefined undefined 10336 undefined undefined
+jump 5 undefined undefined 7296 undefined undefined
+jump 6 undefined undefined 9587 undefined undefined
+jump 7 undefined undefined 10534 undefined undefined
+jump 8 undefined undefined 7179 undefined undefined
+jump 9 undefined undefined 3707 undefined undefined
+jump 10 undefined undefined 4729 undefined undefined
+jump 11 undefined undefined 10303 undefined undefined
+jump 12 undefined undefined 7839 undefined undefined
+jump 13 undefined undefined 6292 undefined undefined
+jump 14 undefined undefined 8861 undefined undefined
+jump 15 undefined undefined 9782 undefined undefined
+jump 16 undefined undefined 6318 undefined undefined
+jump 17 undefined undefined 4791 undefined undefined
+jump 18 undefined undefined 7236 undefined undefined
+jump 19 undefined undefined 9688 undefined undefined
+jump 20 undefined undefined 6073 undefined undefined
+jump 21 undefined undefined 8965 undefined undefined
+jump 22 undefined undefined 9673 undefined undefined
+jump 23 undefined undefined 11281 undefined undefined
+jump 24 undefined undefined 2859 undefined undefined
+jump 25 undefined undefined 3264 undefined undefined
+jump 26 undefined undefined 6330 undefined undefined
+jump 27 undefined undefined 2115 undefined undefined
+jump 28 undefined undefined 8140 undefined undefined
+jump 29 undefined undefined 8930 undefined undefined
+ready [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]
+us [2115,2256,2859,3050,3264,3707,4729,4791,5502,6073,6292,6318,6330,6352,7179,7236,7296,7839,8140,8861,8930,8965,9587,9673,9688,9782,10303,10336,10534,11281]

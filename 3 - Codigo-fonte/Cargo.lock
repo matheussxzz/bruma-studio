@@ -127,7 +127,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audion-engine"
-version = "1.2.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -149,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "audion-studio-ai"
-version = "1.2.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "audion-engine",
@@ -588,8 +588,6 @@ dependencies = [
 [[package]]
 name = "cpal"
 version = "0.15.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "873dab07c8f743075e57f524c583985fbaf745602acbe916a01539364369a779"
 dependencies = [
  "alsa",
  "core-foundation-sys",
@@ -2229,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "mcp-bridge"
-version = "1.2.0"
+version = "2.8.0"
 dependencies = [
  "anyhow",
  "audion-engine",

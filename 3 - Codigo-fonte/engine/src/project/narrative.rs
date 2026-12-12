@@ -20,6 +20,95 @@ const EVENT_MAX_SEC: f64 = 60.0;
 /// (`TextureWeave`) tece horas a partir dela sem loop; no empate a mais longa ganha.
 const BED_MIN_SEC: f64 = 20.0;
 
+#[derive(Default,Clone,Debug,serde::Serialize,Deserialize)]
+struct Motion {
+    #[serde(default)] fade_min:f64,
+    #[serde(default)] precursor:String,
+    #[serde(default)] precursor_antes_min:f64,
+    #[serde(default)] compensar:bool,
+}
+#[derive(Clone,Debug,serde::Serialize,Deserialize)]
+struct Period { de:String, ate:String, origem:serde_json::Value }
+#[derive(Default,Clone,Debug,serde::Serialize,Deserialize)]
+struct Direction {
+    #[serde(default)] id:String,
+    #[serde(default)] entrada:Option<Motion>,
+    #[serde(default)] saida:Option<Motion>,
+    #[serde(default)] trechos:Vec<Period>,
+}
+fn source_pair(value:&serde_json::Value)->Option<[f64;2]>{
+    let pair=value.as_array()?;
+    if pair.len()!=2{return None}
+    let parse=|t:&str|if t.matches(':').count()==1{clock(&format!("00:{t}"))}else{clock(t)};
+    Some([parse(pair[0].as_str()?)?,parse(pair[1].as_str()?)?])
+}
+pub(super) fn validate_direction(map:&serde_json::Value,duration:f64)->anyhow::Result<()>{
+    let mut edges=Vec::new();
+    for raw in map["camadas"].as_array().into_iter().flatten(){
+        let d:Direction=serde_json::from_value(raw.clone())?;
+        for motion in d.entrada.iter().chain(d.saida.iter()){
+            anyhow::ensure!((0.0..=60.0).contains(&motion.fade_min) && (0.0..=60.0).contains(&motion.precursor_antes_min),"Use rampas e antecipações de até 60 minutos.");
+        }
+        let start=raw["inicio"].as_str().and_then(clock).unwrap_or(0.);
+        let end=raw["fim"].as_str().and_then(clock).unwrap_or(duration);
+        if end>start{edges.extend([(start,1i32),(end,-1)])}
+        if d.trechos.is_empty(){continue}
+        anyhow::ensure!(d.trechos.len()<=128,"Use até 128 trechos por camada.");
+        let mut cursor=start;
+        for item in &d.trechos{
+            let a=clock(&item.de).unwrap_or(-1.);
+            let b=clock(&item.ate).unwrap_or(-1.);
+            anyhow::ensure!(a==cursor && b>a && b<=end,"Trechos devem cobrir a camada em ordem, sem lacunas.");
+            if item.origem!="auto" {
+                anyhow::ensure!(source_pair(&item.origem).is_some_and(|[x,y]|y-x>=20.),"Origem precisa de 20 s ou mais, ou use auto.");
+            }
+            cursor=b;
+        }
+        anyhow::ensure!(cursor==end,"Os trechos precisam chegar ao fim da camada.");
+    }
+    edges.sort_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut count=0;
+    for (_,delta) in edges {count+=delta;anyhow::ensure!(count<=6,"O mapa excede seis camadas simultâneas.");}
+    Ok(())
+}
+fn schedule(n:&mut Narrative) {
+    let mut order:Vec<_>=(0..n.layers.len()).filter(|&i|!n.layers[i].event && !n.layers[i].opens_video).collect();
+    order.sort_by(|&i,&j|n.layers[i].start.total_cmp(&n.layers[j].start));
+    let mut next=0.0f64;
+    for i in order {
+        let l=&mut n.layers[i];
+        if l.start<next && l.end-next>=30. && l.direction.trechos.is_empty(){
+            n.priority_notes.push(format!("{} começa em {} para espaçar as entradas.",l.som,crate::util::fmt_hms(next)));
+            l.start=next;
+        }
+        next=l.start+300.;
+        let at=l.start;
+        let Some(m)=l.direction.entrada.clone() else {continue};
+        if !m.precursor.is_empty() && m.precursor_antes_min>0. {
+            if let Some(prev)=n.layers.iter_mut().find(|p|p.direction.id==m.precursor && p.start<at && p.end>=at && !p.event){
+                prev.automation.push((at,(prev.volume_db+2.).min(0.),(m.precursor_antes_min*60.).min(at-prev.start)));
+                prev.automation.sort_by(|a,b|a.0.total_cmp(&b.0));
+            }
+        }
+        if m.compensar {
+            let entering=n.layers[i].volume_db;
+            let until=(at+m.fade_min*60.).min(n.layers[i].end);
+            let rain=|l:&Layer| {let s=l.som.to_lowercase();!l.event && (s.contains("chuva")||s.contains("garoa")||s.contains("rain"))};
+            let power=n.layers.iter().filter(|p|rain(p)&&p.start<at&&p.end>=until).map(|p|10f64.powf(p.volume_db/10.)).sum::<f64>();
+            if power>0. {
+                let cut=10.*(1.-10f64.powf(entering/10.)/power).max(0.25).log10();
+                let exit=n.layers[i].end;
+                for p in n.layers.iter_mut().filter(|p|rain(p)&&p.start<at&&p.end>=until) {
+                    p.automation.push((until,p.volume_db+cut,until-at));
+                    if exit<p.end{p.automation.push((exit,p.volume_db,(exit-until).clamp(0.,300.)));}
+                    p.automation.sort_by(|a,b|a.0.total_cmp(&b.0));
+                }
+            }
+        }
+    }
+}
+
+
 #[derive(Deserialize)]
 struct RawMap {
     #[serde(default)]
@@ -30,6 +119,7 @@ struct RawMap {
 
 #[derive(Deserialize)]
 struct RawLayer {
+    #[serde(flatten)] direction:Direction,
     #[serde(default)]
     tipo: String,
     #[serde(default)]
@@ -64,6 +154,7 @@ struct RawAutomation {
 /// Uma camada da narrativa já com gravação, pronta para virar faixa.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Layer {
+    #[serde(default)] direction:Direction,
     pub som: String,
     pub event: bool,
     pub start: f64,
@@ -459,6 +550,7 @@ pub(super) fn resolve(
             .collect();
         automation.sort_by(|a, b| a.0.total_cmp(&b.0));
         narrative.layers.push(Layer {
+            direction:layer.direction.clone(),
             som,
             event,
             start,
@@ -478,6 +570,7 @@ pub(super) fn resolve(
         });
     }
     honor_pins(&mut narrative, wishes, duration);
+    schedule(&mut narrative);
     if !wishes.priorities.folders.is_empty() {
         let total = narrative.layers.len();
         let from_folder = narrative.layers.iter().filter(|layer| preferred(&layer.clip) == 1).count();
@@ -542,6 +635,7 @@ fn honor_pins(narrative: &mut Narrative, wishes: &Wishes, duration: f64) {
         } else if top_bed.is_finite() { top_bed - 6.0 } else { -16.0 };
         let stem = std::path::Path::new(name).file_stem().and_then(|stem| stem.to_str()).unwrap_or(name);
         narrative.layers.push(Layer {
+            direction:Default::default(),
             som: format!("Som obrigatório: {stem}"),
             event,
             start: 0.0,
@@ -570,11 +664,14 @@ impl Layer {
     fn gain_at(&self, t: f64) -> f64 {
         let length = self.end - self.start;
         let fade = (length * 0.2).min(600.0).max(1.0);
+        let enter=self.direction.entrada.as_ref().map_or(fade,|m|(60.*m.fade_min).clamp(0.01,length.max(0.01)));
+        let exit=self.direction.saida.as_ref().map_or(fade,|m|(60.*m.fade_min).clamp(0.01,length.max(0.01)));
+        let smooth=|v:f64| v*v*(3.-2.*v);
         let edge = if self.event {
             0.0
         } else {
-            let into = if self.opens_video { 1.0 } else { ((t - self.start) / fade).clamp(0.0, 1.0) };
-            let out = if self.closes_video { 1.0 } else { ((self.end - t) / fade).clamp(0.0, 1.0) };
+            let into = if self.opens_video { 1.0 } else { smooth(((t-self.start)/enter).clamp(0.,1.)) };
+            let out = if self.closes_video { 1.0 } else { smooth(((self.end-t)/exit).clamp(0.,1.)) };
             -36.0 * (1.0 - into.min(out))
         };
         let mut level = self.volume_db;
@@ -583,7 +680,7 @@ impl Layer {
                 level = volume;
             } else if t > at - fade && fade > 0.0 {
                 let k = (t - (at - fade)) / fade;
-                level = level + (volume - level) * k;
+                level += (volume-level)*smooth(k);
                 break;
             } else {
                 break;
@@ -596,9 +693,13 @@ impl Layer {
         let mut times = vec![start, end];
         let length = self.end - self.start;
         let fade = (length * 0.2).min(600.0).max(1.0);
-        times.extend([self.start + fade, self.end - fade]);
+        for i in 0..=16 {
+            let f=i as f64/16.;
+            times.extend([self.start + f*self.direction.entrada.as_ref().map_or(fade,|m|m.fade_min*60.).min(length),
+                          self.end - f*self.direction.saida.as_ref().map_or(fade,|m|m.fade_min*60.).min(length)]);
+        }
         for &(at, _, fade) in &self.automation {
-            times.extend([at - fade, at]);
+            for i in 0..=8 {times.push(at-fade*i as f64/8.);}
         }
         times.retain(|t| *t >= start && *t <= end);
         times.sort_by(f64::total_cmp);
@@ -658,23 +759,30 @@ pub(super) fn track(
                 edl::RemixMode::OneShotEvent, rng.gen(), points, None))
         }).collect()
     } else {
-        let chunks = (((layer.end - layer.start) / 1800.0).ceil() as usize).clamp(1, 8);
+        let periods=&layer.direction.trechos;
+        let chunks = if periods.is_empty(){(((layer.end - layer.start) / 1800.0).ceil() as usize).clamp(1, 8)}else{periods.len()};
         let step = (layer.end - layer.start) / chunks as f64;
         // Energia de cada bloco pela curva que a narrativa desenhou para a camada; o brilho
         // vem da distância pedida (perto = trechos mais brilhantes, longe = mais abafados).
         let levels: Vec<f64> = (0..chunks).map(|n| layer.gain_at(layer.start + step * (n as f64 + 0.5))).collect();
         let energies = super::act_energies(&levels);
         let bright = Some((1.0 - layer.distance).clamp(0.0, 1.0));
-        let mut taken = Vec::new();
+        let mut taken:Vec<_>=periods.iter().filter_map(|p|source_pair(&p.origem)).collect();
         (0..chunks).map(|n| {
-            let (from, to) = (layer.start + step * n as f64, layer.start + step * (n + 1) as f64);
+            let spec=periods.get(n);
+            let (from,to)=spec.and_then(|p|Some((clock(&p.de)?,clock(&p.ate)?))).unwrap_or((layer.start+step*n as f64,layer.start+step*(n+1) as f64));
             let target = super::ActTarget { energy: energies[n], bright };
             let (source, mode, pieces, home) =
                 continuous_source(clip, analyses.get(&clip.clip_id), n, chunks, target, &mut taken, rng);
             let mut piece = segment(format!("seg_narr_{index}_{n}"), clip, source, [from, to], mode,
                 rng.gen(), layer.curve(from, to), Some(if n == 0 { 4000 } else { 300_000 }));
             piece.sub_slice_range_sec = pieces;
-            piece.home_window_sec = home;
+            if let Some(range)=spec.and_then(|p|source_pair(&p.origem)).filter(|r|r[1]<=clip.duration_sec){
+                piece.source_start_sec=0.;
+                piece.source_end_sec=clip.duration_sec;
+                piece.remix_mode=edl::RemixMode::TextureWeave;
+                piece.home_window_sec=Some(range);
+            }else{piece.home_window_sec=home;}
             piece.stereo_width = home.map(|_| target.stereo_width());
             piece
         }).collect()
@@ -867,6 +975,7 @@ mod tests {
 
     fn layer(event: bool, start: f64, end: f64) -> Layer {
         Layer {
+            direction:Default::default(),
             som: "água escorrendo no meio-fio".into(), event, start, end, opens_video: start <= 1.0, closes_video: false, volume_db: -16.0, pan: 0.6, distance: 0.5,
             automation: vec![(5400.0, -10.0, 600.0)], per_hour: (3.0, 7.0), clip: clip("clip_aaaaaaaaaaaaaaaa", 5.0), from_ai: false, subject_match: (1, 1), missed: Vec::new(), pinned: false,
         }
@@ -1035,4 +1144,24 @@ mod tests {
         let layers = vec![layer(true, 0.0, 3600.0), layer(false, 0.0, 1800.0), layer(false, 0.0, 36000.0)];
         assert_eq!(select(&layers, 2), vec![1, 2]);
     }
+}
+
+pub(super) fn validate_sources(n:&Narrative)->anyhow::Result<()>{
+    for l in &n.layers{
+        for p in &l.direction.trechos{
+            anyhow::ensure!(!l.event,"Trechos contínuos não se aplicam a eventos isolados.");
+            if let Some([_,b])=source_pair(&p.origem){anyhow::ensure!(b<=l.clip.duration_sec,"Trecho fora da gravação em {}",l.som);}
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn custom_windows_and_layer_limit(){
+    let mut layer=serde_json::json!({"inicio":"00:00:00","fim":"10:00:00","trechos":[{"de":"00:00:00","ate":"10:00:00","origem":["0:00","0:20"]}]});
+    let valid=|n,l:&serde_json::Value|validate_direction(&serde_json::json!({"camadas":vec![l;n]}),36000.).is_ok();
+    assert!(valid(6,&layer));
+    assert!(!valid(7,&layer));
+    layer["trechos"][0]["origem"][1]=serde_json::json!("0:19");
+    assert!(!valid(1,&layer));
 }

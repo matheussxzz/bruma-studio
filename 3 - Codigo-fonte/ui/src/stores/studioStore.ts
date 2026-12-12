@@ -191,7 +191,7 @@ interface StudioStore {
   updateSettings: (args: {
     exportsDir?: string | null;
     cacheMaxMb?: number | null;
-    audioOutputDevice?: string | null;
+    audioOutputDevice?: string | null; exclusivePreview?:boolean;
   }) => Promise<Settings>;
   loadAudioDevices: () => Promise<AudioDeviceInfo[]>;
   refreshCacheStats: () => Promise<CacheStats>;
@@ -210,7 +210,8 @@ interface StudioStore {
     loopTailSeconds?: number | null;
     designerPlan?: import("../components/intake/rainScoreModel").DesignerPlan;
     location?: string | null;
-  }, options?: { openWhenReady: boolean }) => Promise<void>;
+  }, options?: { openWhenReady: boolean; signal?:AbortSignal }) => Promise<void>;
+  cancelComposition: (projectId:string) => Promise<string|null>;
   composeWithInternalEngine: () => Promise<void>;
   sendChat: (text: string) => Promise<void>;
   liveUpdateEdl: (edl: Edl) => void;
@@ -495,10 +496,12 @@ export const useStudio = create<StudioStore>((set, get) => ({
 
   refreshProject: async () => {
     const initialId = get().project?.info.project_id;
+    const initialJob = get().timelineComposition?.projectId;
     const state = await api.getProjectState();
     if (!state) return;
     const overviews = state.edl ? await api.getTrackOverviews(900) : [];
     const cur = get();
+    if (initialJob && cur.timelineComposition?.projectId!==initialJob) return;
     if (cur.project?.info.project_id !== initialId && cur.project?.info.project_id !== state.info.project_id) return;
     const firstTrack = state.edl?.tracks[0] ?? null;
     const dur = state.edl?.total_duration_sec ?? state.info.duration_sec;
@@ -541,7 +544,7 @@ export const useStudio = create<StudioStore>((set, get) => ({
     const openWhenReady = options?.openWhenReady ?? false;
     if (get().timelineComposition) return;
     set({ timelineCompositionError: null });
-    const info = await api.createProject(args);
+    const info = await api.createProject({...args,directorSession:openWhenReady});
     set({
       project: {
         info,
@@ -567,6 +570,7 @@ export const useStudio = create<StudioStore>((set, get) => ({
       timelineComposition: openWhenReady ? { projectId: info.project_id, waitingForMcp: false } : null,
     });
     try {
+      if(options?.signal?.aborted)return;
       const res = await api.startAiSession();
       if (res.mode === "manual" && res.prompt) {
         const pending = get().timelineComposition;
@@ -579,8 +583,22 @@ export const useStudio = create<StudioStore>((set, get) => ({
       set({ composing: false, timelineComposition: null, timelineCompositionError:String(error) });
       throw error;
     }
-    void api.listProjects().then(recentProjects => set({ recentProjects })).catch(() => {});
+    void api.listProjects().then(recentProjects => {
+      if (get().project?.info.project_id===info.project_id) set({recentProjects})
+    }).catch(() => {});
     if (openWhenReady) void get().refreshProject().catch(() => {});
+  },
+
+  cancelComposition: async projectId => {
+    if(get().timelineComposition?.projectId!==projectId)throw new Error("A composição já terminou.")
+    const warning=await api.cancelComposition(projectId)
+    if(get().timelineComposition?.projectId!==projectId)return warning
+    set(state=>({
+      composing:false, timelineComposition:null, timelineCompositionError:null,
+      manualPrompt:null, project:null, overviews:[],
+      recentProjects:state.recentProjects.filter(item=>item.project_id!==projectId)
+    }))
+    return warning
   },
 
   composeWithInternalEngine: async () => {

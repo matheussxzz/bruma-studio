@@ -1,6 +1,10 @@
 /1 - Instalador/
 /2 - Programa portatil/
-/Bruma-Studio-v1.2.0-portatil.zip
+/Bruma-Studio-v1.3.0-portatil.zip
 Dados-v1/
 *.sqlite*
 *.tsbuildinfo
+
+
+/Bruma-Studio-v*-portatil.zip
+/SHA256.txt

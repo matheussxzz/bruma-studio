@@ -62,6 +62,7 @@ pub struct Settings {
     pub cache_max_mb: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_output_device: Option<String>,
+    #[serde(default)] pub exclusive_preview: bool,
     /// v4: modelo de IA escolhido por agente (ex.: {"chat": "claude-opus-5-5"}).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_models: Option<std::collections::HashMap<String, String>>,
@@ -77,7 +78,7 @@ impl Settings {
                 exports_dir: paths.default_exports_dir.to_string_lossy().into_owned(),
                 provider: "interno".into(),
                 cache_max_mb: Some(DEFAULT_CACHE_MAX_MB),
-                audio_output_device: None,
+                audio_output_device: None, exclusive_preview:false,
                 ai_models: None,
             });
         if s.vault_roots.is_empty() {

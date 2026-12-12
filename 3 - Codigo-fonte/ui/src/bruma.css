@@ -53,3 +53,9 @@ dialog::backdrop{background:#071b3850}
 }
 
 @scope (html[data-mode=light]){.start aside .file-menu-trigger{color:var(--ink)}.modal-backdrop{background:#06192d80!important}.modal-card .btn:disabled{opacity:.55}}
+
+.tiles.recent-covers{grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr))}
+.tiles.recent-covers button{min-width:0}
+.tiles .cover{aspect-ratio:16/9;background:url(/Vale.webp) center/cover;overflow:hidden}
+.cover img{display:block;width:100%;height:100%;object-fit:cover}
+.recent-covers b,.recent-covers small{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

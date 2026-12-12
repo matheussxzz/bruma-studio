@@ -154,22 +154,24 @@ impl WavRf64Writer {
             }
             self.data_bytes += (frames.len() as u64) * 8;
         } else if self.bit_depth == 24 {
-            for s in frames {
-                for ch in 0..2 {
-                    let v = self.dither.quantize_i24(s[ch] as f64);
-                    let b = v.to_le_bytes();
-                    self.writer.write_all(&b[0..3])?;
+            let mut buffer = [0u8; 24576];
+            for block in frames.chunks(4096) {
+                for (sample, output) in block.iter().flatten().zip(buffer.chunks_exact_mut(3)) {
+                    let bytes = self.dither.quantize_i24(*sample as f64).to_le_bytes();
+                    output.copy_from_slice(&bytes[..3]);
                 }
+                self.writer.write_all(&buffer[..block.len()*6])?;
             }
-            self.data_bytes += (frames.len() as u64) * 6;
+            self.data_bytes += frames.len() as u64 * 6;
         } else {
-            for s in frames {
-                for ch in 0..2 {
-                    let v = self.dither.quantize_i16(s[ch] as f64);
-                    self.writer.write_all(&v.to_le_bytes())?;
+            let mut buffer = [0u8; 16384];
+            for block in frames.chunks(4096) {
+                for (sample, output) in block.iter().flatten().zip(buffer.chunks_exact_mut(2)) {
+                    output.copy_from_slice(&self.dither.quantize_i16(*sample as f64).to_le_bytes());
                 }
+                self.writer.write_all(&buffer[..block.len()*4])?;
             }
-            self.data_bytes += (frames.len() as u64) * 4;
+            self.data_bytes += frames.len() as u64 * 4;
         }
         self.frames_written += frames.len() as u64;
         Ok(())
@@ -264,6 +266,7 @@ fn dense_calibration_points(edl: &Edl) -> Vec<f64> {
 fn measure_prepared(edl: &Edl, windows: &[Vec<[f64; 2]>], gain: f64) -> Result<Option<f64>> {
     let mut ebu = EbuR128::new(2, edl.sample_rate, Mode::I)?;
     for window in windows.iter().filter(|window| !window.is_empty()) {
+        crate::composition::check()?;
         let mut buf: Vec<[f64; 2]> = window.iter().map(|[l, r]| [l * gain, r * gain]).collect();
         ChunkedMixer::calibration_limiter(edl).process(&mut buf);
         let interleaved: Vec<f32> = buf.iter().flat_map(|[l, r]| [*l as f32, *r as f32]).collect();
@@ -388,7 +391,9 @@ pub fn render_diagnostic_sample(
     let mut mixer = ChunkedMixer::new(edl, db_path, roots, None)?;
     let cal_gain = resolve_calibration_gain(edl, &mut mixer)?;
     let frames = mixer.render_window(edl, start_sec, dur, cal_gain)?;
-    Ok(dsp::evaluate_qa(&frames, edl.sample_rate, edl.true_peak_max_dbtp))
+    let mut qa=dsp::evaluate_qa(&frames, edl.sample_rate, edl.true_peak_max_dbtp);
+    audit_transitions(edl,&mut mixer,cal_gain,&mut qa)?;
+    Ok(qa)
 }
 
 pub fn format_youtube_chapters(edl: &Edl, title: &str) -> String {
@@ -780,11 +785,14 @@ where
     }
 
     
-    let mut readings=Vec::new();
-    for (i,file) in files.iter().enumerate(){
-        on_progress(ExportProgress{stage:"measurement".into(),percent:96.0+3.0*i as f64/files.len() as f64,speed_x:0.0,eta_sec:0.0,message:format!("Medindo o arquivo {} inteiro · {} de {}",file.format,i+1,files.len())});
-        readings.push(meter::measure(file,cancel)?);
-    }
+    on_progress(ExportProgress {
+        stage:"measurement".into(), percent:96., speed_x:0., eta_sec:0.,
+        message:"Medindo os arquivos finais".into(),
+    });
+    let readings=std::thread::scope(|scope| {
+        let workers:Vec<_>=files.iter().map(|file|scope.spawn(move || meter::measure(file,cancel))).collect();
+        workers.into_iter().map(|worker|worker.join().map_err(|_|anyhow!("Falha no medidor"))?).collect::<Result<Vec<_>>>()
+    })?;
     let reference=readings.iter().max_by(|a,b|a.true_peak_dbtp.total_cmp(&b.true_peak_dbtp)).ok_or_else(||anyhow!("Nenhum arquivo para medir"))?;
     let chapters_text = if let Some(plan) = &plan {
         for marker in &mut render_edl.chapter_markers {
@@ -909,5 +917,46 @@ mod tests {
         cut.total_duration_sec = 60;
         assert_eq!(format_youtube_chapters(&cut, "Corte").lines().count(), 1);
     }
+}
+
+
+// Compare 1 s RMS windows up to nine seconds apart, before the master edge fades.
+fn short_drop(buf:&[[f32;2]],sr:usize)->f64{
+    let levels:Vec<_>=buf.chunks_exact(sr).map(|w|{
+        let energy=w.iter().map(|[l,r]|(*l as f64).powi(2)+(*r as f64).powi(2)).sum::<f64>()/(2*sr) as f64;
+        10.*energy.max(1e-10).log10()
+    }).collect();
+    let mut drop=0f64;
+    for (i,a) in levels.iter().enumerate(){
+        for b in &levels[i+1..levels.len().min(i+10)]{drop=drop.max((a-b).abs())}
+    }
+    drop
+}
+#[test]
+fn checks_short_unplanned_drops(){
+    let mut a=vec![[0.2,0.2];100];
+    assert!(short_drop(&a,10)<0.001);
+    a[50..60].fill([0.15,0.15]);
+    assert!(short_drop(&a,10)>1.5)
+}
+fn audit_transitions(edl:&Edl,mixer:&mut ChunkedMixer,gain:f64,qa:&mut QaBadge)->Result<()>{
+    use crate::edl::TrackRole;
+    let Some(bed)=edl.tracks.iter().find(|t|t.role==TrackRole::BaseAmbience) else{return Ok(())};
+    let mut points:Vec<_>=bed.segments.windows(2).filter_map(|w|crate::remix::segment_join(&w[0],&w[1]))
+        .map(|j|(j.start+j.end)*0.5).collect();
+    if points.is_empty() && (edl.total_duration_sec as f64)>30. {points.push((edl.total_duration_sec as f64)*0.5)}
+    for t in points.into_iter().take(5){
+        if t<6. || t+5.>(edl.total_duration_sec as f64) {continue}
+        if edl.tracks.iter().any(|tr|tr.segments.iter().any(|s|{
+            if s.timeline_start_sec>=t+5. || s.timeline_end_sec<=t-5. {return false}
+            let at=|x|crate::remix::evaluate_automation_db(s.automation_points.as_ref(),x);
+            tr.role==TrackRole::EventDrama || (at(t-5.)-at(t+5.)).abs()>0.3
+        })){continue}
+        let frames=mixer.render_window_with_edges(edl,t-6.,11.,gain,false)?;
+        let drop=short_drop(&frames[edl.sample_rate as usize..],edl.sample_rate as usize);
+        qa.seam_max_delta_db=qa.seam_max_delta_db.max(drop);
+        if drop>1.5 {qa.approved=false;qa.failed_join_sec=Some(t)}
+    }
+    Ok(())
 }
 

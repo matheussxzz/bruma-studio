@@ -1,0 +1,48 @@
+handle=2690056
+min=False max=False
+initial [
+  '',
+  'Adormeça profundamente com chuva forte e trovões distantes na boca de uma caverna de pedra à noite'
+]
+EDL 36000 9 48000
+handle=2690056
+min=False max=True {"sys":false,"width":1920,"count":25,"hidden":false,"paused":false,"maxRunning":7,"frozen":false,"animations":7,"seconds":4.139999999999913,"elapsed":4.142,"loss":0,"minL":0.02520327,"minR":0.024222424}
+maxReal220
+handle=2690056
+min=True max=False {"sys":true,"width":1920,"count":56,"hidden":false,"paused":true,"maxRunning":0,"frozen":true,"animations":0,"seconds":9.480000000000642,"elapsed":9.487,"loss":0,"minL":0.01731636,"minR":0.019167846}
+handle=2690056
+min=False max=True {"sys":false,"width":1920,"count":23,"hidden":false,"paused":false,"maxRunning":7,"frozen":false,"animations":7,"seconds":3.800000000000594,"elapsed":3.799,"loss":0,"minL":0.018843636,"minR":0.019077754}
+handle=2690056
+min=False max=False {"sys":false,"width":1440,"count":17,"hidden":false,"paused":false,"maxRunning":7,"frozen":false,"animations":7,"seconds":2.7300000000004268,"elapsed":2.737,"loss":0,"minL":0.024306314,"minR":0.026541647}
+handle=2690056
+min=True max=False {"sys":true,"width":1440,"count":32,"hidden":false,"paused":true,"maxRunning":0,"frozen":true,"animations":0,"seconds":5.3299999999992025,"elapsed":5.331,"loss":0,"minL":0.021194752,"minR":0.024454514}
+handle=2690056
+min=False max=False {"sys":false,"width":1440,"count":12,"hidden":false,"paused":false,"maxRunning":7,"frozen":false,"animations":7,"seconds":1.889999999999624,"elapsed":1.892,"loss":0,"minL":0.02649996,"minR":0.027973048}
+handle=2690056
+min=False max=True {"sys":false,"width":1920,"count":21,"hidden":false,"paused":false,"maxRunning":7,"frozen":false,"animations":7,"seconds":3.4399999999993156,"elapsed":3.437,"loss":0,"minL":0.02616236,"minR":0.026816119}
+summary {"wall":43.697,"audio":43.69999999999968,"period":10000,"loss":0,"count":253,"stopped":0,"stalled":0}
+paused true
+resume {"sys":false,"width":1920,"t":1797060780368,"s":45.893999999999444,"playing":true,"l":0.032161757,"r":0.033302512,"loss":0,"period":10000,"hidden":false,"paused":false,"clock":[["drift1",31724.317000004197],["drift2",31724.317000004197],["drift3",31724.317000004197],["drift2",31724.317000004197],["fog2",31724.317000004197],["rain2",31724.317000004197],["lamp21",31724.317000004197]],"running":7,"animations":7}
+toggle 0 false 45.91399999999944 {
+  at: 49232.30000000447,
+  busy: 0.7999999970197678,
+  done: 7.199999995529652
+}
+toggle 1 true 46.28599999999937 {
+  at: 49625.70000000298,
+  busy: 0.6999999955296516,
+  done: 65.89999999850988
+}
+toggle 2 false 46.305999999999365 { at: 50063.20000000298, busy: 1.1000000014901161, done: 10 }
+toggle 3 true 46.667999999999296 {
+  at: 50454.39999999851,
+  busy: 0.8000000044703484,
+  done: 81.90000000596046
+}
+toggle 4 false 46.69799999999929 { at: 50908.30000000447, busy: 0.7999999970197678, done: 8.5 }
+toggle 5 true 47.05999999999922 {
+  at: 51300.30000000447,
+  busy: 0.8999999985098839,
+  done: 68.69999999552965
+}
+burst [ 'Reproduzir', false, false ]

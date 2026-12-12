@@ -1,0 +1,383 @@
+#create2 .composer-body {
+      flex: 1; min-height: 0;
+      display: grid;
+      grid-template-columns: 1.03fr 0.97fr;
+      gap: 24px;
+      padding: 20px 24px 16px;
+      overflow-y: auto;
+    }
+    #create2 .scene-col, #create2 .option-col {
+      display: flex; flex-direction: column;
+      min-width: 0; min-height: 0;
+    }
+    #create2 .scene-col { gap: 14px; }
+    #create2 .option-col { gap: 11px; }
+    #create2 .rain-image-drop {
+      position: relative;
+      height: 288px; flex-shrink: 0;
+      border-radius: var(--r-hero);
+      overflow: hidden;
+      background: #081829;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.34),
+        0 0 0 0.5px rgba(255, 255, 255, 0.14),
+        0 18px 42px rgba(2, 10, 22, 0.38);
+      isolation: isolate;
+    }
+    #create2 .rain-image-drop.drag-over {
+      box-shadow:
+        0 0 0 2.5px var(--accent-hi),
+        0 0 36px rgba(10, 132, 255, 0.52),
+        inset 0 0 24px rgba(48, 148, 255, 0.24);
+    }
+    #create2 .rain-image-drop.has-upload .hero-uploaded-img { opacity: 1; }
+    #create2 .hero-top {
+      position: absolute; top: 14px; left: 14px; right: 14px; z-index: 3;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    #create2 .rain-image-drop.has-scene .hero-btn-single { display: none; }
+    #create2 .rain-image-drop.has-scene .hero-paired { display: inline-flex; }
+    #create2 .rain-image-drop.drag-over .drag-overlay { opacity: 1; }
+    #create2 .composer-box {
+      border-radius: var(--r-card);
+      background: var(--recessed-bg);
+      box-shadow: var(--bevel-recessed);
+      padding: 14px 16px 13px;
+      display: flex; flex-direction: column;
+    }
+    #create2 .composer-box:focus-within {
+      background: var(--recessed-focus);
+      box-shadow: inset 0 0 0 1.25px var(--accent-border), 0 0 0 3px rgba(10, 132, 255, 0.14);
+    }
+    #create2 .rain-title-field>span {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    #create2 .rain-title-field textarea, #create2 .composer-box>label:last-of-type textarea {
+      width: 100%; border: none; background: transparent;
+      color: var(--text-1); outline: none; padding: 0;
+    }
+    #create2 .rain-title-field textarea:focus-visible, #create2 .composer-box>label:last-of-type textarea:focus-visible { outline: none; }
+    #create2 .rain-title-field textarea {
+      font-size: 14.5px; font-weight: 500; line-height: 1.4;
+      resize: none; min-height: 40px;
+    }
+    #create2 .rain-title-field textarea::placeholder { color: var(--text-3); font-weight: 400; }
+    #create2 .composer-box>label:last-of-type textarea {
+      font-size: 13px; line-height: 1.5;
+      resize: vertical; min-height: 74px; max-height: 170px;
+      margin-top: 5px;
+    }
+    #create2 .composer-box>label:last-of-type textarea::placeholder { color: var(--text-3); }
+    #create2 .rain-chat-quick {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 12px;
+    }
+    #create2 .np-sensations { display: flex; flex-wrap: wrap; gap: 7px; }
+    #create2 .np-sensations button {
+      height: 33px; padding: 0 13px; border-radius: var(--r-pill);
+      background: var(--pill-bg); box-shadow: var(--bevel-pill);
+      font-size: 12.5px; font-weight: 500; color: var(--text-2);
+      display: inline-flex; align-items: center; gap: 6px;
+      contain: layout paint;
+    }
+    #create2 .np-sensations button:hover:not([aria-checked=true]) { background: var(--pill-hover); color: var(--text-1); }
+    #create2 .np-sensations button[aria-checked=true] {
+      background: linear-gradient(180deg, rgba(48, 148, 255, 0.94) 0%, rgba(10, 116, 245, 0.98) 100%);
+      color: #FFFFFF; font-weight: 600;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52), 0 6px 18px rgba(10, 132, 255, 0.40);
+    }
+    #create2 .preset-hint {
+      margin: 1px 0 0; font-size: 11.8px; color: var(--text-2);
+      letter-spacing: -0.004em;
+    }
+    #create2 .preset-hint.fading { opacity: 0; }
+    #create2 .option-col h3 {
+      margin: 0 0 2px; font-size: 22px; font-weight: 700; letter-spacing: -0.025em;
+    }
+    #create2 .np-field { display: flex; flex-direction: column; gap: 6px; }
+    #create2 .np-input {
+      width: 100%; height: 39px; padding: 0 13px;
+      border-radius: var(--r-input); border: none;
+      background: var(--recessed-bg); box-shadow: var(--bevel-recessed);
+      font-size: 13px; color: var(--text-1); outline: none;
+    }
+    #create2 .np-input::placeholder { color: var(--text-3); }
+    #create2 .np-input:hover { background: var(--recessed-hover); }
+    #create2 .np-input:focus {
+      background: var(--recessed-focus);
+      box-shadow: inset 0 0 0 1.25px var(--accent-border), 0 0 0 3px rgba(10, 132, 255, 0.14);
+    }
+    #create2 .np-duration {
+      display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    }
+    #create2 .np-duration label {
+      height: 38px; padding: 0 11px; border-radius: var(--r-input);
+      background: var(--recessed-bg); box-shadow: var(--bevel-recessed);
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; color: var(--text-3);
+    }
+    #create2 .np-duration label:focus-within {
+      background: var(--recessed-focus);
+      box-shadow: inset 0 0 0 1.25px var(--accent-border), 0 0 0 3px rgba(10, 132, 255, 0.14);
+    }
+    #create2 .np-duration label input {
+      width: 28px; border: none; background: transparent; outline: none;
+      text-align: right; font-size: 13.5px; font-weight: 600; color: var(--text-1);
+      -moz-appearance: textfield;
+    }
+    #create2 .np-duration label input::-webkit-outer-spin-button,
+    #create2 .np-duration label input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    #create2 .np-hour {
+      width: 40px; height: 38px; border-radius: var(--r-preset);
+      background: var(--pill-bg); box-shadow: var(--bevel-pill);
+      font-size: 12.5px; font-weight: 500; color: var(--text-2);
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    #create2 .np-hour:hover:not([aria-pressed=true]) { background: var(--pill-hover); color: var(--text-1); }
+    #create2 .np-hour[aria-pressed=true] {
+      background: var(--accent-soft); color: var(--accent-text); font-weight: 600;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1.25px var(--accent-border);
+    }
+    #create2 .np-ai-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    #create2 .rain-vault-path {
+      font-size: 11.5px; color: var(--text-2);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+#create2{--r-input:12px;--r-preset:10px;--recessed-bg:var(--surface-inset);--bevel-pill:var(--border-pill);--bevel-recessed:var(--border-card-lite);--recessed-focus:var(--pill-hover);--recessed-hover:var(--pill-bg);--accent-border:var(--accent);position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:0;background:#030c1a80;backdrop-filter:blur(10px);color:var(--text-1)}
+#create2>.glass-modal{width:min(1140px,97vw);height:min(860px,96vh);display:flex;flex-direction:column;overflow:hidden;animation:appear2 .22s ease-out;backdrop-filter:none;background:linear-gradient(135deg,#ffffff0c,transparent 54%),color-mix(in srgb,var(--bg-base) 70%,var(--chrome-bg));outline:none}
+#create2 .composer-body{height:auto;overflow:hidden}
+#create2 :is(.scene-col,.option-col){position:relative;overflow:auto;padding:0 6px 12px;border:0;scrollbar-width:thin}
+#create2 :is(.scene-col,.option-col)>*{flex:none}
+#create2 .rain-director{display:flex;flex-direction:column;gap:10px;background:none;border:none;padding:0;height:auto;overflow:visible}
+#create2 .rain-director>:is(.rain-panel-head,.rain-director-status,.rain-segments){display:none}
+#create2 .hero-top{pointer-events:none;top:12px;left:18px;right:18px;justify-content:space-between}
+#create2 :is(.hero-top span,.hero-top button,.swap-label,.rain-image-drop>em){display:flex;gap:7px;align-items:center;background:#0e203dba;color:white;border-radius:99px;box-shadow:var(--border-pill);font-size:13px;padding:6px 12px;font-weight:600}
+#create2 .hero-top button{pointer-events:auto;font-size:21px;padding:2px;width:32px;height:32px;justify-content:center}
+#create2 .rain-image-drop{width:100%;height:auto;aspect-ratio:16/9;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:6px;padding:22px;color:white;border:none;text-align:left}
+#create2 .rain-image-drop:after{display:none}
+#create2 .rain-image-drop strong{font-size:clamp(20px,2vw,28px);letter-spacing:-.04em}
+#create2 .rain-image-drop>:not(.land2,img){position:relative;z-index:1;color:white;text-shadow:0 1px 6px #071627}
+#create2 .rain-image-drop>em{margin-top:6px;background:#ffffff28;font-style:normal}
+#create2 .rain-image-drop img{position:absolute;inset:0;height:100%;width:100%;object-fit:cover}
+#create2 .rain-image-over{outline:3px solid var(--accent);outline-offset:-4px}
+#create2 .rain-image-scanning{animation:scan2 1s infinite alternate}
+@keyframes scan2{to{opacity:.7}}
+#create2 .np-fields{display:grid;gap:12px;margin-top:12px}
+#create2 .np-field,#create2 .composer-box label{min-width:0;font-size:13px;font-weight:550;color:var(--text-2)}
+#create2 .np-ai-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+#create2 .np-local{display:flex;align-items:center;gap:8px;height:48px}
+#create2 .np-local span:first-of-type{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#create2 :is(.rain-home-actions,.rain-chat-quick,.scene-actions,.rain-panel-head){display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#create2 :is(.scene-actions,.rain-panel-head){justify-content:space-between;font-size:12px}
+#create2 :is(.rain-home-actions button,.rain-chat-quick button,.scene-actions button,.np-small-btn,.rain-reanalyze,.np-cancel){border:0;display:inline-flex;background:var(--pill-bg);color:var(--text-1);font-size:12px;padding:8px 13px;border-radius:99px;box-shadow:var(--border-pill)}
+#create2 .rain-reanalyze{color:var(--accent-text);justify-content:center}
+#create2 .library-options{border-top:1px solid var(--divider);padding-top:12px;margin-top:4px}
+#create2 .library-options h3{font-size:17px;margin:0 0 10px}
+#create2 .rain-home-card{display:block;padding:12px 0;background:none;border:0;color:var(--text-2);font-size:13px}
+#create2 .rain-vault-cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-height:180px;overflow:auto;margin-top:10px}
+#create2 .rain-vault-cats span{display:flex;justify-content:space-between;gap:4px;padding:7px 10px;background:var(--pill-bg);border-radius:10px;content-visibility:auto;contain-intrinsic-size:auto 32px;overflow-wrap:anywhere}
+#create2 .composer-box textarea{display:block;resize:vertical;font:14px/1.4 var(--font-ui);margin:4px 0 9px;min-height:56px}
+#create2 .rain-title-field textarea{font-weight:600;border-bottom:1px solid var(--divider)}
+#create2 .rain-priorities{padding:0;background:none;border:none;overflow:visible;color:inherit;font-size:13px}
+#create2 .rain-generate{position:static;display:flex;align-items:center;gap:12px;justify-content:flex-end;flex-direction:row-reverse;padding:14px 24px;background:var(--pill-bg);border-top:1px solid var(--divider);box-shadow:none;backdrop-filter:none}
+#create2 .rain-generate p{margin:0 auto 0 0;color:var(--text-2);font-size:13px}
+#create2 .rain-generate button{display:block;flex:none;width:auto;padding:11px 22px;font-size:14px;font-weight:600}
+#create2 .rain-primary{background:linear-gradient(var(--accent-hi),#0871eb);color:white;border-radius:99px}
+#create2 button:hover:not(:disabled){filter:brightness(1.12)}
+@media(max-width:820px){#create2 .composer-body{display:block;overflow:auto;padding:14px}#create2 :is(.scene-col,.option-col){overflow:visible}#create2 .rain-generate{padding:10px}}
+
+#create2 .np-fields{grid-template-columns:minmax(0,1fr)}
+#create2 .np-duration label{flex:1;min-width:62px}
+#create2 .np-duration .np-hour{flex:1;min-width:35px;padding:0}
+#create2 .rain-image-drop strong{text-shadow:0 1px 12px #0008}
+#create2 .rain-director>[role=alert]{position:sticky;bottom:0;border-radius:12px;background:var(--chrome-bg-strong);color:var(--danger);padding:12px;z-index:3}
+#create2 .scene-col{scroll-padding-top:6px}
+#create2 .rain-vault-path{width:100%;display:block}
+#create2 .rain-generate p{line-height:1.3}
+#create2 .np-sensations button{flex:none}
+#create2 .np-sensations{display:flex;flex-wrap:wrap}
+
+#create2 .scene-col,#create2 .option-col{background:none;box-shadow:none}
+#create2 .rain-image-drop.rain-image-filled{padding:0;box-shadow:inset 0 0 0 1px #ffffff33;border:none;outline-offset:-2px}
+#create2 .rain-image-drop.rain-image-filled .swap-label{position:absolute;right:14px;bottom:14px}
+#create2 .rain-image-drop>span:not(.swap-label){font-size:13px;max-width:90%;color:#fff}
+#create2 .rain-image-drop .land2:after{content:'';position:absolute;inset:0;background:linear-gradient(30deg,#030d1fc9,transparent 62%)}
+#create2 .composer-box{padding:15px}
+#create2 .np-duration label{border:0}
+#create2 .np-sensations button{font-size:12px;padding:7px 11px}
+#create2 .hero-top{height:36px}
+#create2 .rain-steps{color:var(--text-2)}
+#create2 .rain-director .rain-image-filled img{border:0;outline:0}
+
+#create2 .rain-director .rain-image-drop{border:0!important;border-radius:var(--r-hero)!important;margin:0;transition:transform .2s}
+#create2 .rain-priority-add :is(input,select),#create2 .rain-priority-list select{background:var(--surface-inset);color:var(--text-1);box-shadow:var(--border-card-lite);padding:9px 12px;border:0;border-radius:10px}
+#create2 .rain-priority-folders label{display:inline-flex;align-items:center;gap:6px;background:var(--pill-bg);border-radius:99px;box-shadow:var(--border-pill);padding:6px 9px;color:var(--text-1)}
+#create2 .rain-priority-folders label:has(:checked){color:var(--accent-text);background:var(--accent-soft)}
+#create2 .rain-priorities input[type=checkbox]{accent-color:var(--accent)}
+#create2 .rain-generate p[role=alert]{max-height:74px;overflow:auto;color:var(--danger);overflow-wrap:anywhere}
+
+/* The director scrolls independently, leaving the six profiles in reach. */
+#create2>.glass-modal{width:min(1140px,calc(100vw - 32px));height:min(862px,calc(100dvh - 32px));max-height:none;border-radius:26px;border:1px solid var(--divider)}
+#create2 .composer-body{grid-template-columns:minmax(0,1.06fr) minmax(0,1fr);gap:20px;padding:18px 16px 12px 20px}
+#create2 .scene-col{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:0;overflow:visible}
+#create2 .scene-scroll{position:relative;min-width:0;min-height:0;padding:2px 5px 4px 2px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#create2 .rain-director{min-width:0;width:100%;max-width:none;gap:12px;box-shadow:none}
+#create2 .rain-director>*{flex:none;min-width:0}
+#create2 .hero-top{z-index:4;left:16px;right:20px;top:15px}
+#create2 .hero-top span{padding:5px 12px 5px 6px;background:#071c35d9;box-shadow:inset 0 1px #ffffff55,0 3px 10px #00122d44}
+#create2 .hero-top button{background:#f6faff;color:#102135;border:none;box-shadow:0 2px 12px #0003;width:34px;height:34px}
+#create2 .rain-director .rain-image-drop{height:clamp(174px,calc(100dvh - 590px),288px);min-height:0;aspect-ratio:auto;padding:18px;gap:5px;isolation:isolate}
+#create2 .rain-director .rain-image-filled{height:auto;aspect-ratio:16/9;padding:0}
+#create2 .rain-image-drop:after{content:'';display:block;position:absolute;inset:0;pointer-events:none;background:linear-gradient(#04122563,transparent 36%,transparent 58%,#020e21a6);box-shadow:inset 0 1px 1px #ffffff4a;border-radius:inherit}
+#create2 .rain-image-drop strong{line-height:1.1;font-size:clamp(21px,2vw,26px)}
+#create2 .rain-image-drop>span:not(.swap-label){max-width:calc(100% - 148px);line-height:1.35}
+#create2 .rain-image-drop>em,#create2 .rain-image-drop .swap-label{position:absolute;bottom:16px;right:16px;background:#061328c9;border:1px solid #ffffff4a;padding:9px 13px;margin:0;white-space:nowrap}
+#create2 .rain-director .fold2>button{width:fit-content;max-width:100%}
+#create2 .rain-director .composer-box{padding:13px 16px;border:0;border-radius:18px;box-shadow:var(--border-card-lite);background:var(--surface-inset)}
+#create2 .composer-box label{display:block}
+#create2 .composer-box textarea{background:transparent;box-shadow:none;padding:0;border:0;border-radius:0;min-height:0;line-height:1.4;color:var(--text-1);margin:4px 0 6px}
+#create2 .composer-box .rain-title-field textarea{height:45px;min-height:45px;resize:none;border-bottom:1px solid var(--divider)}
+#create2 .composer-box>label:last-of-type textarea{min-height:64px;height:clamp(64px,9vh,94px)}
+#create2 .rain-chat-quick{margin:0}
+#create2 .mood-panel{display:grid;gap:8px;margin:0 6px 0 2px;min-width:0}
+#create2 .mood-head{display:flex;align-items:center;justify-content:space-between;color:var(--text-2);font-size:12.5px}
+#create2 .mood-head span{font-size:12px;font-variant-numeric:tabular-nums}
+#create2 .np-sensations{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#create2 .np-sensations button{width:100%;height:34px;min-width:0;justify-content:center;font-size:12.5px;padding:0 3px;white-space:nowrap;transition:transform .14s,border-color .14s}
+#create2 .np-sensations button svg{color:inherit;flex:none}
+#create2 .np-sensations button[aria-checked=true]{box-shadow:inset 0 1px #fff6,0 3px 12px #007aff42}
+#create2 .preset-hint{margin:0;line-height:1.45;font-size:12.5px;min-height:18px}
+#create2 button:focus-visible{outline:2px solid var(--accent-hi);outline-offset:1px}
+#create2 button:active:not(:disabled){transform:scale(.98)}
+#create2 .project-footer{flex:none;position:relative;z-index:5}
+html.reduced-transparency #create2{backdrop-filter:none}
+html.reduced-transparency #create2>.glass-modal{background:var(--bg-base)}
+
+#create2 .option-col{padding:2px 10px 12px 0;overscroll-behavior:contain}
+#create2 .option-col>div,#create2 .np-fields>*{min-width:0}
+#create2 .option-col .np-fields{gap:11px}
+#create2 .np-duration{display:grid;grid-template-columns:1.5fr 1.7fr repeat(6,1fr);gap:6px}
+#create2 .np-duration :is(label,.np-hour){min-width:0;width:100%;padding:0 3px;justify-content:center;gap:4px;font-variant-numeric:tabular-nums}
+#create2 .np-duration label input{padding:0;width:24px;min-width:0}
+#create2 .np-ai-pair{width:100%}
+#create2 .choice2{height:40px;min-width:0;background:var(--surface-inset);box-shadow:var(--border-card-lite);color:var(--text-1)}
+#create2 .np-local{height:41px;padding-right:6px}
+#create2 .library-options .rain-home-card{min-width:0;width:100%;margin:0;box-shadow:none}
+#create2 .rain-home-card p{margin:6px 0 9px}
+#create2 .rain-panel-head h3{margin:0;font-size:15px}
+#create2 .rain-home-actions{gap:6px}
+#create2 .rain-home-actions button{padding:7px 10px}
+#create2 .rain-home-actions .vault-search{margin-left:auto;padding:7px 10px}
+#create2 .rain-vault-cats{gap:0 12px}
+#create2 .rain-vault-cats span{background:transparent;border-bottom:1px solid var(--divider);padding:7px 6px;font-size:12px}
+#create2 .rain-vault-cats b{color:var(--text-1);font-variant-numeric:tabular-nums}
+#create2 .rain-home-card input[type=search]{margin-top:10px}
+#create2 .rain-generate{padding:12px 22px;min-height:64px;gap:10px}
+#create2 .rain-generate .np-cancel{background:none;box-shadow:none;border:none;padding:9px 12px}
+#create2 .rain-primary{min-width:130px;border:0;box-shadow:inset 0 1px #ffffff66,0 4px 12px #058bfd40}
+#create2 .rain-primary:disabled{opacity:1;color:var(--text-3);background:var(--pill-bg);box-shadow:var(--border-pill)}
+#create2 :is(.rain-director,.option-col) *{backdrop-filter:none}
+@media(max-width:1000px){
+ #create2 .composer-body{gap:12px;padding:14px 10px 10px 14px}
+ #create2 .np-duration{gap:4px}
+ #create2 .np-sensations button{font-size:12px;gap:4px}
+ #create2 .rain-image-drop>span:not(.swap-label){max-width:100%}
+ #create2 .rain-image-drop>em{position:relative;right:auto;bottom:auto;padding:6px 10px}
+ #create2 .rain-director .rain-image-drop:not(.rain-image-filled){padding:14px}
+}
+@media(max-height:760px){
+ #create2>.glass-modal{height:calc(100dvh - 16px)}
+ #create2 .composer-body{padding-block:10px}
+ #create2 .rain-director{gap:8px}
+ #create2 .mood-panel{gap:6px}
+ #create2 .np-sensations button{height:31px}
+ #create2 .rain-generate{min-height:55px;padding-block:8px}
+ #create2 .option-col .np-fields{gap:8px}
+ #create2 .composer-box>label:last-of-type textarea{min-height:48px;height:52px}
+}
+@media(max-width:820px),(max-height:490px){
+ #create2>.glass-modal{width:min(98vw,690px)}
+ #create2 .composer-body{display:block;overflow:auto;overscroll-behavior:contain;padding:12px}
+ #create2 :is(.scene-col,.option-col,.scene-scroll){display:block;overflow:visible;padding:0}
+ #create2 .option-col{margin-top:20px}
+ #create2 .mood-panel{margin:16px 0}
+ #create2 .rain-director .rain-image-drop:not(.rain-image-filled){height:clamp(192px,48vw,275px)}
+ #create2 .library-options{margin-top:16px}
+}
+@media(max-width:560px){
+ #create2 .np-sensations{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #create2 .np-duration{grid-template-columns:repeat(6,1fr)}
+ #create2 .np-duration label{grid-column:span 3}
+ #create2 .np-ai-pair,#create2 .rain-vault-cats{grid-template-columns:1fr}
+ #create2 .rain-generate{flex-wrap:wrap;padding:8px 12px;gap:5px}
+ #create2 .rain-generate p{order:-1;width:100%;font-size:12px}
+}
+
+/* Constrain both panes even when a long path or a large photo is present. */
+#create2 .composer-body{align-items:stretch;grid-template-rows:minmax(0,1fr);scroll-padding:0}
+#create2 .composer-body>:is(.scene-col,.option-col){align-self:stretch;border-radius:0;min-height:0}
+#create2 .rain-director button.rain-image-drop{background:#09233d!important;padding:17px 18px!important;min-height:0!important;box-shadow:inset 0 1px #fff4,0 1px 4px #00183224}
+#create2 .rain-director button.rain-image-filled{padding:0!important}
+#create2 .rain-image-drop .land2{border-radius:0;box-shadow:none;padding:0;filter:brightness(1.08)}
+#create2 .rain-image-drop .land2:after{display:none}
+#create2 .rain-image-drop :is(i,b,canvas,em):not(.swap-label){box-shadow:none}
+#create2 .rain-image-drop>.land2>*{border:0;border-radius:0}
+#create2 .rain-image-drop>.land2 em{display:none}
+#create2 .rain-image-drop:not(.rain-image-filled)>em{position:absolute;inset:auto 16px 16px auto;margin:0;transform:none;border:1px solid #ffffff57;box-shadow:0 2px 8px #0002}
+#create2 .rain-director button.rain-image-drop:after{background:linear-gradient(#04122530,transparent 32%,transparent 58%,#020e21ac);pointer-events:none;animation:none;transform:none;border:none}
+#create2 .rain-director button.rain-image-drop:before{display:none}
+#create2 .rain-image-drop>.land2 i{background:radial-gradient(ellipse at 65% 65%,#b1e5ff42,transparent 45%)}
+#create2 .rain-director button.rain-image-drop strong{font-weight:680}
+#create2 .rain-director button.rain-image-drop>span:not(.swap-label){font-size:12.5px;line-height:1.25}
+#create2 .rain-director button.rain-image-drop.rain-image-filled img{max-height:none;object-fit:cover;border-radius:0}
+#create2 .rain-generate{min-height:0;padding:11px 22px;justify-content:flex-start}
+#create2 .rain-generate p{margin:0 auto 0 0;display:block}
+#create2 .rain-generate button{min-height:38px;height:38px;padding:0 17px}
+#create2 .np-sensations button{min-height:0;line-height:1}
+#create2 .np-sensations button:not([aria-checked=true]),#create2 .np-hour:not([aria-pressed=true]){border:none;box-shadow:inset 0 0 0 1px var(--divider)}
+#create2 .np-ai-pair .np-ai{margin:0}
+#create2 .composer-box textarea{min-height:0!important}
+#create2 .scene-scroll .rain-director{margin:0;min-height:0}
+#create2 .scene-scroll .rain-director .rain-chat-quick{margin:2px 0 0}
+#create2 .scene-scroll .rain-director .rain-chat-quick button{min-height:30px;height:31px;padding:0 12px;align-items:center}
+#create2 .composer-box textarea::placeholder,#create2 .np-input::placeholder{color:var(--text-2);opacity:.83}
+html[data-theme=dark]:not(.reduced-transparency)[data-atmosphere=tahoe] #create2>.glass-modal{background:linear-gradient(128deg,#b8cfe928,transparent 35%),linear-gradient(150deg,#112037ed,#0c2345ee 52%,#14223aef)}
+#create2 .hero-top span,#create2 .hero-top button{backdrop-filter:none}
+@media(max-height:760px){
+ #create2 .rain-generate{padding-block:8px}
+ #create2 .rain-director .rain-image-drop:not(.rain-image-filled){height:clamp(150px,calc(100dvh - 503px),240px)}
+ #create2 .rain-director .composer-box{padding:10px 14px}
+ #create2 .composer-box .rain-title-field textarea{height:41px}
+}
+@media(max-width:1000px){
+ #create2 .rain-image-drop:not(.rain-image-filled)>em{position:static;margin:0}
+ #create2 .rain-director button.rain-image-drop:not(.rain-image-filled){padding:12px!important;height:clamp(148px,calc(100dvh - 502px),216px)}
+ #create2 .rain-director button.rain-image-drop>span:not(.swap-label){font-size:12px}
+ #create2 .hero-top{top:11px;left:12px;right:15px}
+ #create2 .mood-panel .np-sensations button{font-size:12px}
+}
+@media(max-width:560px){
+ #create2 .rain-generate p{text-align:center;order:-1}
+ #create2 .rain-generate{justify-content:center;padding-inline:10px}
+}
+
+#create2 :is(.scene-scroll,.option-col,.composer-body,.rain-vault-cats,textarea){scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text-2) 35%,transparent) transparent}
+#create2 .rain-image-drop .land2.sleep21 *{animation-play-state:paused!important}
+#create2 .mood-panel .preset-hint{min-height:1.45em}
+#create2 .rain-director .rain-image-drop:is(:hover,:focus-visible){filter:brightness(1.055)}
+#create2 .rain-director .rain-image-drop.rain-image-over{outline:3px solid var(--accent-hi)!important;outline-offset:-4px}
+#create2 .rain-director .rain-image-drop>.land2{pointer-events:none}
+#create2 .rain-generate .rain-primary:before{content:'✦';margin-right:7px}
+@media(min-width:821px) and (max-width:1000px) and (max-height:710px){
+ #create2 .rain-director button.rain-image-drop:not(.rain-image-filled)>em{position:absolute;inset:auto 12px 13px auto;font-size:11.5px}
+ #create2 .rain-director button.rain-image-drop:not(.rain-image-filled)>span{max-width:calc(100% - 124px)}
+ #create2 .rain-director button.rain-image-drop:not(.rain-image-filled) strong{font-size:20px}
+}
+@media(max-width:820px){
+ #create2 .rain-director button.rain-image-drop:not(.rain-image-filled){height:clamp(184px,35vw,260px)}
+ #create2 .scene-col{display:flex;flex-direction:column;gap:0}
+ #create2 .mood-panel{order:-1;margin:4px 2px 14px}
+}

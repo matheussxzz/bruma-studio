@@ -135,7 +135,9 @@ struct TrackPlayback {
 }
 
 impl TrackPlayback {
-    fn compile(edl: &Edl, track: &Track) -> Self {
+    #[cfg(test)]
+    fn compile(edl:&Edl,track:&Track)->Self{Self::compile_checked(edl,track,&HashMap::new())}
+    fn compile_checked(edl:&Edl,track:&Track,sections:&HashMap<String,Vec<crate::analysis::SectionStat>>)->Self{
         let count = track.segments.len();
         let mut order: Vec<_> = (0..count).collect();
         order.sort_by(|&a, &b| track.segments[a].timeline_start_sec
@@ -208,6 +210,9 @@ impl TrackPlayback {
                 extended.timeline_end_sec = (extended.timeline_start_sec + trim.duration_sec).max(ends[i]);
             }
             let mut slices = remix::compile_segment(edl, &extended);
+            if seg.remix_mode==crate::edl::RemixMode::TextureWeave {
+                if let Some(map)=sections.get(&seg.source_clip_id){remix::steady_bed(seg,&mut slices,map);}
+            }
             if let Some(slice) = slices.first_mut() { slice.fade_in_sec = 0.0; }
             if let Some(slice) = slices.last_mut() { slice.fade_out_sec = 0.0; }
             let edge_start = track.segments[first[i]].timeline_start_sec;
@@ -270,6 +275,7 @@ fn read_sample(audio: &[[f32; 2]], position: f64, pitch: f64) -> Option<[f64; 2]
 }
 
 pub struct ChunkedMixer {
+    guard: BedGuard,
     sample_rate: u32,
     allowed_roots: Vec<String>,
     cache_dir: Option<PathBuf>,
@@ -284,6 +290,11 @@ pub struct ChunkedMixer {
     whole_clips: HashMap<String, Option<Arc<Vec<[f32; 2]>>>>,
     /// Maior gravação guardada inteira: ~3 min na prévia ao vivo, 10 min na exportação.
     whole_max_sec: f64,
+    realtime: bool,
+    handles: HashMap<String,std::fs::File>,
+    warm: Arc<()>,
+    proxy_ids: std::collections::HashSet<String>,
+    sections: HashMap<String,Vec<crate::analysis::SectionStat>>,
     timelines: HashMap<String, TrackPlayback>,
     processors: HashMap<String, TrackRenderDsp>,
     limiter: TruePeakLimiter,
@@ -313,7 +324,7 @@ impl ChunkedMixer {
             cache: HashMap::new(),
             cached_audio_bytes: 0,
             whole_clips: HashMap::new(),
-            whole_max_sec: 200.0,
+            guard:BedGuard::default(),whole_max_sec: 200.0, realtime:false, handles:Default::default(),warm:Arc::new(()), proxy_ids:Default::default(), sections:Default::default(),
             timelines: HashMap::new(),
             processors: HashMap::new(),
             limiter: TruePeakLimiter::new(sr_f, edl.true_peak_max_dbtp - TRUE_PEAK_MARGIN_DB),
@@ -332,6 +343,7 @@ impl ChunkedMixer {
         db_path: &Path,
         allowed_roots: &[String],
     ) -> Result<()> {
+        let analysis_db=rusqlite::Connection::open_with_flags(db_path,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok();
         for trk in &edl.tracks {
             for seg in &trk.segments {
                 if seg.remix_mode == crate::edl::RemixMode::Direct {
@@ -346,6 +358,16 @@ impl ChunkedMixer {
                         &rec.rel_path,
                         allowed_roots,
                     )?;
+                    if self.cache_dir.as_ref().is_some_and(|dir|decode::proxy_wav_path(dir,&seg.source_clip_id).is_file()){
+                        self.proxy_ids.insert(seg.source_clip_id.clone());
+                    }
+                    if let Some(db)=&analysis_db {
+                        if let Ok(raw)=db.query_row("SELECT data FROM acoustic_v11 WHERE clip_id=?1",[&seg.source_clip_id],|r|r.get::<_,String>(0)){
+                            if let Ok(a)=serde_json::from_str::<crate::analysis::ClipDetailedAnalysis>(&raw){
+                                self.sections.insert(seg.source_clip_id.clone(),a.sections);
+                            }
+                        }
+                    }
                     self.clip_paths.insert(seg.source_clip_id.clone(), full);
                 }
             }
@@ -369,7 +391,7 @@ impl ChunkedMixer {
             self.lru_order.push_back(key);
             return Ok(Arc::clone(hit));
         }
-        if let Some(whole) = self.whole_clip(clip_id) {
+        if let Some(whole) = if self.proxy_ids.contains(clip_id){None}else{self.whole_clip(clip_id)} {
             let from = ((offset_sec * sample_rate).round().max(0.0) as usize).min(whole.len());
             let to = (from + ((dur_sec + 0.025).max(0.05) * sample_rate).ceil() as usize).min(whole.len());
             return Ok(Arc::new(whole[from..to].to_vec()));
@@ -378,7 +400,7 @@ impl ChunkedMixer {
         let req_dur = (dur_sec + 0.025).max(0.05);
         let decoded = if let Some(ref cdir) = self.cache_dir {
             if let Some(proxy_audio) =
-                decode::try_read_proxy_window(cdir, clip_id, offset_sec, req_dur, self.sample_rate)
+                if let Some(f)=self.handles.get_mut(clip_id){decode::read_proxy_page(f,offset_sec,req_dur,self.sample_rate)}else{decode::try_read_proxy_window(cdir, clip_id, offset_sec, req_dur, self.sample_rate)}
             {
                 proxy_audio
             } else {
@@ -400,7 +422,7 @@ impl ChunkedMixer {
         const CACHE_LIMIT: usize = 72 * 1024 * 1024;
         let bytes = arc.capacity() * std::mem::size_of::<[f32; 2]>();
         if bytes <= CACHE_LIMIT {
-            while self.cached_audio_bytes + bytes > CACHE_LIMIT || self.lru_order.len() >= 24 {
+            while self.cached_audio_bytes + bytes > CACHE_LIMIT || self.lru_order.len() >= 128 {
                 let Some(old_key) = self.lru_order.pop_front() else { break };
                 if let Some(old) = self.cache.remove(&old_key) {
                     self.cached_audio_bytes -= old.capacity() * std::mem::size_of::<[f32; 2]>();
@@ -417,6 +439,36 @@ impl ChunkedMixer {
     /// 10 min, não só as de até ~3 min. Ler pedaço a pedaço do Google Drive é lento
     /// (AIFF chega a ~1 s por pedaço); decodificar a gravação inteira uma vez leva poucos
     /// segundos. A prévia ao vivo fica com o limite menor para não atrasar o play.
+    pub(crate) fn for_realtime(mut self) -> Self {
+        self.realtime=true;
+        if let Some(dir)=&self.cache_dir {
+            let mut files=Vec::new();
+            for id in &self.proxy_ids{
+                let path=decode::proxy_wav_path(dir,id);
+                if let Ok(file)=std::fs::File::open(&path){
+                    self.handles.insert(id.clone(),file);
+                    files.push(path);
+                }
+            }
+            // Let Windows reclaim warmed pages when needed, with one bounded scratch buffer.
+            let alive=Arc::downgrade(&self.warm);
+            std::thread::spawn(move||{
+                use std::io::Read;
+                let mut buf=vec![0u8;512*1024];
+                files.sort_by_key(|path|path.metadata().map_or(u64::MAX,|m|m.len()));
+                let mut budget=2048usize*1024*1024;
+                for path in files {
+                    let Ok(mut f)=std::fs::File::open(path) else {continue};
+                    while alive.strong_count()>0 && budget>=buf.len(){
+                        match f.read(&mut buf){Ok(0)|Err(_)=>break,Ok(n)=>{budget-=n;if budget%(4*1024*1024)==0{std::thread::sleep(std::time::Duration::from_millis(4))}}}
+                    }
+                    if alive.strong_count()==0||budget<buf.len(){break}
+                }
+            });
+        }
+        self
+    }
+
     pub fn for_offline_render(mut self) -> Self {
         self.whole_max_sec = 610.0;
         self
@@ -464,7 +516,7 @@ impl ChunkedMixer {
         let mut plan = self.timelines.remove(&track.id)
             .filter(|plan| plan.seed == edl.uniqueness_seed
                 && plan.duration_sec == edl.total_duration_sec && plan.segments == track.segments)
-            .unwrap_or_else(|| TrackPlayback::compile(edl, track));
+            .unwrap_or_else(|| TrackPlayback::compile_checked(edl, track,&self.sections));
         let result = self.render_clip_plan(&mut plan, start, end, frames, bounce_edges);
         self.timelines.insert(track.id.clone(), plan);
         result
@@ -487,8 +539,20 @@ impl ChunkedMixer {
             {
                 continue;
             }
-            let a = self.join_power(plan, join.from, join.region)?;
-            let b = self.join_power(plan, join.to, join.region)?;
+            // Avoid reading minutes of audio on the playback thread when seeking into a long join.
+            // For realtime, estimate from three short windows. Offline keeps the full measurement.
+            let mut a=0.;let mut b=0.;
+            if self.realtime && join.region.end-join.region.start>2. {
+                for ratio in [0.18,0.50,0.82] {
+                    let start=join.region.start+ratio*(join.region.end-join.region.start);
+                    let part=SegmentJoin{start,end:start+0.1};
+                    a+=self.join_power(plan,join.from,part)?;
+                    b+=self.join_power(plan,join.to,part)?;
+                }
+            }else{
+                a=self.join_power(plan,join.from,join.region)?;
+                b=self.join_power(plan,join.to,join.region)?;
+            }
             let difference = if a > 1e-9 && b > 1e-9 { 10.0 * (b / a).log10() } else { 0.0 };
             plan.joins[join_index].level_db = Some(if difference.abs() < 0.75 {
                 0.0
@@ -573,6 +637,20 @@ impl ChunkedMixer {
         let ratio = slice.pitch_ratio as f64;
         let duration = (slice.timeline_end_sec - slice.timeline_start_sec) * ratio;
         let relative = |time: f64| ((time - slice.timeline_start_sec) * ratio).clamp(0.0, duration);
+        if self.realtime {
+            // Share decoded PCM instead of allocating and copying an entire page per audio block.
+            if let Some(audio) = if self.proxy_ids.contains(&slice.source_clip_id){None}else{self.whole_clip(&slice.source_clip_id)} {
+                let frame = (slice.source_offset_sec * self.sample_rate as f64).round();
+                return Ok((audio, -frame / self.sample_rate as f64));
+            }
+            // Short aligned reads on the local proxy for random access to long files.
+            if self.proxy_ids.contains(&slice.source_clip_id) {
+                let page=((relative(from)-0.001).max(0.0)*16.0).floor()*0.0625;
+                let until=(((relative(to)+0.002)*16.0).ceil()*0.0625).min(duration);
+                let audio=self.get_slice_audio(&slice.source_clip_id,slice.source_offset_sec+page,until-page)?;
+                return Ok((audio,page));
+            }
+        }
         // Frame-aligned pages keep long recordings out of the realtime working set.
         let page = if duration > 24.0 { ((relative(from) - 0.001).max(0.0) / 12.0).floor() * 12.0 } else { 0.0 };
         let until = if duration > 24.0 { (((relative(to) + 0.002) / 12.0).ceil() * 12.0).min(duration) } else { duration };
@@ -606,6 +684,8 @@ impl ChunkedMixer {
         }
         Ok(meter.iter().map(|[l, r]| l * l + r * r).sum::<f64>() / (2 * meter.len().max(1)) as f64)
     }
+
+    pub(crate) fn reset_seek(&mut self){ self.last_end_sec=None; }
 
     pub fn render_window(
         &mut self, edl: &Edl, start_sec: f64, duration_sec: f64, master_gain_lin: f64,
@@ -649,6 +729,7 @@ impl ChunkedMixer {
         master_gain_lin: f64,
         fade_master_edges: bool,
     ) -> Result<Vec<[f64; 2]>> {
+        crate::composition::check()?;
         let _ = &self.allowed_roots;
         let total_frames = (duration_sec * self.sample_rate as f64).round() as usize;
         if total_frames == 0 {
@@ -670,7 +751,7 @@ impl ChunkedMixer {
             if let Some(cf) = self.crossfeed.as_mut() {
                 cf.reset();
             }
-            self.bass_lp = [0.0, 0.0];
+            self.bass_lp = [0.0, 0.0]; self.guard=BedGuard::default();
         }
         // Modo fone v4 (liga/desliga ao vivo sem recriar o mixer)
         if edl.headphone_binaural.unwrap_or(false) {
@@ -683,7 +764,8 @@ impl ChunkedMixer {
 
         self.timelines.retain(|id, _| edl.tracks.iter().any(|track| &track.id == id));
         let mut master = vec![[0.0f64; 2]; total_frames];
-        for track in &edl.tracks {
+        for (channel,track) in edl.tracks.iter().enumerate() {
+            crate::composition::poll()?;
             if track.mute.unwrap_or(false) || (any_solo && !track.solo.unwrap_or(false)) {
                 continue;
             }
@@ -732,6 +814,11 @@ impl ChunkedMixer {
                 apply_track_levels(&mut track_buf, level);
                 dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
             }
+            if self.realtime && channel<PEAKS.len(){
+                let mut peaks=[0.0f32;2];
+                for sample in &track_buf{for c in 0..2{peaks[c]=peaks[c].max(sample[c].abs() as f32);}}
+                for c in 0..2{PEAKS[channel][c].fetch_max(peaks[c].to_bits(),std::sync::atomic::Ordering::Relaxed);}
+            }
             for (mixed, sample) in master.iter_mut().zip(track_buf) {
                 mixed[0] += sample[0];
                 mixed[1] += sample[1];
@@ -775,6 +862,7 @@ impl ChunkedMixer {
         if let Some(cf) = self.crossfeed.as_mut() {
             cf.process(&mut master);
         }
+        if !any_solo && edl.tracks.iter().any(|t|t.role==crate::edl::TrackRole::BaseAmbience && t.mute!=Some(true) && t.segments.iter().any(|s|matches!(s.remix_mode,crate::edl::RemixMode::SourceLoop|crate::edl::RemixMode::TextureWeave))) {self.guard.process(&mut master,sr_f);}
         let duration = edl.total_duration_sec as f64;
         if fade_master_edges && (start_sec < 3.0 || end_sec > duration - 5.0) {
             for (i, frame) in master.iter_mut().enumerate() {
@@ -1115,4 +1203,69 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&base);
     }
+}
+
+// Continuous stereo energy tracker. Work in short fixed blocks, independent of render window.
+// The long reference follows intentional ramps. Silence and large transients get no makeup.
+#[derive(Default)]
+struct BedGuard {
+    m:f64, s:f64, fast:f64, slow:f64, width:f64, level:f64, ticks:usize, count:usize, sums:[f64;2], residual:f64, base:f64, trim:f64, power:f64
+}
+impl BedGuard {
+ fn process(&mut self, frames:&mut [[f64;2]], sr:f64){
+    if self.width==0. {self.width=1.; self.level=1.;self.trim=1.;}
+    let n=(sr*0.005).round().max(1.) as usize;
+    let mut rest=frames;
+    while !rest.is_empty(){
+        let (chunk,next)=rest.split_at_mut((n-self.count).min(rest.len()));
+        rest=next;
+        let width=if self.s>1e-12 && self.m>1e-12 {(0.65*self.m/self.s).sqrt().clamp(0.48,1.)}else{1.};
+        let norm=if self.m+self.s>1e-12 {((self.m+self.s)/(self.m+self.s*width*width)).sqrt().min(1.22)}else{1.};
+        let ratio=self.slow/self.fast.max(1e-14);
+        let g=if self.fast>1e-8 && self.ticks>=12 {ratio.powf(0.405).clamp(0.70,1.36)}else{1.};
+        // Measure the corrected signal independently. Keep the final trim within ~1 dB.
+        let adjust=if self.residual>1e-8 && self.ticks>=12 {(self.base/self.residual).powf(0.22).clamp(0.88,1.14)}else{1.};
+        let dt=(adjust-self.trim)/(sr*0.03);
+        let dw=(width-self.width)/(sr*0.055);
+        let dg=(norm*g-self.level)/(sr*0.019);
+        for f in chunk.iter_mut(){
+            let mid=(f[0]+f[1])*0.5;
+            let side=(f[0]-f[1])*0.5;
+            self.sums[0]+=mid*mid;self.sums[1]+=side*side;
+            self.width+=dw;self.level+=dg;
+            self.trim+=dt;
+            let side=side*self.width;
+            self.power+=(mid*mid+side*side)*self.level*self.level;
+            let gain=self.level*self.trim;
+            *f=[(mid+side)*gain,(mid-side)*gain];
+        }
+        self.count+=chunk.len();
+        if self.count==n{
+            let [m,s]=self.sums.map(|x|x/n as f64);
+            self.sums=[0.;2];self.count=0;
+            self.m+=0.023*(m-self.m); self.s+=0.023*(s-self.s);
+            self.fast+=0.16*(m+s-self.fast);
+            self.ticks+=1;
+            let smoothing=if self.ticks<=100 {1./self.ticks as f64}else{0.00045};
+            self.slow+=smoothing*(m+s-self.slow);
+            let corrected=self.power/n as f64;
+            self.residual+=0.05*(corrected-self.residual);
+            self.base+=(if self.ticks<=100 {smoothing}else{0.001})*(corrected-self.base);
+            self.power=0.;
+        }
+    }
+ }
+}
+#[test]
+fn bed_guard_improves_mono_without_erasing_stereo(){
+ let mut a:Vec<_>=(0..144000).map(|i|[(i as f64*0.1).sin()*0.1,(i as f64*0.19).cos()*0.1]).collect();
+ BedGuard::default().process(&mut a,48000.);
+ let corr=crate::dsp::evaluate_qa(&a.iter().map(|x|[x[0] as f32,x[1] as f32]).collect::<Vec<_>>(),48000,-1.).phase_correlation;
+ assert!(corr>=0.1 && corr<0.5,"{corr}");
+}
+
+
+static PEAKS:[[std::sync::atomic::AtomicU32;2];128]=[const{[const{std::sync::atomic::AtomicU32::new(0)};2]};128];
+pub fn take_peaks()->Vec<[f32;2]>{
+ PEAKS.iter().map(|p|std::array::from_fn(|i|f32::from_bits(p[i].swap(0,std::sync::atomic::Ordering::Relaxed)))).collect()
 }

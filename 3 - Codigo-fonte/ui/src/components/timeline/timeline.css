@@ -608,3 +608,12 @@
 .timeline-area.at-timeline .timeline-vertical-rail.is-dragging .timeline-vertical-thumb {
   background: rgba(127, 208, 189, 0.26);
 }
+
+/* Linha do tempo: atos alinhados à régua e ao zoom real da sessão. */
+.timeline-area.at-timeline .timeline-track-ruler{padding-bottom:22px!important}
+.au-acts-h,.au-acts{position:absolute;top:28px;left:0;right:0;height:22px;pointer-events:none;overflow:hidden;box-sizing:border-box;background:var(--tl-header);border-bottom:1px solid var(--tl-grid)}
+.au-acts-h{padding:3px 9px;font-size:11px;color:var(--tl-text-2)}
+.au-acts span{position:absolute;top:2px;bottom:2px;box-sizing:border-box;padding:0 6px;font-size:11px;line-height:18px;color:var(--tone);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(74,144,226,.22);border-left:2px solid #4a90e2}
+html .desk .timeline-area.at-timeline .timeline-playhead::before{background:#4a90e2;clip-path:polygon(0 0,100% 0,50% 86%)}
+html .desk .timeline-playhead{pointer-events:none;z-index:3}
+.master strong{font-size:11px;font-weight:500;color:var(--dim)}

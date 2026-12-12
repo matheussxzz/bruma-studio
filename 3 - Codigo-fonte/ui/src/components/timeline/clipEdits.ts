@@ -68,7 +68,7 @@ export function continuousJoins(segments: Segment[]): Join[] {
     const long = (mode: string) => mode === "SourceLoop" || mode === "Texture_Weave";
     if (long(a.remix_mode) && long(b.remix_mode) && sharedSpan >= 1800
       && clipEnd(b) > clipEnd(a) && intersect - start >= -0.001 && intersect - start <= 6.001) {
-      joins.push({ ...region, end: start + Math.min(Math.max(900, Math.min(1800, requested)), sharedSpan * 0.5) });
+      joins.push({ ...region, end: start + Math.min((requested >= 180 && requested <= 900 ? requested : Math.max(900, Math.min(1800, requested))), sharedSpan * 0.5) });
     } else if (intersect - start > 1e-6) {
       if (clipEnd(b) < clipEnd(a) - 1e-6) {
         const width = Math.min(5, (intersect - start) * 0.5);

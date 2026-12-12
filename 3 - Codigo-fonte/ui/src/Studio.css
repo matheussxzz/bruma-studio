@@ -1,0 +1,76 @@
+#studio19{position:fixed;inset:0;z-index:2;--glass-blur:var(--frost18);--glass-alpha-scale:var(--alpha18);font-family:"Inter","Segoe UI",sans-serif;--font-mono:Consolas,monospace}
+#studio19 .timeline-area{display:flex;flex:1;min-height:0;flex-direction:column;background:none;border:none;box-shadow:none;border-radius:0;padding:0;gap:0;--timeline-lane:#0a16261a;--timeline-lane-alt:#12243811;--timeline-grid:#ffffff15;--timeline-ruler:#ffffff06;--timeline-label:var(--text-secondary)}
+#studio19[data-theme=light] .timeline-area{--timeline-grid:#08152b1a;--timeline-lane:#ffffff21;--timeline-lane-alt:#ffffff2b}
+#studio19 .track-headers{flex:0 0 var(--track-head-w);width:var(--track-head-w);display:flex;flex-direction:column;background:none;border-right:1px solid var(--divider);padding:0;gap:0}
+#studio19 .track-header{flex:none;width:auto;margin:3px 8px;padding:8px 10px 7px 12px;border:0;border-radius:12px;display:flex;flex-direction:column;justify-content:space-between;background:var(--glass-surface-soft);box-shadow:var(--glass-border-subtle);overflow:hidden;gap:0;color:var(--text-primary)}
+#studio19 .track-header.selected{background:#ffffff24;box-shadow:inset 0 0 0 1px #69bcff9c}
+#studio19 .track-header .th-top,#studio19 .th-controls{width:100%;flex-shrink:0}
+#studio19 .track-header .pv-th-resize{position:absolute;bottom:0;left:0;width:100%;height:5px;cursor:ns-resize}
+#studio19 .timeline-track-ruler{position:sticky;top:0;z-index:3;flex:none;background:var(--glass-surface-strong);padding:0;border-bottom:1px solid var(--divider)}
+#studio19 .au-acts-h{position:absolute;inset:auto 12px 6px;display:flex;align-items:center;justify-content:space-between}
+#studio19 .tl-ruler-left{display:none}
+#studio19 .timeline-lane-size{position:absolute;right:10px;top:1px;opacity:0}
+#studio19 .timeline-track-ruler:is(:hover,:focus-within) .timeline-lane-size{opacity:1}
+#studio19 .au-acts{position:absolute;top:28px;height:22px;left:2px;right:0;overflow:hidden}
+#studio19 .au-acts span{position:absolute;inset-block:0;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:6px;padding:3px 8px;clip-path:inset(0 4px 0 0 round 6px);background:#ffffff14;box-shadow:inset 0 0 0 1px #ffffff29;font:600 11px/16px "Segoe UI";color:var(--text-secondary);cursor:pointer}
+#studio19 .au-acts span:is(:hover,.current){color:#5cbaff;background:#0a84ff44}
+#studio19 .timeline-vertical-rail{flex:0 0 7px;background:#0002}
+#studio19 .timeline-vertical-bands{display:none}
+#studio19 .timeline-playhead{position:absolute;inset-block:0;width:1px;background:white;pointer-events:none;z-index:3;box-shadow:0 0 6px #fff7}
+#studio19 .timeline-playhead:before{content:'';position:absolute;top:2px;left:-5px;background:white;width:11px;height:18px;border-radius:8px}
+#studio19 .tracks-scroll,#studio19 .canvas-pane{background:transparent}
+#studio19 .overview-tc{border:0;background:none;width:116px;padding:0}
+#studio19 .needle18{position:absolute;inset-block:0;width:1px;background:white;pointer-events:none}
+#studio19 .home18 summary,#studio19 .file-menu-trigger{display:inline-flex;align-items:center;gap:5px;padding:0 11px;height:32px;border-radius:99px;background:var(--glass-surface-soft);box-shadow:var(--glass-border-subtle);color:inherit;font-size:12px;cursor:pointer}
+#studio19 .home18>div{background:var(--glass-surface-strong);backdrop-filter:blur(30px);overflow:hidden}
+#studio19 .home18>div button,#studio19 .inspect nav button,#studio19 dialog button,#studio19 #view-mixer>button{padding:8px 12px;border-radius:12px;background:#8882;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#studio19 .notice{position:absolute;z-index:40;top:120px;left:30%;max-width:50%;background:var(--glass-surface-strong);padding:12px;border-radius:14px}
+#studio19 .inspect{animation:slide18 .18s ease-out}
+#studio19 .inspect nav{display:flex}
+#studio19 dialog{margin:auto;border:1px solid var(--divider);border-radius:22px;padding:20px;color:inherit;background:var(--glass-surface-strong);backdrop-filter:blur(30px)}
+#studio19 dialog input{display:block;margin:12px 0;padding:8px}
+@media(max-width:1300px){#studio19 .brand-name,#studio19 .brand-ver{display:none}}
+#studio19 .timeline-area{--tl-header:transparent;--tl-grid:var(--divider);--tl-text-2:var(--text-secondary)}
+#studio19 .timeline-track-ruler{background:var(--glass-surface-soft)!important}
+#studio19 .au-acts,#studio19 .au-acts-h{background:none;border:0}
+#studio19 .au-acts-h{padding:0;overflow:visible}
+#studio19 .au-acts span,#studio19 .au-acts-h button{pointer-events:auto;border:0}
+#studio19 .au-acts span{padding-right:10px}
+#studio19 .track-header .ms-btn{border:0;border-radius:6px;width:21px;height:21px;color:var(--text-secondary);font:700 11px "Segoe UI"}
+#studio19 .track-header .ms-btn:not([aria-pressed=true]){background:var(--glass-surface-hover)}
+#studio19 .track-header .ms-btn.mute-on{color:var(--mute-text);background:var(--mute-bg)}
+#studio19 .track-header .ms-btn.solo-on{color:var(--solo-text);background:var(--solo-bg)}
+#studio19 .overview-tc{width:104px;letter-spacing:-.4px;font:600 13px Consolas,monospace}
+#studio19 .add-track-mini{white-space:nowrap;flex-shrink:0}
+#studio19 .overview-left{gap:2px}
+#studio19 input.apple-slider::-webkit-slider-thumb{margin:0}
+#studio19 input.apple-slider::-webkit-slider-runnable-track{background:none;height:auto}
+#studio19 .timeline-playhead,#studio19 .timeline-playhead:before{background:var(--playhead-color)}
+#studio19 .v-fader-wrap input{position:absolute;inset:0;width:100%;height:100%;writing-mode:vertical-lr;direction:rtl;opacity:0;cursor:ns-resize}
+#studio19 .v-fader-wrap:focus-within{outline:2px solid #0a84ff}
+#studio19 .cs-fader-area .meter18{height:100%}
+#studio19 .mixer-scroll{overflow:auto}
+#studio19 .channel-strip{min-height:420px}
+#studio19 #view-mixer>button{position:absolute;right:10px;top:10px;z-index:1}
+#studio19 .track-header-tight{padding-block:0}
+@media(max-width:1150px){#studio19 .brand-mark,#studio19 .traffic-lights,#studio19 .camadas-label{display:none}#studio19 .top-header{grid-template-columns:auto minmax(130px,1fr) auto}#studio19 .toolbar-left,#studio19 .toolbar-right{gap:3px}#studio19 .glass-pill-btn{padding:0 7px}}
+@media(max-width:1000px){#studio19 .sub-toolbar{overflow-x:auto;gap:16px}#studio19 .toolbar-left,#studio19 .toolbar-right{flex:none}#studio19 .inspect{position:absolute;right:0;inset-block:0;z-index:8;background:var(--glass-surface-strong)}}
+
+
+.popup19.rain-studio{--pv-raised:#162b45ee;--pv-text:#f7faff;--pv-text-2:#c0d6f0;--pv-well:#07192a;--pv-hair-2:#ffffff26;--pv-accent:#7cc6ff}
+[data-mode=light] .popup19.rain-studio{--pv-raised:#f7fbffff;--pv-text:#14233b;--pv-text-2:#365378;--pv-well:#d7e4f4;--pv-hair-2:#15202f25;--pv-accent:#0874d7}
+.popup19 .pv-ctx{backdrop-filter:blur(25px) saturate(190%)}
+#studio19 .timeline-clip-actions{display:flex;position:absolute;z-index:5;gap:6px;padding:5px;border-radius:12px;background:var(--glass-surface-strong);backdrop-filter:blur(20px)}
+#studio19 .timeline-clip-actions button{color:inherit;font-size:12px;padding:5px 8px;background:var(--glass-surface-soft);border-radius:8px}
+
+#studio19 .inspect.rain-studio{display:flex;position:relative;flex-direction:column;min-height:0;height:100%;width:clamp(340px,25vw,440px);padding:0;background:var(--glass-surface);color:var(--text-primary)}
+#studio19 .inspect nav button[aria-pressed=true]{background:#168bfb4d}
+#studio19 .track-header input.apple-slider{margin:0;padding:0}
+#studio19 .au-acts span.current{background:#119bff55;color:var(--text-primary)}
+#studio19 .timeline-area .timeline-clip-actions button:hover{background:var(--glass-surface-hover)}
+@media(max-width:1000px){#studio19 .inspect.rain-studio{position:absolute;right:0;inset-block:0;background:var(--glass-surface-strong)}}
+
+#studio19 :is(.track-header,.channel-strip).quiet110{background:transparent;box-shadow:inset 0 0 0 1px var(--divider)}
+#studio19 .quiet110 :is(.th-title-wrap,.track-color-bar,.th-controls,.cs-eq,.cs-head,.cs-fader-area,.cs-pan-box,.cs-db){opacity:.34;filter:saturate(.4)}
+#studio19 :is(.track-header,.channel-strip).solo110{box-shadow:inset 0 0 0 1px var(--t-color);background:color-mix(in srgb,var(--t-color) 13%,transparent)}
+#studio19 .ms-btn[aria-pressed=true]{opacity:1}

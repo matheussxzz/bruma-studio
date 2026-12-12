@@ -1293,6 +1293,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                 <span>Piso: {report.qa_badge.noise_floor_dbfs.toFixed(1)} dBFS</span>
                 <span>Chiado: {report.qa_badge.hiss_ratio_db.toFixed(2)} dB</span>
                 <span>Salto: {report.qa_badge.seam_max_delta_db.toFixed(2)} dB</span>
+                {report.qa_badge.failed_join_sec!=null && <span>Revisar emenda em {new Date(report.qa_badge.failed_join_sec*1000).toISOString().slice(11,19)} · acima de 1,5 dB</span>}
                 <span style={{gridColumn:"1/-1"}}>Pico ≤ {((project?.edl?.true_peak_max_dbtp ?? -1)+0.15).toFixed(2)} dBTP · fase ≥ 0,10 · chiado 8–16 kHz &lt; 4,5 dB</span>
               </div>
             </div>

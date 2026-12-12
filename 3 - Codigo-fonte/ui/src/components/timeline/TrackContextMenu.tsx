@@ -35,7 +35,7 @@ export function TrackContextMenu({ at, totalHours, onClose, onDelete, onAsk }: P
   const style = { left: Math.min(at.x, window.innerWidth - 300), top: Math.min(at.y, window.innerHeight - 260) };
 
   return <div ref={box} className="pv-ctx" role="menu" aria-label={`Ações da ${label}`} style={style} onContextMenu={e => e.preventDefault()}>
-    <div className="pv-ctx-title"><b>{at.number}</b>{at.track.name}</div>
+    <div className="pv-ctx-title"><b>{at.number}</b>{at.track.name} · {at.track.segments.length} {at.track.segments.length===1?"clipe":"clipes"}</div>
     {mode === "menu" && <>
       <button type="button" role="menuitem" onClick={() => setMode("extend")}>Estender…</button>
       <button type="button" role="menuitem" onClick={() => setMode("story")}>Editar narrativa…</button>

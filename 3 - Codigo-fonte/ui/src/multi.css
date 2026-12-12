@@ -1,0 +1,18 @@
+.au-tabs { height: 30px; flex: none; display: flex; align-items: flex-end; gap: 18px; padding: 0 10px; background: var(--au-panel); }
+.au-r1 { display: flex; align-items: center; gap: 4px; }
+.au-r1 .nm { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; color: #d8d8d8; }
+.au-r1 .nm em { font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.au-r1 .nm svg { width: 12px; height: 12px; color: var(--au-dim); flex: none; }
+.au-r2 { display: flex; align-items: center; gap: 6px; color: var(--au-dim); }
+.au-r2 .bars { width: 18px; height: 10px; background: repeating-linear-gradient(90deg, #9a9a9a 0 1px, transparent 1px 3px); clip-path: polygon(0 100%, 100% 0, 100% 100%); }
+.au-r2 b { font-weight: 400; color: var(--au-tc); min-width: 18px; }
+.au-r2 .pan-b { color: var(--au-tc); }
+.au-r2 .mono-i { margin-left: auto; color: #6a6a6a; font-size: 10px; letter-spacing: -1px; }
+.au-r3 { display: flex; align-items: center; gap: 6px; }
+.au-r3 > svg { color: #cfcfcf; }
+.au-foot { height: 38px; flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 8px; background: var(--au-panel); border-top: 1px solid var(--au-line); }
+.au-tc { font: 300 19px "Segoe UI", system-ui, sans-serif; color: var(--au-tc); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.au-transport { display: flex; gap: 16px; color: #bdbdbd; }
+.au-transport svg { width: 15px; height: 15px; cursor: pointer; }
+.au-transport svg:first-child { color: #6a6a6a; }
+.au-transport .rec { color: #e8312f; fill: #e8312f; }

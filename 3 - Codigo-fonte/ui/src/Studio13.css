@@ -1,0 +1,102 @@
+.hero-top,.hero-top span,.encoder header,.encoder footer{display:flex;align-items:center;gap:8px}
+.ruby button,.channels button,.encoder button{cursor:pointer;color:inherit;font:inherit}
+.ruby .scene-col{position:relative;min-width:0}
+.ruby .hero-top{position:absolute;z-index:5;left:14px;right:14px;top:14px;justify-content:space-between;pointer-events:none}
+.hero-top span,.hero-top button,.swap-label,.ruby .rain-image-drop em{background:#07152299;backdrop-filter:blur(12px);border:1px solid #fff5;color:white;padding:5px 12px;border-radius:22px;font-size:13px;font-style:normal}
+.hero-top span{padding-left:6px}
+.ruby .hero-top button{pointer-events:auto;background:white;color:#362932;border:none;border-radius:11px;font-size:22px;line-height:32px;padding:0;width:32px}
+html .ruby .composer-body .rain-director{gap:9px}
+.ruby .rain-image-drop strong,.ruby .rain-image-drop span{text-shadow:0 1px 6px #100510}
+html .ruby .np-panel .rain-image-drop strong{font-size:24px;letter-spacing:-.7px}
+html .ruby .rain-image-drop span{font-size:12px!important}
+.ruby .rain-image-drop em,.swap-label{position:absolute;bottom:17px;right:14px}
+.ruby .composer-box{background:light-dark(#ffffff99,#ffffff0b);border-radius:18px;padding:12px 16px;box-shadow:0 3px 13px #260e160c;border:1px solid var(--rule)}
+html .ruby .composer-body .composer-box textarea{border:0;background:transparent;padding:5px 0;font-size:14px;min-height:82px;resize:vertical}
+html .ruby .composer-body .composer-box .rain-title-field textarea{height:54px;min-height:54px;font-size:16px;font-weight:550;line-height:1.2}
+.ruby .composer-box label{display:grid;gap:3px;font-size:12px;color:var(--dim)}
+.ruby .composer-box .rain-title-field{border-bottom:1px solid var(--rule);margin-bottom:9px}
+.ruby .composer-box .rain-chat-quick{display:flex;gap:5px;flex-wrap:wrap}
+html .ruby .composer-body .np-sensations{display:flex;flex-wrap:wrap;gap:6px}
+html .ruby .composer-body .np-sensations button{border-radius:19px;background:var(--surface);padding:6px 10px;min-height:31px}
+html .ruby .composer-body .np-sensations button[aria-checked=true]{background:var(--accent);color:white;border-color:transparent}
+html .ruby .composer-body .np-sensations button[aria-checked=true] svg{color:white}
+html .ruby .composer-body .preset-hint{min-height:0;margin:3px}
+.ruby .rain-steps{margin:0}
+.encoder{position:fixed;inset:0;z-index:150;background:var(--paper);color:var(--tone);overflow:auto;font:14px "Segoe UI Variable",sans-serif}
+.encoder>header{padding:16px 4%;background:var(--surface);position:sticky;top:0;backdrop-filter:blur(16px);border-bottom:1px solid var(--rule)}
+.encoder h2{font-size:21px;letter-spacing:-.6px;margin:0}
+.encoder>header button,.encoder article header b{margin-left:auto}
+.encoder main{max-width:930px;margin:30px auto;padding:0 18px}
+.encoder article,.channels section{background:var(--surface);border:1px solid var(--rule);padding:21px;border-radius:18px;margin:12px 0;overflow-wrap:anywhere}
+.encoder progress{width:100%;accent-color:var(--action);margin-top:14px}
+.encoder small,.encoder p,.encoder header span{color:var(--dim)}
+.encoder footer{margin-top:14px;justify-content:flex-end}
+.encoder button,.channels button{border:1px solid var(--rule);background:var(--soft);border-radius:12px;padding:8px 16px}
+.channels{display:flex;overflow:auto;flex:1;align-items:stretch;gap:10px}
+.channels section{display:flex;flex-direction:column;gap:20px;border-top:4px solid;min-width:185px;max-width:230px;overflow:auto}
+.channels label{display:grid;gap:8px}
+.channels input{accent-color:var(--action)}
+.channels .fader{writing-mode:vertical-lr;direction:rtl;height:clamp(100px,32vh,420px);margin:auto}
+.channels button[aria-pressed=true]{background:var(--action);color:var(--paper)}
+html .desk .tools .au-tabs{align-items:center;gap:3px;background:var(--soft);border-radius:13px;padding:4px;height:auto}
+html .desk .au-foot{height:auto;background:var(--surface);backdrop-filter:blur(15px);border-radius:18px 18px 0 0;border:1px solid var(--rule);padding:9px 15px}
+html .desk .au-transport{color:var(--tone)}
+html .desk .au-transport svg:first-child{color:inherit}
+html .desk .timeline-playhead{background:#ff5271!important}
+html .desk .track-header .au-r1{gap:6px}
+html .desk .track-header .au-r2{gap:7px}
+html .desk .track-header .au-r3{font-size:11px}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.encoder>header,.hero-top span{backdrop-filter:none;background:#232633;color:white}}
+
+
+html[data-mode] .ruby.compose-page{
+  --accent:light-dark(#0066d6,#126fdd);
+  background:light-dark(#bccde03b,#04111b33);
+  backdrop-filter:blur(7px) saturate(125%);
+  display:grid;place-items:center;padding:clamp(8px,2vh,24px);overflow:hidden
+}
+html[data-mode] .ruby .np-panel.project-card{
+  width:min(100%,1160px);height:auto;max-height:96dvh;min-width:0;
+  border-radius:28px;overflow:hidden;border:1px solid light-dark(#ffffffe6,#ffffff33);
+  background:light-dark(#f4f8fbd9,#142335bc);
+  box-shadow:0 22px 78px #06111f47,inset 0 1px #ffffff29;
+  backdrop-filter:blur(32px) saturate(145%)
+}
+.ruby .composer-body{padding:20px;grid-template-columns:minmax(0,1.16fr) minmax(410px,1fr);gap:24px;scroll-padding:16px;overscroll-behavior:contain;min-height:0}
+.ruby .composer-body>div{background:none;border:0;box-shadow:none;padding:0;min-width:0}
+.ruby .composer-body .option-col{padding:6px 6px 6px 0}
+.ruby .scene-col>.np-field{margin-top:14px}
+.ruby .composer-body h3{letter-spacing:-.45px}
+html[data-mode] .ruby.compose-page .composer-body .rain-director button.rain-image-drop{
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:4px;
+  width:100%;height:auto!important;min-height:0!important;max-height:none;aspect-ratio:16/9;flex:none;
+  border:0!important;box-shadow:none!important;border-radius:18px;padding:20px;overflow:hidden;
+  isolation:isolate;position:relative;box-sizing:border-box
+}
+html[data-mode] .ruby.compose-page .np-panel .rain-director button.rain-image-filled img{object-fit:cover!important;object-position:center}
+html[data-mode] .ruby.compose-page .composer-body .rain-director button.rain-image-drop:not(.rain-image-filled){
+  background:linear-gradient(transparent 24%,#031326bf),url('/Vale.webp') center/cover!important
+}
+.ruby .project-footer{flex:none}
+html .ruby .project-footer .rain-generate{
+  position:static;display:flex;align-items:center;gap:12px;padding:14px 22px;
+  background:light-dark(#ffffff57,#ffffff06);backdrop-filter:none;border-top:1px solid var(--rule)
+}
+html .ruby .project-footer .rain-generate p{display:block;text-align:left;margin-right:auto;flex:1;font-size:13px;color:var(--dim);margin:0}
+html .ruby .project-footer .rain-primary,.ruby .project-footer .np-cancel{
+  display:inline-flex;align-items:center;justify-content:center;min-width:140px;min-height:44px;
+  background:var(--accent);color:white;border-radius:24px;transition:transform 140ms ease-out,background-color 140ms ease-out
+}
+.ruby .project-footer .np-cancel{min-width:96px;color:inherit;border:none;background:transparent}
+html .ruby .project-footer button.rain-primary:disabled{background:light-dark(#dde6f0,#354458);color:var(--dim);opacity:1;box-shadow:none;cursor:not-allowed}
+.ruby .library-options button:not(.np-local){border:1px solid var(--rule);border-radius:16px;background:var(--soft);padding:6px 12px;font-size:13px}
+@media(hover:hover){.ruby .project-footer button:enabled:hover{filter:brightness(1.1)}}
+@media(prefers-reduced-motion:no-preference){.ruby .project-footer button:enabled:active{transform:scale(.97)}}
+@media(max-width:940px){.ruby .composer-body{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}.ruby .np-panel.project-card{max-width:700px}}
+@media(max-width:600px){.ruby .rain-image-drop em{display:none}html .ruby .project-footer .rain-generate{flex-wrap:wrap;padding:10px;gap:4px}html .ruby .project-footer .rain-generate p{flex-basis:100%;text-align:center;order:-1}}
+@media(prefers-reduced-transparency:reduce){html[data-mode] .ruby .np-panel.project-card{background:light-dark(#f4f8fbea,#142335ce)}}
+@media(prefers-contrast:more){html[data-mode] .ruby.compose-page,html[data-mode] .ruby .np-panel.project-card{backdrop-filter:none;background:var(--paper)}}
+
+html .ruby .composer-body .np-duration label input{font:500 15px/22px "Segoe UI Variable",sans-serif;font-variant-numeric:tabular-nums;text-align:center;min-width:25px;width:28px;background:none;border:0;color:var(--tone);padding:0}
+html .ruby .composer-body .np-duration label{min-height:40px;align-items:center}
+html .ruby .composer-body .np-field{line-height:1.4}

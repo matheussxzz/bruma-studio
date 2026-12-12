@@ -78,13 +78,13 @@ export const api = {
   updateSettings: (args: {
     exportsDir?: string | null;
     cacheMaxMb?: number | null;
-    audioOutputDevice?: string | null;
+    audioOutputDevice?: string | null; exclusivePreview?:boolean;
   }): Promise<Settings> =>
     isTauri()
       ? invoke("update_settings", {
           exportsDir: args.exportsDir ?? null,
           cacheMaxMb: args.cacheMaxMb ?? null,
-          audioOutputDevice: args.audioOutputDevice ?? null,
+          audioOutputDevice: args.audioOutputDevice ?? null, exclusivePreview:args.exclusivePreview??null,
         })
       : mockApi.update_settings(args),
 
@@ -110,6 +110,7 @@ export const api = {
     isTauri() ? invoke("get_categories") : mockApi.get_categories(),
 
   createProject: (args: {
+    directorSession?: boolean;
     title: string;
     description?: string | null;
     sensation?: SensationId | null;
@@ -124,6 +125,7 @@ export const api = {
   }): Promise<ProjectInfo> =>
     isTauri()
       ? invoke("create_project", {
+          directorSession: args.directorSession ?? false,
           title: args.title,
           description: args.description ?? null,
           sensation: args.sensation ?? null,
@@ -180,8 +182,8 @@ export const api = {
       ? invoke("preview_render", { startSec, durationSec })
       : mockApi.preview_render(startSec, durationSec),
 
-  nativePlay: (startSec: number): Promise<PreviewResult> =>
-    isTauri() ? invoke("native_play", { startSec }) : mockApi.native_play(startSec),
+  nativePlay: (startSec: number, miniOutput?: string | null): Promise<PreviewResult> =>
+    isTauri() ? invoke("native_play", { startSec, miniOutput:miniOutput ?? null }) : mockApi.native_play(startSec),
 
   nativeStop: (): Promise<void> =>
     isTauri() ? invoke("native_stop") : mockApi.native_stop(),
@@ -233,6 +235,7 @@ export const api = {
   registerAntigravityMcp: (): Promise<AiStatus> =>
     isTauri() ? invoke("register_antigravity_mcp") : mockApi.register_antigravity_mcp(),
 
+  cancelComposition: (projectId:string):Promise<string|null> => invoke("cancel_composition",{projectId}),
   startAiSession: (): Promise<AiSessionStart> =>
     isTauri() ? invoke("start_ai_session") : mockApi.start_ai_session(),
 

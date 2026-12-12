@@ -285,7 +285,7 @@ pub fn get_active_bundle(paths: &AppPaths) -> Option<PathBuf> {
         .ok()
         .and_then(|s| serde_json::from_str::<ActivePointer>(&s).ok())
         .map(|p| PathBuf::from(p.bundle_path))
-        .filter(|p| p.exists())
+        .filter(|p| p.exists() && !crate::composition::cancelled(p))
 }
 
 pub fn normalize_sensation(raw: &str) -> String {
@@ -980,6 +980,7 @@ pub fn create_project(
     }
 
     let bundle = paths.projects_dir.join(format!("{}.audionproj", slug));
+    std::fs::create_dir(&bundle)?;
     for sub in ["intake", "edl.history", "diagnostics", ".runtime"] {
         std::fs::create_dir_all(bundle.join(sub))?;
     }
@@ -1078,6 +1079,7 @@ pub fn list_projects(paths: &AppPaths) -> Result<Vec<ProjectInfo>> {
         return Ok(list);
     }
     for entry in std::fs::read_dir(&paths.projects_dir)?.flatten() {
+        if crate::composition::cancelled(&entry.path()) {continue;}
         let m = entry.path().join("manifest.json");
         if let Ok(raw) = std::fs::read_to_string(&m) {
             if let Ok(info) = serde_json::from_str::<ProjectInfo>(&raw) {
@@ -1328,10 +1330,14 @@ pub fn prewarm_edl_cache(paths: &AppPaths, roots: &[String], edl: &Edl) {
         .into_iter()
         .map(|(cid, (p, d))| (cid, p, d))
         .collect();
-    items.par_iter().for_each(|(cid, full, dur)| {
+    let job = crate::composition::current();
+    let cache = crate::director_cache::current();
+    items.par_iter().for_each(|(cid, full, dur)| crate::director_cache::scoped(cache.clone(), || crate::composition::scoped(job.clone(), || {
+        if crate::composition::check().is_err() {return;}
         let _ = decode::ensure_proxy_wav(full, &paths.cache_dir, cid);
+        if crate::composition::check().is_err() {return;}
         let _ = decode::ensure_peaks_cache(&paths.cache_dir, Some(full), cid, *dur);
-    });
+    })));
 }
 
 fn build_layers_breakdown(db_path: &Path, edl: &Edl) -> Vec<LayerBreakdown> {
@@ -1518,7 +1524,7 @@ pub(crate) fn home_window(
     taken: &[[f64; 2]],
 ) -> Option<[f64; 2]> {
     let sections = &analysis?.sections;
-    let width = (duration * 0.3).clamp(30.0, 60.0);
+    let width = (duration * 0.3).clamp(20.0, 60.0);
     if duration < width / 0.6 || sections.len() < 20 {
         return None;
     }
@@ -1828,9 +1834,9 @@ fn build_act_segments(
             sub_slice_range_sec: pieces,
             crossfade_ms,
             transition_in_crossfade_ms: Some(match prefix {
-                "body" => 1_200_000,
-                "fill" | "nature" => 1_500_000,
-                "heavy" | "wind" => 1_800_000,
+                "body" => 600_000,
+                "fill" | "nature" => 300_000,
+                "heavy" | "wind" => 900_000,
                 _ => 900_000,
             }),
             crossfade_curve: Some(CrossfadeCurve::EqualPower),
@@ -2089,7 +2095,8 @@ pub fn run_builtin_sound_design_team<F>(
 where
     F: Fn(),
 {
-    run_team_attempt(paths, roots, bundle, &on_update, 0)
+    let job = crate::composition::Worker::enter(bundle)?;
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0)))
 }
 
 /// Máximo de "takes" que o Auditor de Originalidade pode pedir ao Diretor.
@@ -2117,7 +2124,8 @@ pub fn run_team<F>(paths: &AppPaths, roots: &[String], bundle: &Path, on_update:
 where
     F: Fn(),
 {
-    run_team_attempt(paths, roots, bundle, &on_update, 0)
+    let job = crate::composition::Worker::enter(bundle)?;
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0)))
 }
 
 /// Gera uma variação inédita: troca a seed do projeto e roda a equipe de novo.
@@ -2126,7 +2134,8 @@ where
     F: Fn(),
 {
     reseed_project(bundle)?;
-    run_team_attempt(paths, roots, bundle, &on_update, 0)
+    let job = crate::composition::Worker::enter(bundle)?;
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0)))
 }
 
 fn run_team_attempt<F>(
@@ -2139,6 +2148,7 @@ fn run_team_attempt<F>(
 where
     F: Fn(),
 {
+    crate::composition::check()?;
     let info: ProjectInfo =
         serde_json::from_str(&std::fs::read_to_string(bundle.join("manifest.json"))?)?;
     // v4: cada agente tem o próprio gerador derivado da seed (curador, trovões, microeventos...).
@@ -2250,6 +2260,7 @@ where
         on_update();
     };
 
+    crate::composition::check()?;
     emit(
         "revisor",
         "review",
@@ -2262,6 +2273,7 @@ where
     );
 
     if let Some(o) = &ai_direction {
+        crate::composition::check()?;
         emit(
             "diretor_criativo",
             "ideation",
@@ -2274,6 +2286,7 @@ where
         );
     }
 
+    crate::composition::check()?;
     emit(
         "diretor_criativo",
         "ideation",
@@ -2435,6 +2448,7 @@ where
             },
         );
         if !partners.is_empty() {
+            crate::composition::check()?;
             emit(
                 "curador",
                 "curation",
@@ -2584,6 +2598,7 @@ where
         .chain(nature_clips.iter())
         .chain(wind_clips.iter())
     {
+        crate::composition::check()?;
         if !analyses.contains_key(&c.clip_id) {
             if let Ok(ana) = analysis::analyze_clip_detailed(&paths.catalog_db, roots, &c.clip_id) {
                 analyses.insert(c.clip_id.clone(), ana);
@@ -2592,6 +2607,7 @@ where
     }
     let primary_ana = analyses.get(&base_clips[0].clip_id).cloned();
 
+    crate::composition::check()?;
     emit(
         "curador",
         "curation",
@@ -2913,6 +2929,7 @@ where
         }
     }
 
+    crate::composition::check()?;
     emit(
         "camada_base",
         "layers",
@@ -2977,22 +2994,27 @@ where
         let missing: Vec<String> = designer.narrative_clip_ids()
             .filter(|id| !analyses.contains_key(*id)).map(str::to_owned).collect();
         for id in missing {
+            crate::composition::check()?;
             if let Ok(ana) = analysis::analyze_clip_detailed(&paths.catalog_db, roots, &id) {
                 analyses.insert(id, ana);
             }
         }
         designer.apply(&mut edl, &analyses, &mut rng, base_clips.get(1..).unwrap_or(&[]))?;
         markers.clone_from(&edl.chapter_markers);
+        crate::composition::check()?;
         emit("diretor_criativo", "designer", "Gravações e automações do Designer aplicadas à timeline.".into(), 46.0);
         let notes = designer.narrative_notes();
         if !notes.is_empty() {
+            crate::composition::check()?;
             emit("curador", "curation", format!("Camadas da narrativa no acervo: {}.", notes.join("; ")), 46.5);
         }
         let priorities = designer.priority_notes();
         if !priorities.is_empty() {
+            crate::composition::check()?;
             emit("curador", "curation", format!("Prioridades do projeto: {}", priorities.join(" ")), 46.6);
         }
     }
+    crate::composition::check()?;
     emit(
         "espacializador",
         "spatial",
@@ -3020,6 +3042,9 @@ where
     let micro_labels: Vec<String> = micro.as_ref().map(|(_, l)| l.clone()).unwrap_or_default();
     let micro_count = micro.as_ref().map(|(t, _)| t.segments.len()).unwrap_or(0);
     studio::upsert_micro_track(&mut edl, micro.map(|(t, _)| t));
+    let required=designer.as_ref().map(|d|d.narrative_clip_ids().map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+    constrain_layers(&mut edl,&analyses,&required)?;
+    crate::composition::check()?;
     emit(
         "microeventos",
         "events",
@@ -3045,6 +3070,7 @@ where
     // v4 — Auditor de Originalidade: se repetir demais um vídeo anterior, devolve ao Diretor.
     let originality = creative::audit_originality(&paths.catalog_db, &edl, &digest, SOURCE_REUSE_LIMIT_PCT)?;
     if !originality.approved && variation < MAX_ORIGINALITY_RETAKES {
+        crate::composition::check()?;
         emit(
             "auditor_originalidade",
             "originality",
@@ -3054,11 +3080,13 @@ where
             ),
             58.0,
         );
+        crate::composition::check()?;
         return run_team_attempt(paths, roots, bundle, on_update, variation + 1);
     }
     anyhow::ensure!(originality.approved,
         "Não encontrei um arranjo com reuso aceitável após {} tentativas. {} Confira as gravações protegidas ou amplie o acervo compatível.",
         variation + 1, originality.notes.join(" "));
+    crate::composition::check()?;
     emit(
         "auditor_originalidade",
         "originality",
@@ -3066,20 +3094,25 @@ where
         60.0,
     );
 
+    crate::composition::check()?;
     prewarm_edl_cache(paths, roots, &edl);
 
     // v5.1 — Nivelador: mede o vídeo a cada 15 min e alisa o que fugir do volume típico.
+    crate::composition::check()?;
     let leveling_note = match studio::level_loudness(&mut edl, &paths.catalog_db, roots, Some(&paths.cache_dir)) {
         Ok(r) => {
+            crate::composition::check()?;
             emit("nivelador", "leveling", r.summary.clone(), 66.0);
             Some(r.summary)
         }
         Err(e) => {
+            crate::composition::check()?;
             emit("nivelador", "leveling", format!("Não consegui medir o volume ao longo do vídeo: {}", e), 66.0);
             None
         }
     };
 
+    crate::composition::check()?;
     if let Ok(mut mixer) = ChunkedMixer::new(&edl, &paths.catalog_db, roots, Some(&paths.cache_dir)).map(ChunkedMixer::for_offline_render)
     {
         if let Ok(gain) = render::estimate_calibration_gain(&edl, &mut mixer) {
@@ -3087,6 +3120,7 @@ where
         }
     }
 
+    crate::composition::check()?;
     emit(
         "remix_engineer",
         "remix",
@@ -3097,12 +3131,33 @@ where
         76.0,
     );
 
+    let diag_at = (total_dur * 0.28).min((total_dur - 8.0).max(0.0));
+    crate::composition::check()?;
+    let mut qa = render::render_diagnostic_sample(&edl, &paths.catalog_db, roots, diag_at, 6.0)?;
+    let mut attempts=0;
+    for take in 1..=3u64 {
+        let Some(time)=qa.failed_join_sec else{break};
+        let mut next=edl.clone();
+        let mut changed=false;
+        for t in next.tracks.iter_mut().filter(|t|t.role==TrackRole::BaseAmbience){
+            for s in t.segments.iter_mut().filter(|s|s.remix_mode==RemixMode::TextureWeave && s.timeline_start_sec<=time && s.timeline_end_sec+900.>=time){
+                s.segment_seed=Some(s.segment_seed.unwrap_or(1).wrapping_add(take*7919));
+                changed=true;
+            }
+        }
+        if !changed {break}
+        attempts+=1;
+        let check=render::render_diagnostic_sample(&next,&paths.catalog_db,roots,diag_at,6.0)?;
+        if check.failed_join_sec.is_none() || check.seam_max_delta_db<qa.seam_max_delta_db {edl=next;qa=check;}
+    }
+    crate::composition::begin_save(bundle)?;
+    crate::director_cache::publish();
     save_edl_versioned(bundle, &edl)?;
     let _ = uniqueness::record_project_edl(&paths.catalog_db, &info.title, &edl);
     let _ = creative::record_brief(&paths.catalog_db, &info.project_id, &info.title, &brief);
 
-    let diag_t = (total_dur * 0.28).min((total_dur - 8.0).max(0.0));
-    let qa = render::render_diagnostic_sample(&edl, &paths.catalog_db, roots, diag_t, 6.0)?;
+
+
 
     emit(
         "auditor_qa",
@@ -3155,6 +3210,7 @@ where
         qa.true_peak_dbtp,
         qa.phase_correlation
     );
+    summary_md.push_str(&format!("\n- Emendas da base · {} novas tentativas · {}.",attempts,if qa.failed_join_sec.is_some(){"revisar queda ou subida acima de 1,5 dB"}else{"sem alerta nas janelas avaliadas"}));
 
     summary_md.push_str(&format!(
         "
@@ -5269,7 +5325,7 @@ mod tests {
         let again = home_window(Some(&ana), 180.0, ActTarget { energy: 0.0, bright: None }, &[calm]).unwrap();
         let shared = (again[1].min(calm[1]) - again[0].max(calm[0])).max(0.0);
         assert!(shared < (calm[1] - calm[0]) * 0.5, "dois atos calmos repetiram o trecho: {calm:?} {again:?}");
-        assert!(home_window(Some(&ana), 40.0, ActTarget { energy: 0.5, bright: None }, &[]).is_none());
+        assert!(home_window(Some(&ana), 19.0, ActTarget { energy: 0.5, bright: None }, &[]).is_none());
     }
 
     fn rain_entry(id: &str, category: &str, minutes: f64, centroid: f64, lufs: f64) -> CatalogEntry {
@@ -6215,3 +6271,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 }
+
+// Apply only to newly composed sessions. Never prune an existing user's edit.
+fn constrain_layers(edl:&mut Edl, analyses:&HashMap<String,ClipDetailedAnalysis>, required:&[String])->anyhow::Result<()> {
+    let mut order:Vec<_>=(0..edl.tracks.len()).collect();
+    let essential=|t:&Track| t.role==TrackRole::BaseAmbience || t.segments.iter().any(|s|required.contains(&s.source_clip_id));
+    order.sort_by_key(|&i|{let t=&edl.tracks[i];(!essential(t),t.role!=TrackRole::EventDrama)});
+    let mut accepted=vec![false;order.len()];
+    let mut edges=Vec::new();
+    for i in order {
+        let t=&edl.tracks[i];
+        let mut times:Vec<_>=t.segments.iter().filter(|s|s.timeline_end_sec>s.timeline_start_sec)
+            .map(|s|(s.timeline_start_sec,s.timeline_end_sec)).collect();
+        times.sort_by(|a,b|a.0.total_cmp(&b.0));
+        let mut spans:Vec<(f64,f64)>=Vec::new();
+        for (a,b) in times {
+            if let Some(last)=spans.last_mut().filter(|x|x.1>=a){last.1=last.1.max(b)}else{spans.push((a,b))}
+        }
+        let mut test=edges.clone();
+        for (a,b) in spans {test.extend([(a,1i32),(b,-1)])}
+        test.sort_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut count=0;
+        if test.iter().any(|(_,d)|{count+=d;count>6}){
+            anyhow::ensure!(!essential(t),"Mais de seis camadas obrigatórias ao mesmo tempo. Ajuste os intervalos.");
+        }else{edges=test;accepted[i]=true}
+    }
+    let mut keep=accepted.into_iter();
+    edl.tracks.retain(|_|keep.next().unwrap_or(false));
+    let level=|s:&Segment|analyses.get(&s.source_clip_id).map_or(-23.,|a|a.integrated_lufs);
+    let mut limit=0f64;
+    for t in &edl.tracks {
+        if t.role!=TrackRole::EventDrama {continue}
+        for s in &t.segments {
+            let start=s.timeline_start_sec;
+            for bed in edl.tracks.iter().filter(|t|t.role==TrackRole::BaseAmbience){
+                for b in bed.segments.iter().filter(|b|b.timeline_start_sec<=start && start<b.timeline_end_sec){
+                    let base=bed.gain_db+level(b)+crate::remix::evaluate_automation_db(b.automation_points.as_ref(),start);
+                    let peak=s.automation_points.iter().flatten().map(|p|p.gain_db).fold(0.,f64::max);
+                    limit=limit.min(base-2.-(level(s)+t.gain_db+peak));
+                }
+            }
+        }
+    }
+    for t in edl.tracks.iter_mut().filter(|t|t.role==TrackRole::EventDrama){t.gain_db+=limit}
+    Ok(())
+}
+

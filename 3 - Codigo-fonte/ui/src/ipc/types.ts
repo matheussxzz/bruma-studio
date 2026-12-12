@@ -22,7 +22,7 @@ export interface Settings {
   exports_dir: string;            // Documents\AudionStudio\Exports
   provider: Provider;
   cache_max_mb?: number;
-  audio_output_device?: string | null;
+  audio_output_device?: string | null; exclusive_preview?:boolean;
 }
 
 export interface CacheStats {
@@ -34,6 +34,7 @@ export interface CacheStats {
 }
 
 export interface AudioDeviceInfo {
+  shared_min_us?: number | null;
   name: string;
   is_default: boolean;
   sample_rate: number;
@@ -253,6 +254,7 @@ export interface QaBadge {
   hiss_ratio_db: number;          // energia 8–16 kHz relativa a 500 Hz–2.5 kHz
   phase_correlation: number;
   seam_max_delta_db: number;
+  failed_join_sec?:number;
   approved: boolean;
 }
 
@@ -358,6 +360,9 @@ export interface ImageAnalysis {
 }
 
 export interface NativePlaybackState {
+  output_period_us?: number;
+  seek_callback_us?: number;
+  underrun_frames?: number;
   is_playing: boolean;
   position_sec: number;
   peak_l?: number;
@@ -395,7 +400,7 @@ export interface AiModels {
 export interface SoundDescription {
   text: string;
   act_starts?: number[];
-  layer_map?: { duracao_total: string; posicao_ouvinte: string; curvas_chuva?: { density: number; intensity: number; wetness: number; distance: number }[]; nomes_atos?: string[]; camadas: { som: string; tipo: string; arquivo?: string }[] };
+  layer_map?: { duracao_total: string; posicao_ouvinte: string; curvas_chuva?: { density: number; intensity: number; wetness: number; distance: number }[]; nomes_atos?: string[]; camadas: { som: string; tipo: string; arquivo?: string; trechos?:{de:string;ate:string;origem:string|string[]}[]; entrada?:{fade_min:number;precursor_antes_min?:number}; saida?:{fade_min:number}; inicio?: string; fim?: string; automacao?: {tempo:string; fade_min:number; volume_db:number}[] }[] };
   title?: string | null;
   source: "claude" | "codex" | "gemini" | "local" | string;
   model?: string | null;

@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+mod encoder;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -35,6 +36,7 @@ struct SettingsDto {
     provider: String,
     cache_max_mb: u64,
     audio_output_device: Option<String>,
+    exclusive_preview: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -58,6 +60,7 @@ struct AppState {
     paths: AppPaths,
     settings: Mutex<Settings>,
     active_bundle: Mutex<Option<PathBuf>>,
+    director_draft: Mutex<Option<audion_engine::director_draft::Draft>>,
     edl_gate: Arc<Mutex<()>>,
     last_edl_bytes: Arc<Mutex<Option<Vec<u8>>>>,
     export_cancel: Arc<AtomicBool>,
@@ -263,7 +266,7 @@ fn to_settings_dto(paths: &AppPaths, s: &Settings) -> SettingsDto {
         exports_dir: s.exports_dir.clone(),
         provider: s.provider.clone(),
         cache_max_mb: s.cache_max_mb.unwrap_or(paths::DEFAULT_CACHE_MAX_MB),
-        audio_output_device: s.audio_output_device.clone(),
+        audio_output_device: s.audio_output_device.clone(), exclusive_preview:s.exclusive_preview,
     }
 }
 
@@ -290,7 +293,7 @@ fn get_settings(state: State<AppState>) -> Result<SettingsDto, String> {
 fn update_settings(
     exports_dir: Option<String>,
     cache_max_mb: Option<u64>,
-    audio_output_device: Option<String>,
+    audio_output_device: Option<String>, exclusive_preview:Option<bool>,
     state: State<AppState>,
 ) -> Result<SettingsDto, String> {
     let mut s = state.settings.lock().unwrap();
@@ -305,6 +308,7 @@ fn update_settings(
     if let Some(mb) = cache_max_mb {
         s.cache_max_mb = Some(mb.clamp(256, 524_288));
     }
+    if let Some(enabled)=exclusive_preview {s.exclusive_preview=enabled;}
     if let Some(dev) = audio_output_device {
         let trimmed = dev.trim().to_string();
         s.audio_output_device = if trimmed.is_empty() {
@@ -365,9 +369,17 @@ async fn scan_vault(app: AppHandle, state: State<'_, AppState>) -> Result<ScanSu
     let db = state.paths.catalog_db.clone();
     let roots = state.settings.lock().unwrap().vault_roots.clone();
     tokio::task::spawn_blocking(move || {
-        catalog::scan_vault(&db, &roots, |prog| {
+        let result=catalog::index_vault(&db, &roots, |prog| {
             let _ = app.emit("scan-progress", prog);
-        })
+        });
+        if result.is_ok(){
+            static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
+            std::thread::spawn(move||{
+                let Ok(_guard)=LOCK.lock() else{return};
+                if let Err(err)=catalog::analyze_pending(&db,&roots,|progress|{let _=app.emit("acoustic-progress",progress);}){eprintln!("{err}");}
+            });
+        }
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -381,6 +393,7 @@ fn get_categories(state: State<AppState>) -> Result<Vec<CategoryStat>, String> {
 
 #[tauri::command]
 fn create_project(
+    director_session: Option<bool>,
     title: String,
     description: Option<String>,
     sensation: Option<String>,
@@ -424,6 +437,11 @@ fn create_project(
             .map_err(|e| e.to_string())?;
     }
     *state.last_edl_bytes.lock().unwrap() = None;
+    let draft = if director_session == Some(true) {
+        audion_engine::composition::prepare(Path::new(&info.bundle_path), &info.project_id).map_err(|e|e.to_string())?;
+        Some(audion_engine::director_draft::Draft::capture(&state.paths,&info).map_err(|e|e.to_string())?)
+    } else { None };
+    *state.director_draft.lock().unwrap()=draft;
     *state.active_bundle.lock().unwrap() = Some(PathBuf::from(&info.bundle_path));
     Ok(info)
 }
@@ -432,7 +450,7 @@ fn create_project(
 /// (mklink /J), então abrir, listar e compor continuam pelo caminho de sempre.
 fn relocate_bundle(bundle: &Path, folder: &Path) -> Result<(), String> {
     fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(to)?;
+        std::fs::create_dir(to)?;
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
             let target = to.join(entry.file_name());
@@ -769,7 +787,7 @@ fn native_update_edl(edl: Edl, state: State<AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn native_play(start_sec: f64, state: State<'_, AppState>) -> Result<PreviewResult, String> {
+async fn native_play(start_sec: f64, mini_output: Option<String>, state: State<'_, AppState>) -> Result<PreviewResult, String> {
     let bundle = state
         .active_bundle
         .lock()
@@ -778,20 +796,29 @@ async fn native_play(start_sec: f64, state: State<'_, AppState>) -> Result<Previ
         .ok_or_else(|| "nenhum projeto aberto".to_string())?;
     let db = state.paths.catalog_db.clone();
     let cache_dir = state.paths.cache_dir.clone();
-    let (roots, preferred_device) = {
+    let mini = mini_output.is_some();
+    let (roots, preferred_device,exclusive) = {
         let s = state.settings.lock().unwrap();
-        (s.vault_roots.clone(), s.audio_output_device.clone())
+        match mini_output.filter(|name| !name.trim().is_empty()) {
+            Some(device) => (s.vault_roots.clone(), Some(device), false),
+            None => (s.vault_roots.clone(), s.audio_output_device.clone(), s.exclusive_preview),
+        }
     };
     let st = project::load_project_state(&state.paths, &bundle).map_err(|e| e.to_string())?;
     let edl = st.edl.ok_or_else(|| "EDL ainda não gerada".to_string())?;
     let player = Arc::clone(&state.player);
 
     tokio::task::spawn_blocking(move || {
-        player.play(edl, db, roots, cache_dir, start_sec, preferred_device)
+        player.play(edl, db, roots, cache_dir, start_sec, preferred_device,exclusive,mini)
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn native_preview_pause(paused: bool, state: State<AppState>) -> bool {
+    state.player.preview_pause(paused)
 }
 
 #[tauri::command]
@@ -874,14 +901,25 @@ async fn start_export(
     let db = state.paths.catalog_db.clone();
     let roots = state.settings.lock().unwrap().vault_roots.clone();
     let out_dir = export_dir_for(&opts, &state);
-    let cancel = Arc::clone(&state.export_cancel);
-    cancel.store(false, Ordering::Relaxed);
+    let gate=state.edl_gate.clone();
 
     let title = st.info.title.clone();
     let slug = st.info.slug.clone();
     let cover = st.info.image_path.map(PathBuf::from);
 
-    std::thread::spawn(move || {
+    let formats=[(opts.wav,"WAV"),(opts.mp3,"MP3"),(opts.m4a,"AAC")].into_iter().filter_map(|(on,name)|on.then_some(name)).collect::<Vec<_>>().join(" + ");
+    if formats.is_empty(){return Err("Selecione um formato".into())}
+    std::fs::create_dir_all(&out_dir).map_err(|e|e.to_string())?;
+    let base=slug.clone();
+    let mut slug=base.clone();
+    for index in 2.. {
+        match std::fs::create_dir(out_dir.join(&slug)){
+            Ok(())=>break,
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>slug=format!("{base}-{index}"),
+            Err(e)=>return Err(e.to_string())
+        }
+    }
+    encoder::enqueue(title.clone(),out_dir.join(&slug),formats,move |id,cancel| {
         let res = render::export_project(
             &edl,
             &title,
@@ -892,34 +930,21 @@ async fn start_export(
             &out_dir,
             &opts,
             &cancel,
-            |prog| {
-                let _ = app.emit("export-progress", prog);
-            },
+            |prog| encoder::progress(id,prog),
         );
         match res {
-            Ok(done) => {
-                // O QA do relatório passa a mostrar o loudness do arquivo exportado.
-                if let Ok(true) = project::record_export_measurement(&bundle, &edl, &done, &db, &roots) {
-                    let _ = app.emit("project-updated", ());
+            Ok(done)=>{
+                let _guard=gate.lock().unwrap();
+                if let Ok(true)=project::record_export_measurement(&bundle,&edl,&done,&db,&roots){
+                    if app.state::<AppState>().active_bundle.lock().unwrap().as_ref()==Some(&bundle){
+                        let _=app.emit("project-updated",());
+                    }
                 }
-                let _ = app.emit("export-done", done);
+                encoder::finish(id,&done);
             }
-            Err(err) => {
-                let _ = app.emit(
-                    "export-progress",
-                    render::ExportProgress {
-                        stage: "error".into(),
-                        percent: 0.0,
-                        speed_x: 0.0,
-                        eta_sec: 0.0,
-                        message: format!("Erro na exportação: {}", err),
-                    },
-                );
-            }
+            Err(err)=>encoder::fail(id,cancel.load(Ordering::Relaxed),err.to_string()),
         }
-    });
-
-    Ok(())
+    })
 }
 
 /// Salvar como → Sessão do Adobe Audition (.sesx), em segundo plano com o mesmo progresso da exportação.
@@ -1034,58 +1059,88 @@ fn spawn_composition(
     bundle: PathBuf,
     brain: Option<AiModel>,
     reseed: bool,
-) {
+) -> Result<(),String> {
+    let job=audion_engine::composition::Worker::enter(&bundle).map_err(|e|e.to_string())?;
     let paths = state.paths.clone();
     let roots = state.settings.lock().unwrap().vault_roots.clone();
     let running = Arc::clone(&state.session_running);
     let player_bg = Arc::clone(&state.player);
     let last_edl_bg = Arc::clone(&state.last_edl_bytes);
-    running.store(true, Ordering::Relaxed);
+    if running.swap(true, Ordering::AcqRel) {
+        return Err("Já existe uma criação em andamento.".into());
+    }
     std::thread::spawn(move || {
-        if reseed {
-            if let Err(e) = project::reseed_project(&bundle) {
-                post_chat(&bundle, "system", "system", "error", format!("Erro ao trocar a seed: {}", e));
+        job.run(|| {
+            if audion_engine::composition::check().is_err() { return; }
+            if reseed {
+                if let Err(e) = project::reseed_project(&bundle) {
+                    post_chat(&bundle, "system", "system", "error", format!("Erro ao trocar a seed: {}", e));
+                }
             }
-        }
-        if let Some(m) = brain.as_ref().filter(|m| ai::runtime_available(m)) {
-            post_chat(
-                &bundle,
-                "system",
-                &m.provider,
-                "thinking",
-                format!("{} está decidindo a direção deste vídeo...", m.label),
-            );
-            let _ = app.emit("project-updated", ());
-            if let Err(e) = ai_direct(&paths, &bundle, m) {
-                let _ = std::fs::remove_file(bundle.join(audion_engine::creative::AI_BRIEF_FILE));
+            if let Some(m) = brain.as_ref().filter(|m| ai::runtime_available(m)) {
+                post_chat(
+                    &bundle,
+                    "system",
+                    &m.provider,
+                    "thinking",
+                    format!("{} está decidindo a direção deste vídeo...", m.label),
+                );
+                let _ = app.emit("project-updated", ());
+                if let Err(e) = ai_direct(&paths, &bundle, m) {
+                    if audion_engine::composition::check().is_err() { return; }
+                    let _ = std::fs::remove_file(bundle.join(audion_engine::creative::AI_BRIEF_FILE));
+                    post_chat(
+                        &bundle,
+                        "system",
+                        "system",
+                        "info",
+                        format!("{} Segui com o motor interno.", e),
+                    );
+                }
+            } else if let Some(m) = brain.as_ref().filter(|m| m.runtime != "builtin" && m.runtime != "mcp_host") {
                 post_chat(
                     &bundle,
                     "system",
                     "system",
                     "info",
-                    format!("{} Segui com o motor interno.", e),
+                    format!("{} não está instalado neste PC; usei o motor interno.", m.label),
                 );
             }
-        } else if let Some(m) = brain.as_ref().filter(|m| m.runtime != "builtin" && m.runtime != "mcp_host") {
-            post_chat(
-                &bundle,
-                "system",
-                "system",
-                "info",
-                format!("{} não está instalado neste PC; usei o motor interno.", m.label),
-            );
-        }
-        let app2 = app.clone();
-        let res = project::run_team(&paths, &roots, &bundle, || {
-            let _ = app2.emit("project-updated", ());
+            let app2 = app.clone();
+            let res = project::run_team(&paths, &roots, &bundle, || {
+                let _ = app2.emit("project-updated", ());
+            });
+            if audion_engine::composition::cancelled(&bundle) { return; }
+            match res {
+                Ok(_) => sync_player_from_bundle_edl(&bundle, &last_edl_bg, &player_bg),
+                Err(err) => post_chat(&bundle, "system", "system", "error", format!("Erro na composição: {}", err)),
+            }
         });
-        match res {
-            Ok(_) => sync_player_from_bundle_edl(&bundle, &last_edl_bg, &player_bg),
-            Err(err) => post_chat(&bundle, "system", "system", "error", format!("Erro na composição: {}", err)),
+        running.store(false, Ordering::Release);
+        if !audion_engine::composition::cancelled(&bundle) {
+            let _ = app.emit("project-updated", ());
         }
-        running.store(false, Ordering::Relaxed);
-        let _ = app.emit("project-updated", ());
     });
+    Ok(())
+}
+
+#[tauri::command]
+async fn cancel_composition(project_id:String, state: State<'_,AppState>) -> Result<Option<String>,String> {
+    let bundle=state.active_bundle.lock().unwrap().clone().ok_or("Não há composição ativa.")?;
+    let target=bundle.clone();
+    let paths=state.paths.clone();
+    let draft=state.director_draft.lock().unwrap().clone();
+    let warning=tokio::task::spawn_blocking(move || -> anyhow::Result<Option<String>> {
+        let info:ProjectInfo=serde_json::from_slice(&std::fs::read(target.join("manifest.json"))?)?;
+        anyhow::ensure!(info.project_id==project_id,"O projeto ativo mudou.");
+        audion_engine::composition::cancel(&target,&project_id)?;
+        let cleanup=draft.ok_or_else(||anyhow::anyhow!("Sessão indisponível"))
+            .and_then(|d|d.discard(&paths,&target,&project_id));
+        Ok(cleanup.err().map(|e|format!("Criação cancelada. Limpeza incompleta em {}. {e}",target.display())))
+    }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+    let mut active=state.active_bundle.lock().unwrap();
+    if active.as_ref()==Some(&bundle) { *active=None; }
+    Ok(warning)
 }
 
 fn mcp_brain_prompt(info: &ProjectInfo, host: &str) -> String {
@@ -1144,7 +1199,7 @@ fn start_ai_session(app: AppHandle, state: State<AppState>) -> Result<AiSessionS
         return Ok(AiSessionStart { mode: "manual".into(), prompt: mcp_brain_prompt(&info, host) });
     }
 
-    spawn_composition(app, &state, bundle, brain, false);
+    spawn_composition(app, &state, bundle, brain, false)?;
     Ok(AiSessionStart { mode: "spawned".into(), prompt: String::new() })
 }
 
@@ -1160,7 +1215,7 @@ fn compose_internal(app: AppHandle, state: State<AppState>) -> Result<(), String
     if state.session_running.load(Ordering::Relaxed) {
         return Err("A equipe ainda está trabalhando neste projeto.".into());
     }
-    spawn_composition(app, &state, bundle, None, false);
+    spawn_composition(app, &state, bundle, None, false)?;
     Ok(())
 }
 
@@ -2067,6 +2122,11 @@ fn main() {
 
     // Suporte a execução CLI utilitária para pré-indexar o acervo ou testar composição sem abrir janela
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a=="--cli-index"){
+        let s=catalog::index_vault(&paths.catalog_db,&settings.vault_roots,|_|{}).expect("index");
+        std::fs::write(paths.catalog_db.with_file_name("index-summary.json"),serde_json::to_vec(&s).unwrap()).unwrap();
+        return;
+    }
     if args.iter().any(|a| a == "--cli-scan") {
         
         let summary = catalog::scan_vault(&paths.catalog_db, &settings.vault_roots, |p| {
@@ -2091,6 +2151,7 @@ fn main() {
         paths,
         settings: Mutex::new(settings),
         active_bundle: Mutex::new(active),
+        director_draft: Mutex::new(None),
         edl_gate: Arc::new(Mutex::new(())),
         last_edl_bytes: Arc::new(Mutex::new(initial_edl_bytes)),
         export_cancel: Arc::new(AtomicBool::new(false)),
@@ -2111,7 +2172,7 @@ fn main() {
             spawn_bundle_watcher(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(tauri::generate_handler![channel_peaks,label_session,session_snapshot,import_recording,
             translate_clip_names,
             ambient_bridge::import_ambient_wav_to_layer,
             ambient_bridge::export_project_tracks_for_ambient,
@@ -2157,6 +2218,7 @@ fn main() {
             analyze_image,
             analyze_scene_brief,
             native_play,
+            native_preview_pause,
             native_stop,
             native_seek,
             describe_image_quick,
@@ -2165,11 +2227,14 @@ fn main() {
             native_position,
             estimate_export,
             start_export,
+            encoder::encoder_jobs,
+            encoder::encoder_cancel,
             cancel_export,
             export_audition_session,
             get_ai_status,
             register_antigravity_mcp,
             start_ai_session,
+            cancel_composition,
             send_chat_message,
             stop_ai_session,
             open_path,
@@ -2197,3 +2262,42 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("erro ao executar Bruma Studio");
 }
+
+#[tauri::command]
+async fn import_recording(path:String, at:f64,state:State<'_,AppState>)->Result<(),String>{
+    let bundle=state.active_bundle.lock().unwrap().clone().ok_or("Abra um projeto.")?;
+    let paths=state.paths.clone();
+    let gate=Arc::clone(&state.edl_gate);
+    let dest=bundle.clone();
+    tokio::task::spawn_blocking(move||audion_engine::clip_bounce::import_recording(&paths,&dest,std::path::Path::new(&path),at,&gate))
+        .await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+    if state.active_bundle.lock().unwrap().as_ref()==Some(&bundle){
+        sync_player_from_bundle_edl(&bundle,&state.last_edl_bytes,&state.player);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn label_session(title:String,project_id:String,state:State<AppState>)->Result<(),String>{
+    let _lock=state.edl_gate.lock().map_err(|_|"Ocupado")?;
+    let bundle=state.active_bundle.lock().unwrap().clone().ok_or("Abra um projeto.")?;
+    let path=bundle.join("manifest.json");
+    let mut info:ProjectInfo=serde_json::from_slice(&std::fs::read(&path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if project_id!=info.project_id || title.trim().is_empty() || title.chars().count()>150{return Err("Confira o nome e o projeto aberto.".into())}
+    info.title=title.trim().into();
+    util::atomic_write(&path,&serde_json::to_vec_pretty(&info).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    project::set_active_project(&state.paths,&info).map_err(|e|e.to_string())
+}
+#[tauri::command]
+fn session_snapshot(path:String,state:State<AppState>)->Result<(),String>{
+    let bundle=state.active_bundle.lock().unwrap().clone().ok_or("Abra um projeto.")?;
+    let file=std::path::Path::new(&path);
+    if file.extension().and_then(|e|e.to_str())!=Some("json") || file.starts_with(&bundle){return Err("Escolha um .json fora da pasta do projeto".into())}
+    let bytes=std::fs::read(bundle.join("edl.json")).map_err(|e|e.to_string())?;
+    util::atomic_write(file,&bytes).map_err(|e|e.to_string())
+}
+
+
+
+#[tauri::command]
+fn channel_peaks()->Vec<[f32;2]>{mixer::take_peaks()}

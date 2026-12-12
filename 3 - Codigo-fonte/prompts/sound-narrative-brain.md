@@ -141,3 +141,8 @@ Poucas linhas, só o que importa: o que deve ficar abaixo da cama, onde cortar g
 ## Lembrete permanente
 
 Cada imagem é um lugar que nunca foi ouvido antes. Se a sua narrativa parecer com a anterior, ela está errada. Comece pelo detalhe estranho, não pelo óbvio. Leia todas as pastas do catálogo, escolha os sons que esta narrativa pede e deixe o software remontar cada um: nada de template de busca, nada de template de criação, nada de loop.
+
+## Direção temporal do Bruma
+
+Use a duração real de 1 a 11 horas. Mantenha até seis camadas simultâneas. O nível de cada evento deve ficar abaixo da chuva principal. Preserve o alvo de loudness da sensação. Dê a cada camada um id único. Para uma camada contínua, a lista opcional trechos cobre toda a camada em ordem e sem lacunas. Exemplo para uma camada de duas horas: [{"de":"00:00:00","ate":"01:00:00","origem":["00:00","00:20"]},{"de":"01:00:00","ate":"02:00:00","origem":"auto"}]. Origem usa minutos e segundos da gravação, no mínimo vinte segundos. Prefira auto se o arquivo ou o intervalo for incerto.
+Separe as entradas de camas por cinco minutos. Use entrada e saida com fade_min de 0 a 60 e curva s. Para chuva forte que começa depois da abertura, considere "entrada":{"fade_min":30,"curva":"s","precursor":"vento_1","precursor_antes_min":8,"compensar":true}. O precursor deve ser um id real. Trocas internas de intensidade levam de 3 a 15 minutos. Não peça pausas, oscilações cíclicas ou silêncios sem intenção narrativa.

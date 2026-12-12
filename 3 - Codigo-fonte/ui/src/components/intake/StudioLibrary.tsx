@@ -8,8 +8,11 @@ import { SENSATIONS } from "./sensations";
 export type SavedRainProject = { id: string; title: string; durationSeconds: number; modifiedMs: number };
 export const projectsChanged = "audion-rain-projects";
 
-export function StudioVaultPanel() {
+export function StudioVaultPanel({searchable=false}:{searchable?:boolean}={}) {
+  const [filter,setFilter]=useState<string>()
+  const normalize=(s:string)=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
   const { settings, categories, scanning, scanProgress, refreshVault, setVaultRoots, setSettingsOpen } = useStudio();
+  const shown=filter?categories.filter(c=>normalize(c.category).includes(normalize(filter.trim()))):categories
   const [error, setError] = useState("");
   const indexed = categories.reduce((total, category) => total + category.count, 0);
   const root = settings?.vault_roots[0];
@@ -22,7 +25,7 @@ export function StudioVaultPanel() {
   }
   return <section className="rain-home-card" aria-label="Acervo">
     <div className="rain-panel-head"><h3>Acervo</h3><span>Somente leitura</span></div>
-    <p className="rain-vault-path">{root || "Nenhuma pasta selecionada"}</p>
+    <p className="rain-vault-path" title={root}>{root || "Nenhuma pasta selecionada"}</p>
     <p>{indexed} gravações · {categories.length} categorias</p>
     <div className="rain-home-actions">
       <button type="button" disabled={scanning} onClick={() => void changeFolder()}>Alterar pasta</button>
@@ -30,11 +33,17 @@ export function StudioVaultPanel() {
         setError(""); void refreshVault().catch(error => setError(String(error)));
       }}>{scanning ? "Indexando…" : "Reindexar"}</button>
       <button type="button" onClick={() => setSettingsOpen(true, "library")}>Ajustes do acervo</button>
+      {searchable&&<button type="button" className="vault-search" aria-label="Buscar categorias" aria-expanded={filter!==undefined}
+        onClick={()=>setFilter(filter===undefined?'':undefined)}>
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg>
+      </button>}
     </div>
     {scanning && scanProgress && <progress aria-label="Indexando acervo" value={scanProgress.done} max={Math.max(1, scanProgress.total)} />}
     {error && <p role="alert">{error}</p>}
+    {filter!==undefined&&<input className="np-input" type="search" autoFocus placeholder="Buscar categoria" aria-label="Buscar categoria" value={filter} onChange={e=>setFilter(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setFilter(undefined)}}}/>}
+    {filter&&!shown.length&&<p role="status">Nenhuma categoria encontrada.</p>}
     <div className="rain-vault-cats" aria-label="Categorias do acervo">
-      {categories.map(category => <span key={category.category}>{category.category} <b>{category.count}</b></span>)}
+      {shown.map(category => <span key={category.category}>{category.category} <b>{category.count}</b></span>)}
     </div>
   </section>;
 }

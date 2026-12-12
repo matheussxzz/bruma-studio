@@ -122,6 +122,7 @@ pub fn decode_window_stereo(
     if duration_sec <= 0.0 {
         return Ok(Vec::new());
     }
+    crate::composition::poll()?;
     let file = File::open(path)?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
@@ -189,6 +190,7 @@ pub fn decode_window_stereo(
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
 
     loop {
+        crate::composition::poll()?;
         if out_src.len() >= needed_src_frames {
             break;
         }
@@ -256,12 +258,13 @@ pub fn decode_window_stereo(
 
     let max_out_len = ((out_src.len() as f64) * (target_sr as f64 / src_sr as f64)).round() as usize;
     let out_len = ((duration_sec * target_sr as f64).round() as usize).min(max_out_len);
-    Ok(dsp::resample_sinc_stereo(
+    dsp::resample_checked(
         &out_src,
         src_sr,
         target_sr,
         Some(out_len),
-    ))
+        crate::composition::poll,
+    )
 }
 
 pub const PROXY_SR: u32 = 48000;
@@ -269,7 +272,7 @@ pub const PROXY_MAX_SEC: f64 = 600.0;
 pub const PEAKS_BUCKETS: usize = 240;
 
 pub fn proxy_wav_path(cache_dir: &Path, clip_id: &str) -> PathBuf {
-    cache_dir.join("proxy_v3").join(format!("{}.wav", clip_id))
+    crate::director_cache::path(cache_dir,"proxy_v3",format!("{}.wav",clip_id))
 }
 
 fn legacy_proxy_wav_path(cache_dir: &Path, clip_id: &str) -> PathBuf {
@@ -277,10 +280,10 @@ fn legacy_proxy_wav_path(cache_dir: &Path, clip_id: &str) -> PathBuf {
 }
 
 pub fn peaks_json_path(cache_dir: &Path, clip_id: &str) -> PathBuf {
-    cache_dir.join("peaks").join(format!("{}.json", clip_id))
+    crate::director_cache::path(cache_dir,"peaks",format!("{}.json",clip_id))
 }
 
-fn configured_cache_max_bytes(cache_dir: &Path) -> u64 {
+pub(crate) fn configured_cache_max_bytes(cache_dir: &Path) -> u64 {
     let mb = cache_dir
         .parent()
         .map(|p| p.join("settings.json"))
@@ -309,7 +312,8 @@ pub fn ensure_proxy_wav(source_path: &Path, cache_dir: &Path, clip_id: &str) -> 
     }
 
     let frames = decode_window_stereo(source_path, 0.0, PROXY_MAX_SEC, PROXY_SR)?;
-    let tmp = dst.with_extension("wav.tmp");
+    crate::composition::check()?;
+    let tmp = dst.with_extension(format!("{}.wav.tmp",uuid::Uuid::new_v4()));
     {
         let mut w = BufWriter::with_capacity(256 * 1024, File::create(&tmp)?);
         let data_bytes = (frames.len() as u64 * 8).min(u32::MAX as u64 - 36) as u32;
@@ -329,14 +333,23 @@ pub fn ensure_proxy_wav(source_path: &Path, cache_dir: &Path, clip_id: &str) -> 
         w.write_all(b"data")?;
         w.write_all(&data_bytes.to_le_bytes())?;
 
-        for s in &frames {
-            w.write_all(&s[0].to_le_bytes())?;
-            w.write_all(&s[1].to_le_bytes())?;
+        for block in frames.chunks(16384) {
+            if let Err(err)=crate::composition::poll(){
+                drop(w);
+                let _=std::fs::remove_file(&tmp);
+                return Err(err);
+            }
+            for s in block {
+                w.write_all(&s[0].to_le_bytes())?;
+                w.write_all(&s[1].to_le_bytes())?;
+            }
         }
         w.flush()?;
     }
     std::fs::rename(&tmp, &dst)?;
-    let _ = paths::enforce_cache_lru_limit(cache_dir, configured_cache_max_bytes(cache_dir));
+    if crate::director_cache::current().is_none(){
+        let _ = paths::enforce_cache_lru_limit(cache_dir, configured_cache_max_bytes(cache_dir));
+    }
     Ok(dst)
 }
 
@@ -390,6 +403,11 @@ pub fn try_read_proxy_window(
         }
     };
     let mut f = File::open(path).ok()?;
+    read_proxy_page(&mut f,offset_sec,duration_sec,target_sr)
+}
+
+pub(crate) fn read_proxy_page(f:&mut File,offset_sec:f64,duration_sec:f64,target_sr:u32)->Option<Vec<[f32;2]>>{
+    f.seek(SeekFrom::Start(0)).ok()?;
     let mut hdr = [0u8; 44];
     f.read_exact(&mut hdr).ok()?;
     let (kind, data_bytes) = parse_proxy_header(&hdr)?;
@@ -534,6 +552,7 @@ fn compute_peaks_from_proxy(proxy_path: &Path, buckets: usize, duration_sec: f64
     let window_frames = (PROXY_SR as usize / 10).min(total_frames).max(64);
     let mut raw = vec![0u8; window_frames * frame_bytes];
     for b in 0..buckets {
+        crate::composition::poll().ok()?;
         let frac = b as f64 / buckets as f64;
         let center_frame = ((frac * duration_sec * PROXY_SR as f64).round() as usize)
             .min(total_frames.saturating_sub(window_frames));
@@ -595,6 +614,7 @@ pub fn compute_peaks_lod(
     let sample_points = buckets.min(240);
     let mut peaks = vec![0.0f32; buckets];
     for p in 0..sample_points {
+        crate::composition::poll()?;
         let t = start_sec + (p as f64 / sample_points as f64) * span;
         let peak = match decode_window_stereo(path, t, 0.12, 8000) {
             Ok(w) => w.iter().fold(0.0f32, |m, s| m.max(s[0].abs().max(s[1].abs()))),

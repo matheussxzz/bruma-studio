@@ -1,10 +1,38 @@
-Bruma Studio v1.2.0 | Windows x64 com WebView2
+Bruma Studio v2.8.0 | Windows x64 com WebView2
 Abra Bruma Studio.exe numa pasta com permissão de escrita. Extraia todo o ZIP antes de usar.
 
+Para interromper a montagem, clique em Cancelar no Diretor de som. Aguarde a mensagem Cancelando criação… desaparecer. O Bruma volta a Novo projeto com a imagem, o título, a narrativa e os ajustes da mesma sessão. Você pode editar os campos e clicar em Gerar áudio novamente. A nova geração começa do início.
+
+O cancelamento fica disponível até o início da gravação final da timeline e do histórico. Depois desse ponto, o Bruma conclui a gravação e abre o editor. A espera para parar depende da leitura de disco e da operação em andamento. As tentativas canceladas ficam fora de Projetos recentes. A preservação do formulário vale enquanto o app permanece aberto.
+
+Ao cancelar, o Bruma espera o motor parar e apaga os arquivos de trabalho da tentativa, incluindo a cópia da capa, o registro de montagem e os novos arquivos de áudio e formas de onda ainda provisórios. A imagem original, as gravações e o cache anterior são preservados. Se houver conteúdo desconhecido na pasta do projeto, ela é preservada e aparece um aviso. A limpeza vale para cancelamentos nesta versão, sem varrer pastas de versões anteriores.
+
+Ao escolher Gerar áudio, o Diretor de som mostra a operação em curso e o tempo decorrido. A barra conserva o maior percentual informado durante a composição. Ela pode permanecer parada enquanto o motor prepara gravações ou mede o volume. A etapa e o registro acompanham também novas tentativas.
+
+Em Ver progresso, alterne entre Etapas e Log. Os indicadores mostram reuso de trechos, distância criativa e volume alvo conforme os dados chegam. O alvo em LUFS orienta a mixagem. O volume integrado do arquivo completo só é conhecido depois da exportação.
+
+O editor abre automaticamente assim que o projeto tem timeline e relatório. Em caso de erro, consulte o registro e escolha Voltar ao projeto. Durante a composição, Escape e cliques fora do cartão não fecham a tela.
+
+Escolha um perfil antes de analisar a imagem para orientar a narrativa. No computador, os seis presets ficam abaixo do compositor. Em janelas de até 820 px de largura, aparecem no topo. Use as setas para mudar de sensação. A descrição indica como o som evolui. O alvo base é a referência em intensidade equilibrada. O motor ajusta esse valor conforme a intensidade da cena.
+
+Abra Ajustes → Saída de áudio → Saída do miniplayer. A lista mostra primeiro as saídas com menor bloco compartilhado previsto. Para o SteelSeries Sonar, o miniplayer solicita pelo menos 3 ms para evitar que o relógio da prévia avance rápido demais. Esse tempo exclui a transmissão sem fio, o processamento de dispositivos virtuais e o tempo até os fones. A configuração inicial acompanha a saída do editor. Neste PC, use Sonar Gaming para a prévia rápida. Evite o Sonar Chat, que apresentou desvio de tempo mesmo com blocos de 3 ms.
+
+Ao pausar um projeto recente, o Bruma conserva a sessão de áudio e a fila de amostras. Reproduzir retoma do ponto pausado. Fechar o miniplayer libera a saída. A transição dura cerca de 1 ms para suavizar o corte. A primeira abertura do projeto ainda exige preparar a mixagem.
+
 1. Em Acervo, clique em Indexar acervo. A pasta Pond5 é detectada se estiver acessível. Para mudar ou adicionar pastas, use os botões em Acervo. Deixe o Google Drive disponível até terminar a leitura inicial.
-2. Escolha uma cena ou Novo projeto, defina entre 60 e 600 minutos e descreva o ambiente. Para começar use a direção local. Os modelos externos são opcionais.
+2. Clique em Novo projeto, defina entre 1 e 660 minutos e descreva o ambiente. Para começar use a direção local. Os modelos externos são opcionais.
 3. Ouça com Espaço. Limpar som suaviza chiado e aspereza, corta subgraves residuais e ativa o tratamento de cliques. Nivelar mede trechos e ajusta o volume. Use Desfazer e Refazer para comparar.
 4. No painel Manual ajuste uma camada. Use Diretor para pedidos por texto. A equipe cria variações com histórico independente da instalação anterior. Confira as emendas antes de publicar.
 5. Exporte com Ctrl+E. Para uma sessão do Adobe Audition use Arquivo > Salvar como (.sesx). Mantenha a pasta Audio junto da sessão.
 6. Faça backup de Dados-v1 antes de atualizar. Instalação e portátil usam pastas separadas. O servidor Bruma-MCP.exe usa a mesma pasta do programa ao lado dele. Não mova só o executável.
 O programa inclui FFmpeg em pasta própria com sua licença. As gravações Pond5 ficam fora do pacote.
+
+Para criar 15 minutos, use 0 h e 15 min. Arraste uma foto para ver a capa. Use Analisar imagem para gerar sugestões. O nome acompanha o título até você informar um nome próprio.
+
+Escuta de baixa latência
+
+Em Ajustes → Saída de áudio, escolha a saída. Pare e inicie novamente a reprodução depois de mudar de dispositivo ou de modo. Durante a escuta, essa página mostra a duração do bloco, o tempo até o callback do último salto e a quantidade de amostras em falta. O contador recomeça em cada reprodução.
+
+Para usar SteelSeries Sonar - Gaming, confira no Sonar se a saída Gaming está encaminhada ao seu fone. Deixe Prévia exclusiva desmarcada. O processamento adicional e a transmissão sem fio podem acrescentar latência após a entrega ao dispositivo virtual.
+
+A opção Prévia exclusiva solicita PCM de 16 bits na taxa do dispositivo, reserva a saída para o Bruma e pode interromper outros aplicativos. É opcional e vem desativada. Se o driver recusar o formato, desmarque a opção e reinicie a reprodução. Para manter o caminho de ponto flutuante do mixer do Windows, use o modo compartilhado. O formato da exportação é escolhido separadamente.

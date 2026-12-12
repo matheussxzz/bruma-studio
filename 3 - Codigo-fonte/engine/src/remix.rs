@@ -357,12 +357,10 @@ fn weave(seg: &Segment, seed: u64, rng: &mut ChaCha8Rng) -> Vec<ResolvedSlice> {
         .filter(|&[a, b]| a.abs() > 0.01 || b.abs() > 0.01)
         .map(|[a, b]| (a.min(b), a.max(b)));
     let memory = ((span / max_len) as usize / 2).clamp(1, 8);
-    // Etapa 3: trecho casa do ato. ~80% dos pedaços saem dele e o resto da gravação
-    // inteira; abaixo de 30 s ele repetiria demais, então é ignorado. Sem casa, nada muda
-    // (nem os sorteios), e EDLs antigas tocam igual.
+    // Preserve the specified window, including 00:00–00:20 at the file boundary.
     let home = seg.home_window_sec
-        .map(|[a, b]| [a.max(lo), b.min(hi)])
-        .filter(|[a, b]| b - a >= 30.0);
+        .filter(|[a,b]|b-a>=19.999 && *a>=seg.source_start_sec && *b<=seg.source_end_sec+0.001);
+    let xfade=home.map_or(xfade,|[a,b]|xfade.min((b-a)*0.16)).min(min_len*0.45);
     let mut recent: std::collections::VecDeque<f64> = std::collections::VecDeque::with_capacity(memory);
     let mut voss = Voss1fNoise::new(seed);
     let (mut voss_prev, mut voss_next, mut voss_step) = (voss.next_sample(), voss.next_sample(), 0usize);
@@ -375,7 +373,7 @@ fn weave(seg: &Segment, seed: u64, rng: &mut ChaCha8Rng) -> Vec<ResolvedSlice> {
         let cents = cents.map_or(0.0, |(a, b)| if b > a { rng.gen_range(a..=b) * slack } else { a });
         let ratio = 2f64.powf(cents / 1200.0);
         let (from, to) = match home {
-            Some([a, b]) if rng.gen_bool(0.8) => {
+            Some([a, b]) => {
                 // Pedaço no máximo 40% da casa, para caberem pontos de partida variados.
                 len = len.min((b - a) * 0.4).max(1.0);
                 (a, b)
@@ -424,7 +422,7 @@ fn weave(seg: &Segment, seed: u64, rng: &mut ChaCha8Rng) -> Vec<ResolvedSlice> {
             source_offset_sec: offset,
             timeline_start_sec: t,
             timeline_end_sec: tl_end,
-            fade_in_sec: if first { 0.008_f64.min((tl_end - t) * 0.25) } else { xfade.min((tl_end - t) * 0.45) },
+            fade_in_sec: if first { 0.008_f64.min((tl_end - t) * 0.25) } else { xfade.min(tl_end-t) },
             fade_out_sec: if is_end { 0.008_f64.min((tl_end - t) * 0.25) } else { xfade.min((tl_end - t) * 0.45) },
             curve: CrossfadeCurve::EqualPower,
             gain_linear: util::db_to_lin(gain_db) as f32,
@@ -486,7 +484,7 @@ pub(crate) fn segment_join(a: &Segment, b: &Segment) -> Option<SegmentJoin> {
         && matches!(b.remix_mode, RemixMode::SourceLoop | RemixMode::TextureWeave)
         && left_span.min(right_span) >= 1800.0;
     if long_loops && playback_end(b) > playback_end(a) && end - start >= -0.001 && end - start <= 6.001 {
-        let overlap = requested.clamp(900.0, 1800.0).min(right_span * 0.5).min(left_span * 0.5);
+        let overlap = (if (180.0..=900.0).contains(&requested){requested}else{requested.clamp(900.0,1800.0)}).min(right_span * 0.5).min(left_span * 0.5);
         return Some(SegmentJoin { start, end: start + overlap });
     }
     if end - start > 1e-6 {
@@ -705,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn texture_weave_draws_most_pieces_from_the_home_window() {
+    fn texture_weave_draws_all_pieces_from_the_home_window() {
         let seg = Segment {
             home_window_sec: Some([60.0, 100.0]), stereo_width: Some(0.9),
             playback_trim: None, segment_id: "s".into(), source_clip_id: "c".into(),
@@ -715,13 +713,15 @@ mod tests {
             segment_seed: Some(7), slack_variation_pct: Some(60.0), micro_pitch_cents_range: None,
             micro_gain_db_range: None, perlin_intensity_mod: Some(true), automation_points: None,
         };
-        let slices = weave(&seg, 7, &mut ChaCha8Rng::seed_from_u64(7));
+        let mut slices = weave(&seg, 7, &mut ChaCha8Rng::seed_from_u64(7));
+        let map:Vec<_>=(0..90).map(|i|crate::analysis::SectionStat{start:2.*i as f64,end:2.*(i+1) as f64,
+            level_db:if (39..41).contains(&i){-90.}else{-24.},bright_db:-10.,activity:0.}).collect();
+        steady_bed(&seg,&mut slices,&map);
+        assert!(slices.iter().all(|s|s.source_offset_sec>=82. || s.source_offset_sec+(s.timeline_end_sec-s.timeline_start_sec)*s.pitch_ratio as f64<=78.001));
         let inside = slices.iter().filter(|s| s.source_offset_sec >= 60.0 && s.source_offset_sec < 100.0).count();
         let share = inside as f64 / slices.len() as f64;
-        // 80% da casa + a parte da gravação inteira que cai nela por acaso (~22% de 20%).
-        assert!((0.75..0.92).contains(&share), "fração na casa: {share}");
-        let outside = slices.iter().any(|s| s.source_offset_sec < 50.0 || s.source_offset_sec > 110.0);
-        assert!(outside, "sem pedaços de fora da casa, o ato fica repetitivo");
+        assert_eq!(share,1.);
+        assert!(slices.iter().all(|s|s.source_offset_sec+(s.timeline_end_sec-s.timeline_start_sec)*s.pitch_ratio as f64<=100.001));
     }
 
     #[test]
@@ -767,3 +767,53 @@ mod tests {
         assert_ne!(other[1].source_offset_sec, slices[1].source_offset_sec);
     }
 }
+
+// Check the source envelope before artistic automation, so requested rests stay intact.
+pub(crate) fn steady_bed(seg:&Segment, slices:&mut [ResolvedSlice],map:&[crate::analysis::SectionStat]){
+    let [lo,hi]=seg.home_window_sec.unwrap_or([seg.source_start_sec,seg.source_end_sec]);
+    let mut levels:Vec<f64>=map.iter().filter(|b|b.start>=lo && b.end<=hi && b.level_db.is_finite() && b.level_db > -65.).map(|b|b.level_db).collect();
+    if levels.len()<2{return}
+    levels.sort_by(f64::total_cmp);
+    let target=levels[levels.len()/2];
+    let floor=(target-12.).max(-52.);
+    let mut runs:Vec<(f64,f64)>=Vec::new();
+    for b in map.iter().filter(|b|b.end>lo && b.start<hi){
+        if b.level_db<floor || !b.level_db.is_finite(){continue}
+        let (a,z)=(b.start.max(lo),b.end.min(hi));
+        if let Some(prev)=runs.last_mut().filter(|p|p.1>=a){prev.1=z}else{runs.push((a,z))}
+    }
+    let blocks=|a:f64,b:f64|{
+        let i=map.partition_point(|p|p.end<=a);
+        let j=map.partition_point(|p|p.start<b);
+        &map[i..j.max(i)]
+    };
+    for (n,s) in slices.iter_mut().enumerate(){
+        let len=(s.timeline_end_sec-s.timeline_start_sec)*s.pitch_ratio as f64;
+        let score=|a:f64|{
+            let part=blocks(a,a+len);
+            if part.is_empty(){return (f64::INFINITY,target)}
+            let avg=part.iter().map(|p|p.level_db).sum::<f64>()/part.len() as f64;
+            if part.iter().any(|p|p.level_db<floor || !p.level_db.is_finite()){return (1e6,target)}
+            let worst=part.iter().map(|p|(p.level_db-target).abs()).fold(0.,f64::max);
+            (worst+(avg-target).abs(),avg)
+        };
+        let mut best=score(s.source_offset_sec);
+        if best.0>1.5 && hi-lo>len {
+            for k in 0..16 {
+                let a=lo+(hi-lo-len)*(((n*37+k*61)%257) as f64/257.);
+                let test=score(a);
+                if test.0<best.0 {best=test;s.source_offset_sec=a;}
+                if best.0<=1.5 {break}
+            }
+        }
+        if best.0>=1e6{
+            if let Some((a,z))=runs.iter().filter(|(a,z)|z-a>=len).max_by(|x,y|(x.1-x.0).total_cmp(&(y.1-y.0))){
+                s.source_offset_sec=a+(z-a-len)*(((n*97)%251) as f64/251.);
+                best=score(s.source_offset_sec);
+            }
+        }
+        let correction=(target-best.1).clamp(-4.,4.);
+        s.gain_linear*=util::db_to_lin(correction) as f32;
+    }
+}
+

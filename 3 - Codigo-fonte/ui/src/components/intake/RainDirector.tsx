@@ -1,4 +1,7 @@
-import {DirectorStage} from "../../DirectorStage"
+import {Landscape} from '../../liquid/Primitives'
+import { retimeLayers } from './retimeLayers'
+import { createPortal } from "react-dom";
+import {useDirector} from "../../DirectorStage"
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -115,23 +118,25 @@ export function applyDirection(scene: Scene, keyIndex: number, patch: Measures):
   return { ...adjusted, automation_keyframes: adjusted.automation_keyframes.map((entry, i) => i === keyIndex ? next : entry) };
 }
 
-export function RainDirector({ scene, project, revision, index, files, onChange, onUndo, canUndo, onBrief, onCompose, onCancel, projectName, location }: {
+export function RainDirector({ onVideoTitle, footer, scene, project, revision, index, files, onChange, onUndo, canUndo, onBrief, onCompose, onCancel, projectName, location }: {
   scene: Scene; project: ProjectState; revision: number; index: number; files: LibraryFile[];
   onChange: (scene: Scene, extras?: Partial<ProjectState["meta"]>) => { changed: boolean; blocked: string[]; scene: Scene; project: ProjectState };
   onUndo: () => void; canUndo: boolean; onBrief: () => void; onCompose: () => void;
   /** Pop-up Novo projeto: botão Cancelar ao lado de Gerar áudio e nome escolhido para o projeto. */
-  onCancel?: () => void; projectName?: string; location?: string;
+  onVideoTitle?: (value:string)=>void; footer?: HTMLDivElement | null; onCancel?: () => void; projectName?: string; location?: string;
 }) {
   const [tab, setTab] = useState<"chat" | "image">("image");
   const [text, setText] = useState("");
   const [chat, setChat] = useState<{ from: string; body: string }[]>([]);
   const [busy, setBusy] = useState(false);
+  const showDirector = useDirector()
   const [startingComposition, setStartingComposition] = useState(false);
   const [image, setImage] = useState<{ path: string; preview: string }>();
+  const [copiedTitle,markCopied]=useState('')
   const [title, setTitle] = useState(project.meta.videoTitle);
   const [narrative, setNarrative] = useState(project.meta.soundNarrative);
   const [error, setError] = useState("");
-  const [layerMap, setLayerMap] = useState<SoundDescription["layer_map"]>();
+  const [originalMap, setLayerMap] = useState<SoundDescription["layer_map"]>();
   // Prioridades opcionais só deste projeto (vazias por padrão). Ficam no próprio projeto:
   // abrir outro projeto traz as dele (ou nenhuma), e salvar o projeto as guarda.
   const priorities: Priorities = project.meta.priorities ?? noPriorities;
@@ -153,7 +158,9 @@ export function RainDirector({ scene, project, revision, index, files, onChange,
   const composition = useStudio(state => state.timelineComposition);
   const compositionError = useStudio(state => state.timelineCompositionError);
   const hasCatalog = useStudio(state => state.categories.some(category => category.count > 0));
-  const locked = busy || composition !== null;
+  const [loadingCover,setLoadingCover]=useState(false)
+  useEffect(()=>{onVideoTitle?.(title.trim())},[title,onVideoTitle])
+  const locked = loadingCover || busy || composition !== null;
   const sensation = SENSATIONS.find(preset => preset.id === project.meta.sensation);
   const latest = useRef({ scene, index });
   useEffect(() => { latest.current = { scene, index }; }, [scene, index]);
@@ -195,9 +202,10 @@ export function RainDirector({ scene, project, revision, index, files, onChange,
   const modelId=useStudio(s=>s.aiModels?.roles.find(r=>r.role==="descritor_imagem")?.model)
   const timing=useRef(0)
   const [estimate,eta]=useState(15)
-  const signature=JSON.stringify([priorities,scene.duration_seconds,project.meta.extraNotes,sensation?.id,modelId])
+  const layerMap = retimeLayers(originalMap,actPlan?.duration,scene.duration_seconds)
+  const signature=JSON.stringify([priorities,project.meta.extraNotes,sensation?.id,modelId])
   useEffect(()=>()=>{analysisRun.current++},[])
-  async function analyze(path: string, showPreview = false) {
+  async function analyze(path: string) {
     setBusy(true);
     setError("");
     const run = ++analysisRun.current;
@@ -210,17 +218,6 @@ export function RainDirector({ scene, project, revision, index, files, onChange,
     function measured(){const elapsed=Math.ceil((Date.now()-timing.current)/1000);localStorage.setItem(key,String(Math.max(1,Math.min(90,elapsed))))}
     let backup:Promise<void>|undefined
     try {
-      if (showPreview) {
-        const preview = await api.loadImagePreview(path);
-        if(run!==analysisRun.current)return
-        await new Promise<void>((ok,fail)=>{const img=new Image();img.onload=()=>ok();img.onerror=()=>fail(Error('Imagem inválida ou danificada.'));img.src=preview})
-        if(run!==analysisRun.current)return
-        setImage({ path, preview });
-        setTitle("");
-        setNarrative("");
-        setLayerMap(undefined);
-        setActPlan(undefined);
-      }
       // O acervo inteiro vai para a IA, com a pasta antes do nome de cada arquivo. A ordem
       // dentro de cada pasta é sorteada a cada análise e as pastas se intercalam: nenhum
       // arquivo fica sempre no topo e nenhuma pasta domina a lista.
@@ -296,9 +293,26 @@ export function RainDirector({ scene, project, revision, index, files, onChange,
     } finally { if(run===analysisRun.current)setBusy(false) }
   }
 
-  function loadImage(path: string) {
+  async function loadImage(path: string) {
     if (!/\.(png|jpg|jpeg|webp)$/i.test(path)) { setError("Escolha uma imagem PNG, JPEG ou WebP."); return; }
-    void analyze(path, true);
+    const run=++analysisRun.current
+    setLoadingCover(true)
+    setError("")
+    try {
+      const preview=await api.loadImagePreview(path)
+      const img=new Image()
+      img.src=preview
+      await img.decode()
+      if(run!==analysisRun.current)return
+      setImage({path,preview})
+      setLayerMap(undefined)
+      setActPlan(undefined)
+      setQuickPreview(false)
+      appliedVisual.current=false
+      analyzedPriorities.current=""
+      report("Imagem pronta · análise opcional")
+    } catch(cause){if(run===analysisRun.current)setError(String(cause))}
+    finally {if(run===analysisRun.current)setLoadingCover(false)}
   }
 
   const acceptDroppedImage = useEffectEvent((path: string) => loadImage(path));
@@ -337,16 +351,35 @@ export function RainDirector({ scene, project, revision, index, files, onChange,
   }
 
   async function generateAudio() {
-    if (locked || !(title.trim()||projectName) || !hasCatalog) return;
-    if(image && signature!==analyzedPriorities.current){setError('As opções mudaram. Reanalise a imagem antes de gerar.');return}
+    if (locked || !(title.trim()||projectName?.trim()) || !hasCatalog) return;
+    if(image && analyzedPriorities.current && signature!==analyzedPriorities.current){setError('As opções mudaram. Reanalise a imagem antes de gerar.');return}
     setError("");
     setBusy(true);
     setStartingComposition(true);
+    const controller = new AbortController()
+    let started!:()=>void
+    const ready = new Promise<void>(resolve=>{ started=resolve })
+    const cancel = async () => {
+      controller.abort()
+      await ready
+      const state=useStudio.getState()
+      const pending=state.timelineComposition
+      let warning:string|null=null
+      if(pending) warning=await state.cancelComposition(pending.projectId)
+      else if(state.screen==="workspace"||state.timelineCompositionError) return
+      setTitle(title)
+      setNarrative(narrative)
+      setError(warning??"")
+      showDirector(null)
+      requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('#create2 .rain-generate')?.focus({preventScroll:true}))
+    }
+    showDirector({title:projectName?.trim()||title.trim(),local:useInternalEngine, start:Date.now(),cancel});
     onCompose();
     try {
       const description = [projectName&&title.trim()?title.trim():"",compositionDescription()].filter(Boolean).join("\n");
       const imagePath = image?.path ?? project.meta.sourceImagePath;
       const eligible = layerMap ? await eligibleRecordings(title, description, imagePath) : undefined;
+      if(controller.signal.aborted)return
       const applied = layerMap && !appliedVisual.current ? applyVisual(eligible) : undefined;
       const compositionScene = applied?.scene ?? scene;
       const compositionProject = applied?.project ?? project;
@@ -370,16 +403,16 @@ export function RainDirector({ scene, project, revision, index, files, onChange,
           // Sons obrigatórios e pastas preferidas, só quando o usuário marcou algum.
           ...(hasPriorities ? { priorities } : {}),
         },
-      }, { openWhenReady: true });
-    } catch (cause) { setError(String(cause)); }
-    finally { setBusy(false); setStartingComposition(false); }
+      }, { openWhenReady: true, signal:controller.signal });
+    } catch (cause) { showDirector(prev=>prev && {...prev,error:String(cause)}); setError(String(cause)); }
+    finally { setBusy(false); setStartingComposition(false); started(); }
   }
 
   async function useInternalEngine() {
     setError("");
     setBusy(true);
     try { await composeWithInternalEngine(); }
-    catch (cause) { setError(String(cause)); }
+    catch (cause) { setError(String(cause)); throw cause; }
     finally { setBusy(false); }
   }
 
@@ -481,7 +514,7 @@ export function RainDirector({ scene, project, revision, index, files, onChange,
       <button type="button" disabled={locked} aria-pressed={tab === "image"} onClick={() => setTab("image")}>Designer Visual</button>
       <button type="button" disabled={locked} aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>Chat Diretor</button>
     </div>
-    {(composition || startingComposition) ? <DirectorStage title={projectName||title} waiting={composition?.waitingForMcp} local={()=>void useInternalEngine()}/> : tab === "chat" ? <>
+    {(composition || startingComposition) ? null : tab === "chat" ? <>
       {busy && <StudioWorkStatus title="Editando o ato" detail="Aplicando seu pedido à cena." />}
       <div className="rain-chat" aria-live="polite">{chat.length ? chat.map((item, i) => <p key={i}><strong>{item.from}</strong><span>{item.body}</span></p>) : <p>Descreva o ajuste que quer ouvir no ato selecionado.</p>}</div>
       <div className="rain-chat-quick">{["Mais trovoadas", "Chuva mais abafada", "Garoa para dormir"].map(prompt => <button key={prompt} type="button" disabled={busy} onClick={() => void send(prompt)}>{prompt}</button>)}</div>
@@ -501,43 +534,45 @@ export function RainDirector({ scene, project, revision, index, files, onChange,
             if (typeof file === "string") loadImage(file);
           } catch (cause) { setError(String(cause)); }
         }}>
-        {image ? <>
-          <img src={image.preview} alt="Imagem de referência da cena" />
-          {!busy && <span className="rain-image-swap">Trocar imagem</span>}
-        </> : <>
-          <i className="rain-image-orb"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="6" width="24" height="20" rx="3.5" /><circle cx="11.5" cy="13" r="2.4" /><path d="M5 23l7-7 5 5 3.5-3.5L27 24" /></svg></i>
-          <strong>Solte a imagem da cena aqui</strong>
-          <span>PNG, JPEG ou WebP · título e narrativa automáticos</span>
-          <em className="rain-image-pick">Escolher imagem</em>
+        {image?<><img src={image.preview} alt="Imagem de referência da cena"/><span className="swap-label">Trocar imagem</span></>:<>
+          <Landscape/><strong>Comece com uma cena.</strong>
+          <span>Solte uma imagem aqui para analisar</span>
+          <em>Escolher imagem</em>
         </>}
       </button>
       {busy ? <ol className="rain-steps" aria-live="polite">
         <li data-state="done">Imagem recebida</li>
         <li data-state={quickPreview ? "done" : "active"}>Título e narrativa <small>{quickPreview ? "pronto" : <Elapsed hint="estimativa" estimate={estimate} />}</small></li>
         <li data-state={quickPreview ? "active" : "wait"}>Mapa de camadas <small>{quickPreview ? <Elapsed hint="cerca de 1,5 min" /> : "cerca de 1,5 min"}</small></li>
-      </ol> : image && <button type="button" className="rain-reanalyze" disabled={locked} onClick={() => void analyze(image.path)}>Reanalisar imagem</button>}
-      {image&&<div className="scene-actions"><span className="scene-status" role="status">{status}{!busy&&signature!==analyzedPriorities.current?' · Reanalise para atualizar as escolhas.':''}</span>
-      <button type="button" onClick={()=>{analysisRun.current++;setBusy(false);setImage(undefined);setLayerMap(undefined);setActPlan(undefined);setQuickPreview(false);setTitle('');setNarrative('');report('');setError('');onChange(scene,{sourceImagePath:undefined,soundNarrative:''})}}>Remover imagem</button></div>}
+      </ol> : image && <button type="button" className="rain-reanalyze" disabled={locked} onClick={() => void analyze(image.path)}>{analyzedPriorities.current?"Reanalisar imagem":"Analisar imagem"}</button>}
+      {image&&<div className="scene-actions"><span className="scene-status" role="status">{status}{!busy&&!!analyzedPriorities.current&&signature!==analyzedPriorities.current?' · Reanalise para atualizar as escolhas.':''}</span>
+      <button type="button" onClick={()=>{analysisRun.current++;setBusy(false);setImage(undefined);setLayerMap(undefined);setActPlan(undefined);setQuickPreview(false);analyzedPriorities.current='';report('');setError('');onChange({...scene,project_title:title},{sourceImagePath:undefined,soundNarrative:narrative})}}>Remover imagem</button></div>}
       <RainPriorities files={files} value={priorities} disabled={locked} onChange={setPriorities}
         stale={!!layerMap && analyzedPriorities.current !== "" && analyzedPriorities.current !== signature} />
-      <label className="rain-title-field"><span>Título do vídeo <small>{Array.from(title).length}/100</small></span>
-        <textarea disabled={locked} rows={3} value={title} placeholder="O título aparece aqui logo depois da imagem."
+      <div className="composer-box"><label className="rain-title-field"><span>Título do vídeo <small>{Array.from(title).length}/100</small></span>
+        <textarea disabled={locked} rows={3} value={title} placeholder="Digite o título ou clique em Analisar imagem."
           onChange={event => setTitle(Array.from(event.target.value.replace(/\n/g, " ")).slice(0, 100).join(""))} /></label>
       <label>Narrativa sonora<textarea placeholder="Descreva onde o ouvinte está, o que se ouve e como a chuva evolui." disabled={locked} rows={3} value={narrative} onChange={event => setNarrative(event.target.value)} /></label>
-      {layerMap && <details><summary>Mapa de camadas</summary><textarea aria-label="Mapa de camadas em JSON" rows={8} readOnly value={JSON.stringify(layerMap, null, 2)} /></details>}
+      {layerMap && <details><summary>Mapa de camadas</summary>
+        {layerMap.camadas.map((layer,i)=>layer.tipo==="evento"?null:<PeriodEditor key={[i,layer.som,layer.arquivo,scene.duration_seconds].join("|")} layer={layer} save={trechos=>{
+          setLayerMap({...layerMap,camadas:layerMap.camadas.map((l,j)=>i===j?{...l,trechos}:l)})
+          setActPlan(prev=>prev?{duration:scene.duration_seconds,starts:prev.starts.map(t=>t*scene.duration_seconds/prev.duration)}:prev)
+          appliedVisual.current=false
+        }}/>)}
+        <textarea aria-label="Mapa de camadas em JSON" rows={8} readOnly value={JSON.stringify(layerMap, null, 2)} /></details>}
       <div className="rain-chat-quick">
-        <button type="button" disabled={!title} onClick={() => void navigator.clipboard.writeText(title)}>Copiar título</button>
+        <button type="button" disabled={!title} onClick={() => void navigator.clipboard.writeText(title).then(()=>markCopied(title)).catch(e=>setError(String(e)))}>{title&&copiedTitle===title?"Copiado ✓":"Copiar título"}</button>
         <button type="button" disabled={locked || (!title && !narrative)} onClick={() => void applyCurrentVisual()}>Aplicar à cena</button>
       </div>
-      <div className="rain-generate">
-        <button type="button" className="rain-primary" disabled={locked || !(title.trim()||projectName) || !hasCatalog} onClick={() => void generateAudio()}>
+      </div>{placeActions(footer, <div className="rain-generate">
+        <button type="button" className="rain-primary" aria-label="Gerar áudio" title="Gerar áudio" disabled={locked || !(title.trim()||projectName) || !hasCatalog} onClick={() => void generateAudio()}>
           Gerar áudio
         </button>
         {onCancel && <button type="button" className="np-cancel" onClick={onCancel}>Cancelar</button>}
-        <p>{hasCatalog ? "As faixas poderão ser editadas depois." : "Configure e indexe o acervo para gerar áudio."}</p>
-      </div>
+        <p role={error||compositionError?"alert":"status"}>{error||compositionError||(!hasCatalog ? "Indexe o acervo para liberar a geração." : busy ? "Analisando a imagem…" : !(title.trim() || projectName?.trim()) ? "Informe o título ou o nome do projeto." : "Você poderá editar as faixas depois.")}</p>
+      </div>)}
     </>}
-    {(error || compositionError) && <p role="alert">{error || compositionError}</p>}
+    {!footer && (error || compositionError) && <p role="alert">{error || compositionError}</p>}
   </aside>;
 }
 
@@ -546,4 +581,34 @@ function Elapsed({ hint,estimate }: { hint: string;estimate?:number }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => { const id = window.setInterval(() => setSeconds(value => value + 1), 1000); return () => window.clearInterval(id); }, []);
   return <span className="rain-elapsed"><b>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</b> · {estimate?(seconds<estimate?"≈ "+(estimate-seconds)+" s restantes":"ainda analisando…"):hint}</span>;
+}
+
+function placeActions(target: HTMLElement | null | undefined, actions: React.ReactElement) {
+  return target ? createPortal(actions, target) : actions
+}
+function PeriodEditor({layer,save}:{layer:NonNullable<SoundDescription["layer_map"]>["camadas"][number];save:(t:NonNullable<typeof layer.trechos>)=>void}){
+  const [text,setText]=useState(JSON.stringify(layer.trechos??[],null,2))
+  const [notice,setNotice]=useState("")
+  function apply(){
+    try{
+      const periods=JSON.parse(text)
+      const seconds=(x:unknown)=>typeof x==="string"&&/^(?:\d+:)?\d{1,2}:[0-5]\d$/.test(x)?x.split(":").reduce((a,b)=>60*a+Number(b),0):NaN
+      if(!Array.isArray(periods)||periods.length>128) throw Error()
+      let cursor=layer.inicio??"00:00:00"
+      for(const p of periods){
+        if(p.de!==cursor||!/^\d+:[0-5]\d:[0-5]\d$/.test(p.ate)||!(seconds(p.ate)>seconds(cursor)))throw Error()
+        if(p.origem!=="auto"&&!(Array.isArray(p.origem)&&p.origem.length===2&&seconds(p.origem[1])-seconds(p.origem[0])>=20))throw Error()
+        cursor=p.ate
+      }
+      if(periods.length&&layer.fim&&cursor!==layer.fim)throw Error()
+      save(periods)
+      setNotice("Trechos aplicados.")
+    }catch{setNotice("Confira o formato, a sequência dos horários e o mínimo de 20 s na origem.")}
+  }
+  return <details><summary>{layer.som} · {layer.inicio} — {layer.fim}</summary>
+    <small>Preencha a camada inteira em sequência. Use [] para seleção automática.</small>
+    <textarea aria-label={"Trechos de "+layer.som} rows={6} value={text} onChange={e=>{setText(e.target.value);setNotice("")}}/>
+    <button type="button" onClick={()=>setText(JSON.stringify([{de:layer.inicio??"00:00:00",ate:layer.fim,origem:["0:00","0:20"]}],null,2))}>Exemplo de 20 s</button>
+    <button type="button" onClick={apply}>Aplicar trechos</button><span role="status">{notice}</span>
+  </details>
 }

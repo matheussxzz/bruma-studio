@@ -1,0 +1,14 @@
+handle=3738760
+min=False max=False
+initial [
+  '',
+  'Adormeça profundamente com chuva forte e trovões distantes na boca de uma caverna de pedra à noite'
+]
+EDL 36000 9 48000
+baseline {"t":1797060789299,"pos":2.111999999999999,"loss":0,"hidden":false,"anim":7,"events":[]}
+handle=3738760
+min=True max=False
+sample {"t":1797060799475,"pos":12.291999999999783,"loss":0,"hidden":false,"anim":0,"events":[[true,1797060790169,[],0],[true,1797060793116,[],0]]}
+handle=3738760
+min=False max=True
+sample {"t":1797060802639,"pos":15.451999999999716,"loss":0,"hidden":false,"anim":9,"events":[[true,1797060790169,[],0],[true,1797060793116,[],0],[false,1797060800323,[],0]]}

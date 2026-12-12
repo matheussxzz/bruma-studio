@@ -352,7 +352,7 @@ export function createStudioWorkScene(host: HTMLElement, onContextLoss?: () => v
   }
   function updateLoop() {
     lastFrame = undefined;
-    renderer.setAnimationLoop(!lost && requested && visible && !document.hidden ? frame : null);
+    renderer.setAnimationLoop(!lost && requested && visible && !document.hidden && !document.documentElement.classList.contains('window-minimized') ? frame : null);
   }
   function resize() {
     const w = Math.max(1, host.clientWidth);
@@ -386,6 +386,7 @@ export function createStudioWorkScene(host: HTMLElement, onContextLoss?: () => v
   });
   visibility.observe(host);
   document.addEventListener("visibilitychange", updateLoop);
+  document.addEventListener("bruma-window-visibility", updateLoop);
   motion.addEventListener("change", changeMotion);
   resize();
 
@@ -404,6 +405,7 @@ export function createStudioWorkScene(host: HTMLElement, onContextLoss?: () => v
       sizeObserver.disconnect();
       visibility.disconnect();
       document.removeEventListener("visibilitychange", updateLoop);
+      document.removeEventListener("bruma-window-visibility", updateLoop);
       motion.removeEventListener("change", changeMotion);
       renderer.domElement.removeEventListener("webglcontextlost", contextLost);
       for (const geometry of geometries) geometry.dispose();

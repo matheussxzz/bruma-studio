@@ -561,7 +561,7 @@ export function RainScorePanel({ onBack, initialId, mix, newProject, onNewDone, 
         if (name && name !== "Sem título") update({ ...scene, project_title: name });
         onNewDone?.(true);
       }}>
-      {cancel => <RainDirector scene={scene} project={project} revision={revision} index={selection} files={files} onChange={(next, extras) => {
+      {(cancel,footer) => <RainDirector footer={footer} scene={scene} project={project} revision={revision} index={selection} files={files} onChange={(next, extras) => {
         const result = store.editScene(next, "ai", extras);
         if (result.changed) setSamples([]);
         const applied = store.getSnapshot().project;

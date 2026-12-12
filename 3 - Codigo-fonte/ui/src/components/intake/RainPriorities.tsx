@@ -1,3 +1,4 @@
+import {Fold} from '../../liquid/Primitives'
 import { useMemo, useState } from "react";
 import type { LibraryFile } from "./rainAgentTools";
 import type { PinRole, Priorities } from "./rainScoreModel";
@@ -54,8 +55,7 @@ export function RainPriorities({ files, value, onChange, disabled, stale }: {
     onChange({ ...value, folders });
   }
 
-  return <details className="rain-priorities" open={count > 0 || undefined}>
-    <summary>Prioridades (opcional){count ? ` · ${count}` : ""}</summary>
+  return <div className="rain-priorities"><Fold label={<>Prioridades (opcional){count ? ` · ${count}` : ""}</>}>
     <p className="rain-priorities-hint">Valem só neste projeto. Sem nada marcado, a IA escolhe livremente no acervo inteiro.</p>
     {stale && <p className="rain-priorities-hint" role="status">Mudou depois da análise: o áudio já respeita as prioridades, mas reanalise a imagem para a narrativa ser montada em volta delas.</p>}
 
@@ -100,5 +100,5 @@ export function RainPriorities({ files, value, onChange, disabled, stale }: {
       </div>
     </fieldset>
     {count > 0 && <button type="button" className="rain-priority-clear" disabled={disabled} onClick={() => onChange({ folders: [], pinned: [] })}>Limpar prioridades</button>}
-  </details>;
+  </Fold></div>;
 }

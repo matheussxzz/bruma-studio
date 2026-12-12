@@ -1,0 +1,133 @@
+/* Palco do Diretor. Só o cartão filtra o fundo. */
+#load2 {
+ --ink:#effafa;--muted:#b0c7cb;--accent:#50f4dd;--line:#eefaff21;--wash:#ecfaff0e;
+ --surface:linear-gradient(150deg,#eaffff1a,transparent 45%,#14ddc70b),rgba(19,41,44,calc(.4 + var(--glass-opacity)*.6));
+ --base:#051317;--inner:#00101583;--dots:#88f0f843;
+ position:fixed;inset:0;margin:0;padding:16px 0;border:none;border-radius:0;
+ width:100%;height:100%;max-width:none;max-height:none;overflow:auto;overscroll-behavior:contain;
+ color:var(--ink);font:14px/1.42 var(--font-ui);font-variant-numeric:tabular-nums;
+ background:var(--base);backdrop-filter:none;box-shadow:none;isolation:isolate;
+}
+#load2[open]{display:flex;flex-direction:column}
+#load2::backdrop{background:transparent}
+html[data-theme=light] #load2{
+ --ink:#132d3a;--muted:#405e69;--accent:#006c67;--line:#16406124;--wash:#28597b0d;
+ --surface:linear-gradient(145deg,#ffffffd8,#f4fbff9e);--base:#e4f3fa;--inner:#f8fcff96;--dots:#32679738
+}
+#load2[data-state=error]{--accent:#ff9a8e;--base:#201419;--dots:#ffa59835}
+html[data-theme=light] #load2[data-state=error]{--accent:#a02937;--base:#f9e8eb}
+#load2 .ds-sky,#load2 .ds-rain{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;z-index:-2;pointer-events:none}
+#load2 .ds-sky i{position:absolute;inset:-9%;transition:opacity 1.3s;animation:dsDrift 17s ease-in-out infinite alternate;
+ background:radial-gradient(ellipse at 12% 45%,#365cd76b,transparent 56%),radial-gradient(ellipse at 95% 80%,#086da474,transparent 58%)}
+#load2 .ds-sky i+i{animation-direction:alternate-reverse;background:radial-gradient(ellipse at 36% 88%,#00af8b4f,transparent 62%),radial-gradient(ellipse at 9% 25%,#06acbf3a,transparent 48%)}
+#load2 .ds-sky:after{content:'';position:absolute;inset:0;background:radial-gradient(var(--dots) 1px,transparent 1.25px) center/16px 16px;mask-image:radial-gradient(ellipse,#000 48%,#0004)}
+#load2 .ds-card{width:min(662px,100% - 32px);margin:auto;position:relative;flex:none;padding:30px 32px 26px;border-radius:30px;
+ background:var(--surface);backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+ box-shadow:inset 0 1px 0 #fff3,inset 0 0 0 1px var(--line),0 28px 78px #0003,0 7px 20px #0002;animation:dsEnter .3s cubic-bezier(.18,.84,.34,1.08)}
+#load2 .ds-rim,#load2 .ds-glint{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
+#load2 .ds-rim{padding:1px;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
+#load2 .ds-rim:before,#load2 .ds-icon:before{content:'';position:absolute;left:50%;top:50%;width:200%;aspect-ratio:1;translate:-50% -50%;background:conic-gradient(transparent,var(--accent),transparent 33%,#6276ff99,transparent 60%,#ffffffb0,transparent 84%);animation:dsSpin 12s linear infinite}
+#load2 .ds-glint:before{content:'';position:absolute;left:50%;top:50%;margin:-205px;width:410px;height:410px;background:radial-gradient(#fff1,transparent 69%);transform:translate3d(var(--mx,0px),var(--my,0px),0)}
+html[data-shine=false] #load2 .ds-glint{display:none}
+#load2 header{gap:18px;position:relative}
+#load2 .ds-icon{flex:none;width:62px;height:62px;border-radius:18px;position:relative;isolation:isolate;display:grid;place-items:center;overflow:hidden;box-shadow:0 7px 26px #2167ff69,0 -4px 24px #12fbea34}
+#load2 .ds-icon:before{background:conic-gradient(#27ddca,#008ffb,#3838fe,#0467d2,#27ddca);animation:dsLiquid 4s ease-in-out infinite alternate}
+#load2 .ds-icon:after{content:'';position:absolute;inset:2px 5px 38%;background:linear-gradient(#fff9,transparent 90%);border-radius:50%;z-index:-1}
+#load2 .ds-icon:before{z-index:-2}
+#load2 .ds-bars{display:flex;align-items:center;gap:2.5px;transition:opacity .16s,transform .16s}
+#load2 .ds-bars i{background:white;width:3px;border-radius:2px;box-shadow:0 0 6px #fff7;animation:dsBeat .75s ease-in-out infinite alternate}
+#load2 .ds-name{min-width:0}
+#load2 .ds-name>div:first-child{font-size:13px;font-weight:620;color:var(--muted);display:flex;align-items:center;gap:8px}
+#load2 .ds-name i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 26%,transparent);animation:dsPulse 1.3s infinite alternate}
+#load2 h1{font-size:clamp(21px,3.4vw,29px);font-weight:640;line-height:1.15;letter-spacing:-.042em;animation:dsIn .24s ease-out}
+#load2 header time{align-self:flex-start;margin-top:5px;color:var(--muted);font-weight:620}
+#load2 p{color:var(--muted);font-size:15px;line-height:1.5;margin:21px 0 26px;max-width:52ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+#load2 .ds-track{display:flex;gap:7px}
+#load2 .ds-track>div{position:relative;flex:1;min-width:0;border-radius:10px;height:7px;background:color-mix(in srgb,var(--ink) 12%,transparent);box-shadow:inset 0 1px 2px #0002}
+#load2 .ds-track b{display:block;position:absolute;inset:0;border-radius:inherit;background:linear-gradient(105deg,#02cde9,var(--accent));box-shadow:inset 0 1px #fffb,0 0 11px #00edd434;transform-origin:left;transition:transform .28s ease-out;overflow:hidden}
+#load2 .active b:after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent,#fffc,transparent);animation:dsSweep 1.4s infinite}
+#load2 .ds-track>div:before{content:attr(data-tip);display:none;position:absolute;bottom:15px;background:var(--ink);color:var(--base);font-size:12px;padding:6px 10px;width:max-content;max-width:min(215px,40vw);border-radius:10px;z-index:1}
+#load2 .ds-track>div:nth-child(n+5):before{right:0}
+#load2 .ds-track>div:is(:hover,:focus-visible):before{display:block}
+#load2 .ds-status{display:flex;gap:10px;align-items:baseline;color:var(--accent);margin:17px 0 24px;font-weight:650}
+#load2 .ds-status div{font-weight:470;color:var(--muted);overflow-wrap:anywhere;flex:1;animation:dsIn .2s}
+#load2 .ds-status strong{white-space:nowrap}
+#load2 button{display:inline-flex;align-items:center;gap:9px;color:var(--ink);padding:9px 15px;font-size:13px;font-weight:600;background:var(--wash);border:1px solid var(--line);border-radius:9999px;transition:transform .16s,background .16s}
+#load2 button:hover,#load2 button[aria-pressed=true]{background:color-mix(in srgb,var(--ink) 13%,transparent)}
+#load2 button:active{transform:scale(.975)}
+#load2 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#load2 .ds-actions{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#load2 svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s}
+#load2 [aria-expanded=true] svg{transform:rotate(90deg)}
+#load2 .ds-manual{margin-bottom:16px;overflow-wrap:anywhere}
+#load2 textarea{display:block;width:100%;margin-bottom:10px;background:var(--inner);color:inherit;border-radius:12px;border:1px solid var(--line);padding:10px}
+#ds-details{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .26s cubic-bezier(.2,.8,.3,1),opacity .2s}
+#ds-details[inert]{grid-template-rows:0fr;opacity:0}
+#ds-details>div{overflow:hidden;min-height:0}
+#load2 .ds-panel{margin-top:18px;background:var(--inner);border:1px solid var(--line);border-radius:19px;padding:13px 15px}
+#load2 .ds-wave{display:block;width:100%;height:36px;margin-bottom:10px;background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat}
+#load2 .ds-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#load2 .ds-stats div{color:var(--muted);font-size:11px;background:var(--wash);border:1px solid var(--line);border-radius:11px;padding:7px 10px}
+#load2 .ds-stats b{display:block;font-size:13px;color:var(--ink)}
+#load2 .ds-switch{display:flex;width:fit-content;border-radius:24px;background:var(--wash);margin:12px 0;padding:2px}
+#load2 .ds-switch button{padding:4px 14px;font-size:12px;border-color:transparent;background-color:transparent}
+#load2 .ds-switch button[aria-pressed=true]{background:var(--line)}
+#load2 .ds-list{position:relative;max-height:clamp(150px,calc(100dvh - 535px),250px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;color:var(--muted);font-size:13px}
+#load2 .ds-item{display:grid;grid-template-columns:18px 1fr auto;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;opacity:.62}
+#load2 .ds-item:is([data-past=true],[aria-current]){opacity:1;color:var(--ink)}
+#load2 .ds-item i{border:1px solid currentColor;border-radius:50%;width:14px;height:14px;text-align:center;line-height:12px;font:normal 10px/12px var(--font-ui)}
+#load2 .ds-item[aria-current]{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+#load2 .ds-item[aria-current] i,#load2 .ds-item[data-past=true] i,#load2 .ds-item[aria-current] time{color:var(--accent)}
+#load2[data-state=running] .ds-item[aria-current] i{border-right-color:transparent;animation:dsSpin .85s linear infinite}
+#load2 .ds-item small,#load2 .ds-line b,#load2 footer{display:block;font-size:11.5px;font-weight:450;color:var(--muted);line-height:1.4}
+#load2 .ds-item time{font-size:11px}
+#load2 .ds-line{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 4px;border-bottom:1px solid var(--line);font:12px/1.55 var(--font-mono)}
+#load2 footer{text-align:center;border-top:1px solid var(--line);margin-top:12px;padding-top:9px}
+#load2:is([data-state=done],[data-state=error]) .ds-bars{opacity:0;transform:scaleY(0)}
+#load2 .ds-icon svg{position:absolute;width:36px;color:white;stroke-width:3;stroke-dasharray:40;animation:dsDraw .3s ease-out both}
+#load2[data-state=done] .ds-icon:before{width:100%;border-radius:inherit}
+#load2[data-state=done] .ds-icon{overflow:visible}
+#load2[data-state=done] .ds-icon:after{inset:0;background:transparent;border:1px solid var(--accent);border-radius:inherit;animation:dsRipple .46s ease-out both}
+#load2[data-state=error] .ds-icon:before{background:#ce4e57}
+#load2:not([data-state=running]) :is(.ds-bars i,.ds-name i,.ds-sky i,.ds-rim:before,.ds-icon:before,.active b:after){animation:none}
+html.window-minimized #load2 *,html.window-minimized #load2 ::before,html.window-minimized #load2 ::after{animation-play-state:paused!important}
+#load2 .ds-task{display:block;color:var(--ink);font-weight:540;margin-bottom:3px}
+#load2 .ds-item small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+#load2 .ds-item>div{min-width:0}
+#load2 .ds-card{box-sizing:border-box}
+#load2 .ds-icon svg{height:36px}
+@media(max-height:780px){
+ #load2{padding:10px 0}
+ #load2 .ds-card:has(#ds-details:not([inert])){padding-block:18px}
+ #load2 .ds-card:has(#ds-details:not([inert])) p{margin:12px 0 16px}
+ #load2 .ds-status{margin:12px 0 15px}
+ #load2 .ds-panel{margin-top:11px;padding-block:9px}
+ #load2 .ds-wave{margin-bottom:4px}
+ #load2 .ds-switch{margin:7px 0}
+}
+html.reduced-transparency #load2 .ds-card{backdrop-filter:none;background:var(--chrome-bg-strong)}
+@media(prefers-reduced-transparency:reduce){#load2 .ds-card{backdrop-filter:none;background:var(--chrome-bg-strong)}}
+@media(prefers-reduced-motion:reduce){#load2 *,#load2 ::before,#load2 ::after{transition:none!important;animation:none!important}}
+@media(max-width:530px){
+ #load2 .ds-card{padding:22px 17px}#load2 header{gap:10px}#load2 .ds-icon{width:44px;height:44px;border-radius:14px}
+ #load2 .ds-bars{scale:.7}#load2 .ds-stats div{padding:6px;font-size:10px}#load2 .ds-panel{padding:9px}
+ #load2 .ds-stats b{font-size:11px}#load2 h1{font-size:19px}#load2 .ds-track{gap:4px}
+}
+@keyframes dsEnter{from{opacity:0;transform:translateY(12px) scale(.965)}}
+@keyframes dsIn{from{opacity:0;transform:translateY(4px)}}
+@keyframes dsSpin{to{transform:rotate(360deg)}}
+@keyframes dsLiquid{from{transform:rotate(-35deg)}to{transform:rotate(40deg)}}
+@keyframes dsBeat{from{transform:scaleY(.42)}to{transform:scaleY(1.16)}}
+@keyframes dsPulse{to{opacity:.54}}
+@keyframes dsSweep{from{transform:translateX(-100%)}to{transform:translateX(110%)}}
+@keyframes dsDrift{to{transform:translate3d(5%,-6%,0)}}
+@keyframes dsDraw{from{stroke-dashoffset:40}}
+@keyframes dsRipple{to{transform:scale(1.6);opacity:0}}
+#load2 .ds-item[data-warning=true] i{color:#f6ad60}
+html[data-theme=light] #load2 .ds-item[data-warning=true] i{color:#994f00}
+
+#load2 .ds-cancel{background:transparent;color:var(--muted);border-color:transparent;min-width:94px;justify-content:center}
+#load2 .ds-cancel:hover:not(:disabled){color:var(--ink);background:var(--wash);border-color:var(--line)}
+#load2 .ds-cancel:disabled{cursor:wait}
+#load2 .ds-notice{color:var(--ink);padding:9px 12px;margin-bottom:12px;border-radius:12px;background:var(--wash)}
+#load2[data-state=cancelling]{--accent:var(--muted)}

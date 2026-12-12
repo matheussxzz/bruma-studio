@@ -1,0 +1,106 @@
+36000 9
+{
+  seek_callback_us: 10840,
+  seek_ready_us: 1742,
+  output_period_us: 10000,
+  seek_cache_hit: false,
+  underrun_frames: 0,
+  is_playing: true,
+  position_sec: 32400.148864462186,
+  peak_l: 0,
+  peak_r: 0,
+  rms_l: 0,
+  rms_r: 0,
+  momentary_lufs: -70
+}
+jump 0 false 1742 10840 10000 0
+jump 1 true 28 377 10000 0
+jump 2 true 155 292 10000 0
+jump 3 true 228 10769 10000 0
+jump 4 true 212 5081 10000 0
+jump 5 true 294 1899 10000 0
+jump 6 true 465 4361 10000 0
+jump 7 true 427 6983 10000 0
+jump 8 true 403 3642 10000 0
+jump 9 true 458 2012 10000 0
+jump 10 true 463 2048 10000 0
+jump 11 true 265 5307 10000 0
+jump 12 true 487 7859 10000 0
+jump 13 true 72 4511 10000 0
+jump 14 true 91 7036 10000 0
+jump 15 true 552 3854 10000 0
+jump 16 true 451 6193 10000 0
+jump 17 true 504 8588 10000 0
+jump 18 true 477 5383 10000 0
+jump 19 true 364 7956 10000 0
+jump 20 true 159 4566 10000 0
+jump 21 true 169 7094 10000 0
+jump 22 true 400 9494 10000 0
+jump 23 true 425 6219 10000 0
+jump 24 true 151 6578 10000 0
+jump 25 true 144 1386 10000 0
+jump 26 true 252 7624 10000 0
+jump 27 true 301 519 10000 0
+jump 28 true 152 7188 10000 0
+jump 29 true 16 9503 10000 0
+jump 30 false 1952 2066 10000 0
+jump 31 false 2391 8722 10000 0
+jump 32 false 2445 11335 10000 0
+jump 33 false 2315 3831 10000 0
+jump 34 false 2022 10453 10000 0
+jump 35 false 2017 2972 10000 0
+jump 36 false 2318 9634 10000 0
+jump 37 false 2137 2197 10000 0
+jump 38 false 2000 4629 10000 0
+jump 39 false 2002 11303 10000 0
+jump 40 false 2205 11381 10000 0
+jump 41 false 2284 9885 10000 0
+jump 42 false 2029 8717 10000 0
+jump 43 false 2008 5192 10000 0
+jump 44 false 1948 8027 10000 0
+jump 45 false 2188 4715 10000 0
+jump 46 false 2280 7096 10000 0
+jump 47 false 1928 9687 10000 0
+jump 48 false 2306 6252 10000 0
+jump 49 false 2483 6211 10000 0
+jump 50 false 2365 5510 10000 0
+jump 51 false 1965 3944 10000 0
+jump 52 false 2425 7207 10000 0
+jump 53 false 1742 11557 10000 0
+jump 54 false 1981 9528 10000 0
+jump 55 false 2522 12058 10000 0
+jump 56 false 1982 4538 10000 0
+jump 57 false 2000 11323 10000 0
+jump 58 false 2139 3615 10000 0
+jump 59 false 2038 10542 10000 0
+before-stress {
+  seek_callback_us: 10542,
+  seek_ready_us: 2038,
+  output_period_us: 10000,
+  seek_cache_hit: false,
+  underrun_frames: 0,
+  is_playing: true,
+  position_sec: 24879.748928052304,
+  peak_l: 0,
+  peak_r: 0,
+  rms_l: 0,
+  rms_r: 0,
+  momentary_lufs: -70
+}
+stress {
+  seek_callback_us: 1290,
+  seek_ready_us: 516,
+  output_period_us: 10000,
+  seek_cache_hit: true,
+  underrun_frames: 0,
+  is_playing: true,
+  position_sec: 34201.09943223133,
+  peak_l: 0,
+  peak_r: 0,
+  rms_l: 0,
+  rms_r: 0,
+  momentary_lufs: -70
+}
+ready [16,28,72,91,144,151,152,155,159,169,212,228,252,265,294,301,364,400,403,425,427,451,458,463,465,477,487,504,552,1742,1742,1928,1948,1952,1965,1981,1982,2000,2000,2002,2008,2017,2022,2029,2038,2137,2139,2188,2205,2280,2284,2306,2315,2318,2365,2391,2425,2445,2483,2522]
+us [292,377,519,1386,1899,2012,2048,2066,2197,2972,3615,3642,3831,3854,3944,4361,4511,4538,4566,4629,4715,5081,5192,5307,5383,5510,6193,6211,6219,6252,6578,6983,7036,7094,7096,7188,7207,7624,7859,7956,8027,8588,8717,8722,9494,9503,9528,9634,9687,9885,10453,10542,10769,10840,11303,11323,11335,11381,11557,12058]
+device Bloco de saída 10 ms · Último salto até o callback 1,29 ms · Amostras em falta 0

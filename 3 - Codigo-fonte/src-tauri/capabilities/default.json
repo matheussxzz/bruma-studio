@@ -4,7 +4,7 @@
   "description": "Capabilities padrão do Audion Studio AI",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:default","core:window:allow-minimize","core:window:allow-toggle-maximize","core:window:allow-close",
     "dialog:default",
     "dialog:allow-open",
     "dialog:allow-save"

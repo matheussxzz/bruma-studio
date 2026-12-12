@@ -1,0 +1,1 @@
+export const P:Record<string,string[]>; export const TRACKS:string[][];export function drawStereo(g:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,color:string,channels:number,peak:(ch:number,px:number)=>number):void;

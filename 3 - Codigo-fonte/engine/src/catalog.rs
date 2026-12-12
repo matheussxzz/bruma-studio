@@ -358,7 +358,13 @@ fn quick_acoustic_sketch(path: &Path, duration_sec: f64, category: &str) -> (f64
     }
 }
 
-pub fn scan_vault<F>(db_path: &Path, roots: &[String], on_progress: F) -> Result<ScanSummary>
+pub fn scan_vault<F: Fn(ScanProgress)+Send+Sync>(db_path:&Path,roots:&[String],on_progress:F)->Result<ScanSummary>{
+    let summary=index_vault(db_path,roots,&on_progress)?;
+    analyze_pending(db_path,roots,on_progress)?;
+    Ok(summary)
+}
+
+pub fn index_vault<F>(db_path: &Path, roots: &[String], on_progress: F) -> Result<ScanSummary>
 where
     F: Fn(ScanProgress) + Send + Sync,
 {
@@ -403,6 +409,17 @@ where
         }
     }
 
+    // Stat first: opening a Drive placeholder can trigger a remote download.
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS scan_stamp(id TEXT PRIMARY KEY,stamp TEXT NOT NULL)")?;
+    let mut known=std::collections::HashMap::new();
+    {
+        let mut query=conn.prepare("SELECT root_folder,rel_path,file_size,clip_id,indexed_at,stamp FROM current_vfx_files LEFT JOIN scan_stamp ON clip_id=scan_stamp.id")?;
+        let mut rows=query.query([])?;
+        while let Some(row)=rows.next()? {
+            known.insert((row.get::<_,String>(0)?,row.get::<_,String>(1)?),
+                (row.get::<_,u64>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,Option<String>>(5)?));
+        }
+    }
     let total = candidates.len();
     let existing: HashSet<String> = {
         let mut s = HashSet::new();
@@ -446,6 +463,7 @@ where
         Failed,
     }
 
+    let stamps=std::sync::Mutex::new(Vec::new());
     let results: Vec<ItemResult> = pool.install(|| {
         candidates
             .par_iter()
@@ -464,10 +482,22 @@ where
                     });
                 }
 
+                let stamp=full_path.metadata().ok().and_then(|m|Some((m.len(),m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos())));
+                if let (Some((size,at)),Some((bytes,id,date,prev)))=(stamp,known.get(&(root.clone(),rel.clone()))) {
+                    let unchanged=match prev {
+                        Some(old)=>*old==at.to_string(),
+                        None=>chrono::DateTime::parse_from_rfc3339(date).is_ok_and(|d|at < d.timestamp().max(0) as u128*1_000_000_000),
+                    };
+                    if size==*bytes && at>0 && unchanged {
+                        if prev.is_none(){stamps.lock().unwrap().push((id.clone(),at.to_string()));}
+                        return ItemResult::Skipped{clip_id:id.clone(),root:root.clone(),rel:rel.clone()};
+                    }
+                }
                 let Ok((hash, size)) = fast_fingerprint(full_path) else {
                     return ItemResult::Failed;
                 };
                 let clip_id = format!("clip_{}", &hash[..16]);
+                if let Some((_,at))=stamp { stamps.lock().unwrap().push((clip_id.clone(),at.to_string())); }
                 if existing.contains(&clip_id) {
                     return ItemResult::Skipped { clip_id, root: root.clone(), rel: rel.clone() };
                 }
@@ -569,17 +599,10 @@ where
             }
         }
     }
-    tx.commit()?;
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS acoustic_v11 (clip_id TEXT PRIMARY KEY, data TEXT NOT NULL)")?;
-    let mut pending=conn.prepare("SELECT clip_id,filename,root_folder FROM current_vfx_files WHERE clip_id NOT IN (SELECT clip_id FROM acoustic_v11)")?;
-    let jobs=pending.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    drop(pending);
-    for (i,(id,name,root)) in jobs.iter().enumerate(){
-        if !roots.contains(root){continue}
-        on_progress(ScanProgress{done:i,total:jobs.len(),current:format!("Análise acústica · {name}")});
-        if let Err(e)=crate::analysis::analyze_clip_detailed(db_path,roots,id){eprintln!("Análise pendente {id}: {e}");}
+    for (id,stamp) in stamps.into_inner().unwrap(){
+        tx.execute("INSERT OR REPLACE INTO scan_stamp(id,stamp) VALUES(?1,?2)",params![id,stamp])?;
     }
-
+    tx.commit()?;
     let categories = get_categories(db_path)?;
     let indexed: usize = categories.iter().map(|c| c.count).sum();
     Ok(ScanSummary {
@@ -589,6 +612,25 @@ where
         skipped,
         categories,
     })
+}
+
+pub fn analyze_pending<F:Fn(ScanProgress)+Send+Sync>(db_path:&Path,roots:&[String],on_progress:F)->Result<()> {
+    let conn=init_db(db_path)?;
+
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS acoustic_v11 (clip_id TEXT PRIMARY KEY, data TEXT NOT NULL)")?;
+    let mut pending=conn.prepare("SELECT clip_id,filename,root_folder FROM current_vfx_files WHERE clip_id NOT IN (SELECT clip_id FROM acoustic_v11)")?;
+    let jobs=pending.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(pending);
+    let done=AtomicUsize::new(0);
+    let workers=std::thread::available_parallelism().map_or(2,|v|v.get()/3).clamp(1,4);
+    rayon::ThreadPoolBuilder::new().num_threads(workers).build()?.install(||jobs.par_iter().for_each(|(id,name,root)|{
+        if roots.contains(root){
+            if let Err(e)=crate::analysis::analyze_clip_detailed(db_path,roots,id){eprintln!("Análise pendente {id}: {e}");}
+        }
+        let n=done.fetch_add(1,Ordering::Relaxed)+1;
+        on_progress(ScanProgress{done:n,total:jobs.len(),current:format!("Análise acústica · {name}")});
+    }));
+    Ok(())
 }
 
 pub fn get_categories(db_path: &Path) -> Result<Vec<CategoryStat>> {

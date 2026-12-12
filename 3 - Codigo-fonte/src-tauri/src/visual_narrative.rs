@@ -172,6 +172,9 @@ struct LayerMap {
 
 #[derive(Deserialize, serde::Serialize)]
 struct Layer {
+    #[serde(default,skip_serializing_if="Vec::is_empty")] trechos:Vec<serde_json::Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] entrada:Option<serde_json::Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] saida:Option<serde_json::Value>,
     id: String,
     tipo: String,
     som: String,

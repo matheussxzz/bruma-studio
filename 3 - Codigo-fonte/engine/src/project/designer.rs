@@ -114,6 +114,7 @@ impl DesignerPlan {
             "Use até 12 sons obrigatórios e 64 pastas preferidas.");
         ensure!(self.priorities.pinned.iter().filter(|pin| pin.role == PinRole::Base).count() <= 1,
             "Só um som obrigatório pode ser a superfície principal.");
+        if let Some(map)=&self.layer_map{super::narrative::validate_direction(map,duration as f64)?;}
         Ok(score)
     }
 
@@ -175,6 +176,7 @@ impl DesignerPlan {
             recent_weight: &history.clip_weight,
         };
         let narrative = super::narrative::resolve(paths, roots, brief, duration_sec, self.layer_map.as_ref(), &reserved, &wishes);
+        super::narrative::validate_sources(&narrative)?;
         Ok(Prepared { score, act_names: self.act_names, close, space, distant, events, narrative, base_pinned: base_pin.is_some() })
     }
 }

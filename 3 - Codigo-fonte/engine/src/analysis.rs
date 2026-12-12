@@ -357,6 +357,7 @@ fn try_analyze_full_proxy(
         let mut rem_frames = total_frames;
 
         while rem_frames > 0 {
+            crate::composition::poll().ok()?;
             let take = rem_frames.min(chunk_frames);
             let need_bytes = take * frame_bytes;
             if f.read_exact(&mut raw[..need_bytes]).is_err() {
@@ -416,6 +417,7 @@ fn analyze_via_symphonia_streaming(full_path: &Path, hint_sr: u32) -> Result<Str
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
 
     loop {
+        crate::composition::poll()?;
         let pkt = match format.next_packet() {
             Ok(p) => p,
             Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {

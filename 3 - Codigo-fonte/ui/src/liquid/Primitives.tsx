@@ -1,6 +1,6 @@
 import {memo,useLayoutEffect,useRef,useState,type ReactNode,type ComponentProps} from 'react'
 import {createPortal} from 'react-dom'
-import {paint} from './landscape'
+import {paint,paintScene,rainDrops,type SceneArt} from './landscape'
 import './primitives.css'
 
 export const Atmosphere=memo(()=> <div className="atmosphere-layer" aria-hidden>{[1,2,3,4].map(i=><i key={i} className={'atm-blob b'+i}/>)}</div>)
@@ -36,31 +36,67 @@ export function useSheen(paused=false){
  return ref
 }
 
-export const Landscape=memo(function Landscape({paused=false}:{paused?:boolean}){
+export const Landscape=memo(function Landscape({paused=false,art}:{paused?:boolean;art?:SceneArt}){
  const ref=useRef<HTMLCanvasElement>(null)
  useLayoutEffect(()=>{
-  if(paused)return
-  const c=ref.current!,cache=document.createElement('canvas')
-  let id=0
-  function draw(){
-   const w=c.clientWidth,h=c.clientHeight
-   if(document.documentElement.classList.contains("window-minimized")||!w||!h||c.closest("[inert]"))return
+  const canvas=ref.current!, rain=canvas.nextElementSibling as HTMLCanvasElement
+  const root=document.documentElement, drops=rainDrops(!!art)
+  const ctx=rain.getContext('2d')!
+  let frame=0,w=0,h=0,visible=true,resizeTimer=0
+  function draw(time:number){
+   ctx.clearRect(0,0,w,h)
+   ctx.beginPath()
+   for(const d of drops){
+    const x=((d.x-time*.00014*d.speed)%1+1)%1*w
+    const y=((d.y+time*(art?.00058:.00055)*d.speed)%1.08-.04)*h
+    ctx.moveTo(x,y);ctx.lineTo(x-d.len*.24,y+d.len)
+   }
+   ctx.strokeStyle=art?'rgba(218,240,255,.22)':'rgba(216,240,255,.20)'
+   ctx.lineWidth=.85;ctx.stroke()
+  }
+  let previous=-Infinity
+  function tick(time:number){
+   if(time-previous>=15.8){draw(time);previous=time}
+   frame=requestAnimationFrame(tick)
+  }
+  function sync(){
+   cancelAnimationFrame(frame)
+   if(paused||!visible||document.hidden||root.matches('.window-minimized,.still')||
+     (!art&&root.dataset.sky==='3')||document.querySelector('#load2[open]'))return
+   frame=requestAnimationFrame(tick)
+  }
+  function resize(){
    const d=Math.min(2,devicePixelRatio)
-   c.width=Math.round(w*d);c.height=Math.round(h*d)
-   paint(cache,w,h)
-   c.getContext('2d')!.drawImage(cache,0,0,c.width,c.height)
+   w=canvas.clientWidth;h=canvas.clientHeight
+   if(!w||!h)return
+   for(const el of [canvas,rain]){
+    el.width=Math.round(w*d);el.height=Math.round(h*d)
+    el.getContext('2d')!.setTransform(d,0,0,d,0,0)
+   }
+   const base=canvas.getContext('2d')!
+   if(art)paintScene(base,w,h,art)
+   else{
+    const cache=document.createElement('canvas')
+    paint(cache,w,h)
+    base.drawImage(cache,-18,-18)
+   }
+   draw(0)
   }
-  const ro=new ResizeObserver(()=>{if(c.width===Math.round(c.clientWidth*Math.min(2,devicePixelRatio))&&c.height===Math.round(c.clientHeight*Math.min(2,devicePixelRatio)))return;clearTimeout(id);id=window.setTimeout(draw,110)})
-  function resume(){
-   if(!document.documentElement.classList.contains('window-minimized'))draw()
-  }
-  document.addEventListener('bruma-window-visibility',resume)
-  draw();ro.observe(c)
-  const io=new IntersectionObserver(([entry])=>c.parentElement?.classList.toggle("sleep21",!entry.isIntersecting))
-  io.observe(c)
-  return()=>{document.removeEventListener('bruma-window-visibility',resume);io.disconnect();ro.disconnect();clearTimeout(id)}
- },[paused])
- return <div aria-hidden className="land2"><canvas ref={ref}/><i/><b/><em/></div>
+  const ro=new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=window.setTimeout(resize,90)})
+  const io=new IntersectionObserver(([entry])=>{
+   visible=entry.isIntersecting
+   canvas.parentElement?.classList.toggle('sleep21',!visible)
+   sync()
+  })
+  const mo=new MutationObserver(sync)
+  mo.observe(root,{attributes:true,attributeFilter:['class','data-sky']})
+  document.addEventListener('visibilitychange',sync)
+  document.addEventListener('bruma-director',sync)
+  resize();ro.observe(canvas);io.observe(canvas);sync()
+  return()=>{document.removeEventListener('visibilitychange',sync);document.removeEventListener('bruma-director',sync)
+   cancelAnimationFrame(frame);clearTimeout(resizeTimer);ro.disconnect();io.disconnect();mo.disconnect()}
+ },[paused,art])
+ return <div aria-hidden className="land2"><canvas ref={ref}/><canvas className="rain-drops"/><i/><em/></div>
 })
 export function Fold({label,children,onOpen}:{label:ReactNode;children:ReactNode;onOpen?:(v:boolean)=>void}){
  const [open,set]=useState(false)

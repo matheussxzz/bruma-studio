@@ -1,3 +1,5 @@
+import {Optics} from './Glass'
+import {useShallow} from "zustand/react/shallow"
 import {useListen,Ambient,Dock,Menu} from './liquid/Listen'
 import {memo,useCallback} from 'react'
 import {applyTheme} from './theme'
@@ -21,6 +23,7 @@ const Cover=memo(function Cover({path}:{path:string|null}){
  const ref=useRef<HTMLSpanElement>(null)
  const [url,set]=useState('')
  useEffect(()=>{
+   set('')
    if(!path || !ref.current)return
    let active=true
    const observer=new IntersectionObserver(([entry])=>{
@@ -35,29 +38,41 @@ const Cover=memo(function Cover({path}:{path:string|null}){
 })
 const ProjectTile=memo(function ProjectTile({p,busy,launch,hear,active}:{active:boolean;hear:ReturnType<typeof useListen>["start"];p:ReturnType<typeof useStudio.getState>['recentProjects'][number];busy:boolean;launch:(slug:string)=>void}){
  return <article className={"project-card"+(active?" is-playing":"")}><button className="open21" aria-label={"Abrir "+p.title} title={p.title} disabled={busy} onClick={()=>launch(p.slug)}/>
- <div className="project-thumb-wrap"><Cover path={p.image_path}/><button className="thumb-play-btn" disabled={busy} aria-label={active?"Pausar prévia":"Ouvir prévia"} onClick={()=>void hear(p)}>{active?'Ⅱ':'▶'}</button>
- <Menu label={'Opções de '+p.title} actions={[[active?'Pausar prévia':'Ouvir prévia',()=>void hear(p)],['Abrir no editor',()=>launch(p.slug)],['Copiar título',()=>void navigator.clipboard.writeText(p.title)]]}/></div><div className="project-meta"><div className="project-name">{p.title}</div><div className="project-sub">{Math.round(p.duration_sec/60)} min · {SENSATIONS.find(x=>x.id===p.sensation)?.label??'Paisagem sonora'}</div></div>
+ <div className="project-thumb-wrap"><Cover path={p.image_path}/>{p.variation_number&&<span className="take">Variação {p.variation_number}</span>}<button className="thumb-play-btn" disabled={busy} aria-label={active?"Pausar prévia":"Ouvir prévia"} onClick={()=>void hear(p)}>{active?'Ⅱ':'▶'}</button>
+ <Menu label={'Opções de '+p.title} actions={[[active?'Pausar prévia':'Ouvir prévia',()=>void hear(p)],['Abrir no editor',()=>launch(p.slug)],['Copiar título',()=>void navigator.clipboard.writeText(p.title)]]}/></div><div className="project-meta"><div className="project-name">{p.title}</div><div className="project-sub">{p.duration_sec>=3600?Math.floor(p.duration_sec/3600)+"h"+String(Math.floor(p.duration_sec/60)%60).padStart(2,"0"):Math.round(p.duration_sec/60)+" min"} · {SENSATIONS.find(x=>x.id===p.sensation)?.label??'Paisagem sonora'}</div></div>
  </article>
 })
 export function Start(){
- const s=useStudio(), [tab,T]=useState(0),[query,Q]=useState(''),[err,E]=useState(''),[busy,B]=useState(false)
+ const s=useStudio(useShallow(({recentProjects,categories,scanning,scanProgress,refreshVault,settings,setSettingsOpen,setVaultRoots,openProjectBySlug})=>
+  ({recentProjects,categories,scanning,scanProgress,refreshVault,settings,setSettingsOpen,setVaultRoots,openProjectBySlug}))), [tab,T]=useState(0),[query,Q]=useState(''),[err,E]=useState(''),[busy,B]=useState(false)
  const player=useListen(E)
  const [preset,show]=useState<string[]>()
  const [acoustic,progress]=useState<{done:number;total:number}>()
  useEffect(()=>{const off=listen<{done:number;total:number}>("acoustic-progress",e=>progress(e.payload)).catch(()=>null);return ()=>{void off.then(fn=>fn?.())}},[])
  const total=s.categories.reduce((a,b)=>a+b.count,0)
+ const [name,rename]=useState(()=>localStorage.getItem('bruma.displayName')??'')
+ const [az,sortVault]=useState(false)
+ const [mode,theme]=useState(document.documentElement.dataset.mode)
+ useEffect(()=>{const observer=new MutationObserver(()=>theme(document.documentElement.dataset.mode));observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-mode']});return()=>observer.disconnect()},[])
+ function changeTheme(value:string){applyTheme(value);theme(value)}
+ const overlay=useStudio(st=>st.settingsOpen||st.exportOpen)
  const h=new Date().getHours()
  function create(){void player.stop().then(()=>show([]))}
  useEffect(()=>{const fn=()=>create();window.addEventListener(fileNewEvent,fn);return()=>window.removeEventListener(fileNewEvent,fn)},[])
  async function run(job:()=>Promise<unknown>){B(true);E('');try{await job()}catch(e){E(String(e))}finally{B(false)}}
  const launch=useCallback((slug:string)=>{void run(async()=>{await player.stop(false);await useStudio.getState().openProjectBySlug(slug)})},[player.stop])
- const scan=<button type="button" className="blue" disabled={s.scanning||busy} onClick={()=>run(s.refreshVault)}>{s.scanning?'Indexando '+s.scanProgress?.done+' / '+s.scanProgress?.total:total?'Atualizar acervo':'Indexar acervo'}</button>
+ const scan=<button type="button" className="blue" disabled={s.scanning||busy} onClick={()=>run(s.refreshVault)}>{s.scanning?'Indexando '+(s.scanProgress?s.scanProgress.done+' / '+s.scanProgress.total:'…'):total?'Atualizar acervo':'Indexar acervo'}</button>
  const error=err&&<p className="err21" role="alert">{err} <button onClick={()=>E("")}>×</button></p>
- const list=s.recentProjects.filter(p=>!tab||p.title.toLowerCase().includes(query.toLowerCase()))
+ const [mood,filterMood]=useState('')
+ const normalize=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+ const term=normalize(query.trim())
+ const groups=tab!==2?[]:s.categories.filter(c=>normalize(c.category).includes(term)).sort((a,b)=>az?a.category.localeCompare(b.category,'pt-BR'):b.count-a.count)
+ const list=tab===0?s.recentProjects.slice(0,6):tab>=2?[]:s.recentProjects.filter(p=>
+  (!mood||p.sensation===mood)&&normalize([p.title,SENSATIONS.find(x=>x.id===p.sensation)?.label,p.description].join(' ')).includes(term))
 
  const [mini,toggle]=useState(false),[sort,order]=useState(false)
- const ref=useSheen(!!preset||tab!==0)
- function go(i:number){void player.stop();E('');Q('');T(i)}
+ const ref=useSheen(!!preset||overlay)
+ function go(i:number){void player.stop();E('');Q('');filterMood('');T(i)}
  if(tab===1&&sort)list.sort((a,b)=>a.title.localeCompare(b.title,'pt-BR'))
  return <><div className={'home2 lg2'+(mini?' mini':'')} inert={!!preset} ref={ref}>
  <Atmosphere/><div className="viewport-shell" inert={player.loading&&!player.item?.ambient}><div className="app-window">
@@ -67,18 +82,27 @@ export function Start(){
  <nav className="nav-list"><div className="nav-indicator" style={{transform:'translateY('+tab*44+'px)'}}/>
  {(['drop','waves','folder','settings'] as const).map((icon,i)=>{
  const label=['Início','Projetos','Acervo','Ajustes'][i]
- return <button key={i} title={label} className={'nav-item '+(i===tab?'active':'')} aria-current={tab===i} onClick={()=>i===3?s.setSettingsOpen(true):go(i)}><span className="nav-item-left"><Icon name={icon} size={19}/><span>{label}</span></span>{i===1&&<span className="nav-count">{s.recentProjects.length}</span>}</button>})}</nav>
+ return <button key={i} title={label} className={'nav-item '+(i===tab?'active':'')} aria-current={tab===i} onClick={()=>go(i)}><span className="nav-item-left"><Icon name={icon} size={19}/><span>{label}</span></span>{i===1&&<span className="nav-count">{s.recentProjects.length}</span>}</button>})}</nav>
  <div className="sidebar-footer"><FileMenu/><small className="version-caption">Bruma Studio · v{version}</small></div></aside>
  <main className="main-area"><div className="main-scroll" key={tab}>
- <div className="homebar2"><h1 className="page-heading">{[ (h<6||h>=18?'Boa noite':h<12?'Bom dia':'Boa tarde')+', Matheus','Projetos','Acervo'][tab]}</h1>
+ <div className="homebar2"><h1 className="page-heading">{[ (h<6||h>=18?'Boa noite':h<12?'Bom dia':'Boa tarde')+(name.trim()?', '+name.trim():''),'Projetos','Acervo','Ajustes'][tab]}</h1>
  <div className="homebar2-right"><EncoderButton/>{tab===2?scan:tab===1?<button className="cta-primary cta-sm" onClick={create}>Novo projeto ＋</button>:<button className="top-pill glass-chrome" onClick={()=>go(2)}><Icon name="pulse"/>{s.scanning?'Indexando…':total?total+' gravações':'Configurar acervo'}</button>}
- <button className="top-circle glass-chrome" title="Alternar tema" onClick={()=>applyTheme(document.documentElement.dataset.mode==='dark'?'light':'dark')}>☼</button></div></div>
+ <button className="top-circle glass-chrome" title="Alternar tema" onClick={()=>changeTheme(document.documentElement.dataset.mode==='dark'?'light':'dark')}>☼</button></div></div>
  {error}
- {tab===0?<><div className="hero-card"><Landscape paused={!!preset}/><Ambient player={player}/><div className="hero-scrim"/><div className="hero-content"><h2 className="hero-title">Crie uma<br/>paisagem sonora</h2><button className="cta-primary" onClick={create}>Novo projeto ＋</button></div><div className="hero-rim"/></div>
- <div className="section-head"><h2 className="section-title">Projetos recentes</h2><button className="link-subtle" onClick={()=>go(1)}>Ver todos</button></div></>:<div className="row"><input placeholder={tab===1?'Buscar projetos':'Buscar categorias'} value={query} onChange={e=>Q(e.target.value)}/>{tab===1&&<button onClick={()=>order(!sort)}>{sort?'A → Z':'Mais recentes'} ⌄</button>}</div>}
- {tab===2?<>{acoustic&&acoustic.done<acoustic.total&&<p role="status">Análise em segundo plano · {acoustic.done} de {acoustic.total}. Você já pode criar projetos.</p>}<p>{total} gravações · {s.categories.length} categorias</p>{s.settings?.vault_roots.map(r=><p key={r}>{r}</p>)}<div className="row"><button disabled={busy||s.scanning} onClick={()=>run(async()=>{const root=await open({directory:true,multiple:false,title:'Escolha uma pasta de gravações'});if(typeof root==='string')await s.setVaultRoots([...new Set([...(s.settings?.vault_roots??[]),root])])})}>＋ Adicionar pasta</button><button disabled={busy||s.scanning} onClick={()=>run(async()=>{const root=await open({directory:true,multiple:false,title:'Usar apenas esta pasta como acervo'});if(typeof root==='string'&&confirm('Substituir as pastas do catálogo por '+root+'? Os arquivos permanecerão no disco.'))await s.setVaultRoots([root])})}>Trocar acervo</button><button onClick={()=>s.setSettingsOpen(true,'library')}>Ajustes do acervo</button></div>
+ {tab===3?<section className="home-settings">
+ <div className="home-pane"><h3>Tema</h3><div className="theme-options">{['dark','light'].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>changeTheme(v)}><i className={v}/>{v==='dark'?'Escuro':'Claro · Liquid Crystal'}</button>)}</div></div>
+ <Optics key={String(overlay)}/>
+ <div className="home-pane"><label>Nome na saudação <input maxLength={30} placeholder="Sem nome" value={name} onChange={e=>{rename(e.target.value);localStorage.setItem('bruma.displayName',e.target.value)}}/></label>
+ <button className="top-pill" onClick={()=>s.setSettingsOpen(true)}>Todos os ajustes →</button></div>
+ </section>:tab===0?<><div className="hero-card"><Landscape paused={!!preset||overlay}/><Ambient player={player}/><div className="hero-scrim"/><div className="hero-content"><h2 className="hero-title">Crie uma<br/>paisagem sonora</h2><button className="cta-primary" onClick={create}>Novo projeto ＋</button></div><div className="hero-rim"/></div>
+ <div className="section-head"><h2 className="section-title">Projetos recentes</h2><button className="link-subtle" onClick={()=>go(1)}>Ver todos</button></div></>:<div className="row"><input placeholder={tab===1?'Buscar título, narrativa ou sensação':'Buscar categorias'} value={query} onChange={e=>Q(e.target.value)}/>{tab===1&&<button onClick={()=>order(!sort)}>{sort?'A → Z':'Mais recentes'} ⌄</button>}</div>}
+ {tab===1&&<div className="mood-filter" role="group" aria-label="Filtrar por sensação">
+  {[{id:'',label:'Todas'},...SENSATIONS].map(m=><button key={m.id} aria-pressed={mood===m.id} onClick={()=>filterMood(m.id)}>{m.label}</button>)}
+ </div>}
+ {tab===3?null:tab===2?<><section className="home-pane vault-info">{acoustic&&acoustic.done<acoustic.total&&<p role="status">Análise em segundo plano · {acoustic.done} de {acoustic.total}. Você já pode criar projetos.</p>}<p>{total} gravações · {s.categories.length} categorias</p>{s.settings?.vault_roots.map(r=><p key={r}>{r}</p>)}<div className="row"><button disabled={busy||s.scanning} onClick={()=>run(async()=>{const root=await open({directory:true,multiple:false,title:'Escolha uma pasta de gravações'});if(typeof root==='string')await s.setVaultRoots([...new Set([...(s.settings?.vault_roots??[]),root])])})}>＋ Adicionar pasta</button><button disabled={busy||s.scanning} onClick={()=>run(async()=>{const root=await open({directory:true,multiple:false,title:'Usar apenas esta pasta como acervo'});if(typeof root==='string'&&confirm('Substituir as pastas do catálogo por '+root+'? Os arquivos permanecerão no disco.'))await s.setVaultRoots([root])})}>Trocar acervo</button><button onClick={()=>s.setSettingsOpen(true,'library')}>Ajustes do acervo</button></div>
  {s.scanning&&<p>{s.scanProgress?.current}</p>}
- {s.categories.filter(c=>c.category.toLowerCase().includes(query.toLowerCase())).map(c=><div className="entry glass-surface" key={c.category}><Icon name="waves"/>{c.category}<small>{c.count} arquivos · {Math.round(c.total_duration_sec/60)} min</small></div>)}</>:<div className="projects-grid">{list.map(p=><ProjectTile key={p.project_id} p={p} busy={busy} launch={launch} hear={player.start} active={player.item?.id===p.project_id&&player.playing}/>)}{query&&!list.length?<p>Nenhum resultado.</p>:<button className="new-project-card" onClick={create}><span className="plus-medallion">＋</span>Novo projeto</button>}</div>}
+ </section><div className="section-head"><h2 className="section-title">Categorias · {groups.length}</h2><button className="top-pill" onClick={()=>sortVault(!az)}>{az?'A → Z':'Mais gravações'} ⌄</button></div>
+ <div className="vault-grid">{!groups.length&&<p>{term?'Nenhuma categoria encontrada.':'Adicione uma pasta e indexe o acervo.'}</p>}{groups.map(c=><div className="entry glass-surface" key={c.category}><Icon name="waves"/><span>{c.category}</span><small title={Math.round(c.total_duration_sec/60)+" min"}>{c.count}</small></div>)}</div></>:<div className="projects-grid">{list.map(p=><ProjectTile key={p.project_id} p={p} busy={busy} launch={launch} hear={player.start} active={player.item?.id===p.project_id&&player.playing}/>)}{(query||mood)&&!list.length?<p>Nenhum resultado.</p>:<button className="new-project-card" onClick={create}><span className="plus-medallion">＋</span>Novo projeto</button>}</div>}
  </div></main></div></div>
  <Dock player={player} cover={player.item?.ambient?<img src="/bruma.png" width="46" alt=""/>:<Cover path={player.item?.path??null}/>}/></div>{preset&&<Suspense fallback={<div className="modal-backdrop">Abrindo…</div>}><Creator preset={preset} close={()=>show(undefined)}/></Suspense>}</>
 }

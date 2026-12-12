@@ -274,7 +274,7 @@ export function App() {
   // Atalhos de teclado DAW + macOS (Ctrl+, para Ajustes em qualquer tela)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if(document.querySelector('.encoder,.director-stage,.compose-page'))return;
+      if(document.querySelector('.encoder,dialog[open],.compose-page,.pv-ctx'))return;
       if(useStudio.getState().exportOpen && document.querySelector('.shipping[data-busy=true]'))return;
       if((useStudio.getState().exportOpen||useStudio.getState().settingsOpen)&&e.key!=='Escape')return;
       if ((e.ctrlKey || e.metaKey) && e.key === ",") {
@@ -341,7 +341,7 @@ export function App() {
 
   return (
     <>
-      <DirectorProvider>{screen!=="workspace"?<Start/>:<Suspense fallback={<p>Preparando estúdio…</p>}><Desk home={()=>{stopPlayback();setScreen("home")}} toggle={togglePlay} stop={stopPlayback} seek={playFrom} scrub={scrubTo}/><ExportModal onJumpAndPlay={playFrom} stop={stopPlayback}/></Suspense>}</DirectorProvider>
+      <DirectorProvider toggle={togglePlay} stop={stopPlayback}>{screen!=="workspace"?<Start/>:<Suspense fallback={<p>Preparando estúdio…</p>}><Desk home={()=>{stopPlayback();setScreen("home")}} toggle={togglePlay} stop={stopPlayback} seek={playFrom} scrub={scrubTo}/><ExportModal onJumpAndPlay={playFrom} stop={stopPlayback}/></Suspense>}</DirectorProvider>
       <SettingsModal /><Encoder/>
 
       {manualPrompt && screen==="workspace" && (

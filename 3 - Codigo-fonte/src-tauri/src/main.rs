@@ -60,6 +60,7 @@ struct AppState {
     paths: AppPaths,
     settings: Mutex<Settings>,
     active_bundle: Mutex<Option<PathBuf>>,
+    variation_target: Arc<Mutex<Option<(PathBuf, String)>>>,
     director_draft: Mutex<Option<audion_engine::director_draft::Draft>>,
     edl_gate: Arc<Mutex<()>>,
     last_edl_bytes: Arc<Mutex<Option<Vec<u8>>>>,
@@ -1692,7 +1693,15 @@ async fn run_studio_agent(role: String, app: AppHandle, state: State<'_, AppStat
 }
 
 #[tauri::command]
-async fn new_variation(state: State<'_, AppState>) -> Result<ProjectInfo, String> {
+async fn cancel_variation(state: State<'_, AppState>) -> Result<(), String> {
+    let (target, id) = state.variation_target.lock().unwrap().clone()
+        .ok_or("A variação ainda não começou ou já foi salva.")?;
+    tokio::task::spawn_blocking(move || audion_engine::composition::cancel(&target, &id))
+        .await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn new_variation(app: AppHandle, state: State<'_, AppState>) -> Result<ProjectInfo, String> {
     let bundle = state
         .active_bundle
         .lock()
@@ -1705,17 +1714,33 @@ async fn new_variation(state: State<'_, AppState>) -> Result<ProjectInfo, String
     let settings = state.settings.lock().unwrap().clone();
     let brain = director_model(&state.paths, &settings).filter(|m| m.runtime != "mcp_host");
     let paths = state.paths.clone();
+    let progress = state.variation_target.clone();
     let task = tokio::task::spawn_blocking(move || -> anyhow::Result<ProjectInfo> {
         let variant = project::create_variation_bundle(&paths, &bundle)?;
         let target = PathBuf::from(&variant.bundle_path);
+        let draft = audion_engine::director_draft::Draft::capture(&paths, &variant)?;
+        audion_engine::composition::prepare(&target, &variant.project_id)?;
+        *progress.lock().unwrap() = Some((target.clone(), variant.project_id.clone()));
+        let update = || { let _ = app.emit("variation-progress", project::load_chat(&target)); };
+        update();
         if let Some(model) = brain.as_ref().filter(|m| ai::runtime_available(m)) {
             if let Err(error) = ai_direct(&paths, &target, model) {
                 let _ = std::fs::remove_file(target.join(audion_engine::creative::AI_BRIEF_FILE));
                 post_chat(&target, "system", "system", "info", format!("{error} Segui com o motor interno."));
             }
         }
-        project::run_team(&paths, &settings.vault_roots, &target, || {}).map(|project| project.info)
+        let outcome = project::run_team(&paths, &settings.vault_roots, &target, update).map(|project| project.info);
+        if outcome.is_err() && !target.join("edl.json").exists() {
+            if !audion_engine::composition::cancelled(&target) {
+                audion_engine::composition::cancel(&target, &variant.project_id)?;
+            }
+            if let Err(err) = draft.discard(&paths, &target, &variant.project_id) {
+                anyhow::bail!("Não foi possível concluir a variação. Pasta preservada em {}. {err}", target.display());
+            }
+        }
+        outcome
     }).await;
+    *state.variation_target.lock().unwrap() = None;
     state.session_running.store(false, Ordering::Release);
     let info = task.map_err(|e| e.to_string())?.map_err(|e| format!("Não consegui gerar a variação: {e}"))?;
     Ok(info)
@@ -1725,6 +1750,12 @@ async fn new_variation(state: State<'_, AppState>) -> Result<ProjectInfo, String
 fn set_project_loop(seconds: Option<u32>, state: State<'_, AppState>) -> Result<ProjectInfo, String> {
     let bundle = state.active_bundle.lock().unwrap().clone().ok_or_else(|| "Abra um projeto primeiro.".to_string())?;
     project::save_loop_preference(&bundle, seconds).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn extend_layer(mut edl: Edl, track_id: String, target: f64) -> Result<Edl, String> {
+    project::extend_layer(&mut edl, &track_id, target).map_err(|e| e.to_string())?;
+    Ok(edl)
 }
 
 #[tauri::command]
@@ -2102,6 +2133,34 @@ fn cancel_rain_export(state: State<'_, AppState>) {
     }
 }
 
+// Windows queries ICON_BIG for the taskbar and ICON_SMALL for the title bar.
+// Keep the two handles alive for the lifetime of our single main window.
+#[cfg(windows)]
+fn set_shell_icons(window: &tauri::WebviewWindow) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ExtractIconExW(file: *const u16, index: i32, large: *mut isize, small: *mut isize, count: u32) -> u32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+    let (Ok(hwnd), Ok(path)) = (window.hwnd(), std::env::current_exe()) else { return };
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let (mut big, mut small) = (0, 0);
+    // SAFETY: the path is terminated, output buffers each hold one icon,
+    // and setup runs on the UI thread with a live native window.
+    unsafe {
+        ExtractIconExW(file.as_ptr(), 0, &mut big, &mut small, 1);
+        for (kind, icon) in [(0, small), (1, big)] {
+            if icon != 0 {
+                SendMessageW(hwnd.0 as isize, 0x0080, kind, icon);
+            }
+        }
+    }
+}
+
 fn main() {
     let data_dir = std::env::var_os("BRUMA_DATA_DIR")
         .map(PathBuf::from)
@@ -2151,6 +2210,7 @@ fn main() {
         paths,
         settings: Mutex::new(settings),
         active_bundle: Mutex::new(active),
+        variation_target: Arc::default(),
         director_draft: Mutex::new(None),
         edl_gate: Arc::new(Mutex::new(())),
         last_edl_bytes: Arc::new(Mutex::new(initial_edl_bytes)),
@@ -2166,9 +2226,11 @@ fn main() {
         .manage(app_state)
         .setup(|app| {
             let data = app.state::<AppState>().paths.data_dir.join("WebView");
-            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+            let window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .data_directory(data)
                 .build()?;
+            #[cfg(windows)]
+            set_shell_icons(&window);
             spawn_bundle_watcher(app.handle().clone());
             Ok(())
         })
@@ -2245,7 +2307,9 @@ fn main() {
             list_studio_agents,
             run_studio_agent,
             new_variation,
+            cancel_variation,
             set_project_loop,
+            extend_layer,
             add_requested_layer,
             set_headphone_mode,
             load_image_preview,

@@ -172,6 +172,7 @@ impl DesignerPlan {
         let reserved: HashSet<String> = close.iter().map(|clip| clip.clip_id.clone()).collect();
         let wishes = super::narrative::Wishes {
             priorities: &self.priorities,
+            retry: if self.locked_paths.iter().any(|p| p.starts_with("layer_map")) { 0 } else { take },
             pins: pins.iter().filter(|(role, _)| *role != PinRole::Base).cloned().collect(),
             recent_weight: &history.clip_weight,
         };
@@ -183,11 +184,13 @@ impl DesignerPlan {
 
 fn find_alternative(paths: &AppPaths, roots: &[String], scene: &ScenePlan, history: &HistoryDigest,
     rng: &mut ChaCha8Rng, chosen: &HashSet<String>, slot: &str, original: catalog::CatalogEntry) -> Result<catalog::CatalogEntry> {
+    const CAR: &[&str] = &["car", "carro", "windshield"];
     const CANVAS: &[&str] = &["tent", "barraca", "canvas", "tarp", "lona"];
     const GLASS: &[&str] = &["janela", "window", "windows", "glass", "vidro", "raininteriorwindow*"];
     const ROOF: &[&str] = &["telhado", "roof", "rooftop", "concrete", "concreto", "tile", "zinco"];
     let name = util::normalize_text(&original.filename);
     let (query, wanted) = match slot {
+        "close_surface" if matches_keywords(&name, CAR) => ("car carro windshield", CAR),
         "close_surface" if matches_keywords(&name, CANVAS) => ("barraca canvas tarp tent lona", CANVAS),
         "close_surface" if matches_keywords(&name, GLASS) => ("janela window glass vidro", GLASS),
         "close_surface" => return Ok(original),
@@ -206,7 +209,7 @@ fn find_alternative(paths: &AppPaths, roots: &[String], scene: &ScenePlan, histo
                 && !matches_keywords(&label, &["trovao", "thunder", "mar", "ocean", "lareira", "fireplace", "hail", "granizo"])
                 && matches_keywords(&label, &["chuva", "rain", "rainfall", "raining", "floresta", "forest"])
             } else { matches_keywords(&file, wanted) && matches_keywords(&file, &["chuva", "garoa", "drizzle", "rain", "rainfall", "raining", "raindrops", "raininteriorwindow*"])
-                && !matches_keywords(&file, &["open", "ledge", "sill", "umbrella", "thunder", "storm"]) }
+                && !matches_keywords(&file, &["driving", "highway", "bird", "open", "ledge", "sill", "umbrella", "thunder", "storm"]) }
     });
     pool.sort_by_key(|clip| frequency(clip));
     let preferred = pool.first().map(frequency);

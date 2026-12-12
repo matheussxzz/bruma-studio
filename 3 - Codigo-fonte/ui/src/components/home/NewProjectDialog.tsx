@@ -76,7 +76,7 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
         else first.focus()
       }
     }
-    if(e.key==='Escape'&&!document.querySelector('.menu2,.director-stage,.settings-modal')){e.stopPropagation();onCancel()}
+    if(e.key==='Escape'&&!document.querySelector('.menu2,.director-stage,.settings-modal,:popover-open')){e.stopPropagation();onCancel()}
   }}>
     <section className="glass-modal" tabIndex={-1} autoFocus role="dialog" aria-modal="true" aria-label="Novo projeto">
     <div className="composer-body">
@@ -113,7 +113,7 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
     <div><h3>Novo projeto</h3>
           <div className="np-fields">
         <label className="np-field">Nome do projeto
-          <input autoFocus ref={nameInput} name="project-name" placeholder="Usar o título do vídeo" autoComplete="off" className="np-input" value={name} maxLength={100} onChange={event => onName(event.target.value)} />
+          <input ref={nameInput} name="project-name" placeholder="Usar o título do vídeo" autoComplete="off" className="np-input" value={name} maxLength={100} onChange={event => onName(event.target.value)} />
         </label>
         <div className="np-field" role="group" aria-label="Duração">Duração
           <div className="np-duration">

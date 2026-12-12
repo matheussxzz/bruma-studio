@@ -1,5 +1,7 @@
+import { listen } from "@tauri-apps/api/event"
+import type { ChatMsg } from "../ipc/types"
 import { create } from "zustand";
-import { api } from "../ipc/api";
+import { api, isTauri } from "../ipc/api";
 import type {
   AiModels,
   AiStatus,
@@ -229,6 +231,7 @@ interface StudioStore {
   runAgent: (role: string) => Promise<string | null>;
   newVariation: () => Promise<void>;
   variationBusy: boolean;
+  variationProgress: { title:string; start:number; finished?:boolean; chat?:ChatMsg[] } | null;
   setProjectLoop: (seconds: number | null) => Promise<void>;
   addRequestedLayer: (name: string, description: string) => Promise<void>;
   setHeadphoneMode: (enabled: boolean) => Promise<void>;
@@ -442,15 +445,35 @@ export const useStudio = create<StudioStore>((set, get) => ({
   newVariation: async () => {
     if (get().variationBusy) return;
     const origin = get().project?.info.project_id;
-    set({ variationBusy: true });
+    const title = get().project?.info.title;
+    if (!title) return;
+    const start = Date.now();
+    set({ variationBusy: true, variationProgress: { title, start } });
+    let unlisten: (()=>void) | undefined;
     try {
+      if (isTauri()) unlisten = await listen<ChatMsg[]>("variation-progress", ({payload}) => {
+        if (get().variationProgress?.start === start) set({variationProgress:{title,start,chat:payload}});
+      });
       const variant = await api.newVariation();
-      if (get().project?.info.project_id === origin) await get().openProjectBySlug(variant.slug);
+      if (get().project?.info.project_id === origin) {
+        await get().openProjectBySlug(variant.slug);
+        const progress=get().variationProgress;
+        if (progress?.start===start) set({variationProgress:{...progress,finished:true}});
+      }
       set({ recentProjects: await api.listProjects() });
+    } catch (cause) {
+      if (!String(cause).endsWith("Criação cancelada")) throw cause;
     } finally {
-      set({ variationBusy: false });
+      unlisten?.();
+      if(get().variationProgress?.finished){
+        // Keep the completion animation visible while the editor mounts.
+        window.setTimeout(()=>{
+          if(get().variationProgress?.start===start) set({variationBusy:false,variationProgress:null});
+        },950);
+      } else set({variationBusy:false,variationProgress:null});
     }
   },
+  variationProgress: null,
   variationBusy: false,
   setProjectLoop: async (seconds) => {
     const info = await api.setProjectLoop(seconds);
@@ -647,15 +670,10 @@ export const useStudio = create<StudioStore>((set, get) => ({
       }
       throw error;
     }
-    if (get().project?.info.project_id !== state.info.project_id) return;
+    if (seq !== edlEditSeq || get().project?.info.project_id !== state.info.project_id) return;
     const overviews = state.edl ? await api.getTrackOverviews(900) : [];
-    if (seq === edlEditSeq) {
+    if (seq === edlEditSeq && get().project?.info.project_id === state.info.project_id) {
       set({ project: state, overviews });
-    } else {
-      set((s) => ({
-        overviews,
-        project: s.project ? { ...s.project, edl_version: state.edl_version, report: state.report } : state,
-      }));
     }
   },
 

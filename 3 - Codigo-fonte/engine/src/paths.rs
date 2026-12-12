@@ -46,13 +46,6 @@ impl AppPaths {
     }
 }
 
-fn default_documents() -> PathBuf {
-    let home = std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join("Documents")
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Settings {
     pub vault_roots: Vec<String>,

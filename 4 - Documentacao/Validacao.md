@@ -1,3 +1,229 @@
+# Bruma Studio v2.14.0 · 12 de dezembro de 2026
+
+O teste de interface usou uma cópia isolada de projetos e acervo no WebView2. A primeira execução revelou um erro de inicialização na busca de categorias. Após a correção, foram conferidos o [Início](Capturas%202.14.0/inicio.png), o [miniplayer](Capturas%202.14.0/player.png), [Ajustes](Capturas%202.14.0/ajustes.png), [Projetos](Capturas%202.14.0/projetos.png), [Acervo](Capturas%202.14.0/acervo.png), filtro sem resultados, tema claro, [barra recolhida](Capturas%202.14.0/mini.png) e [Novo projeto](Capturas%202.14.0/novo.png). A chuva usa o relógio da tela e limita o redesenho em monitores de alta frequência. A taxa física depende do equipamento.
+
+Passaram 111 testes do motor, 12 do aplicativo e 8 da edição multipista. Nove casos nativos estavam marcados para serem ignorados. O teste do cofre com chave fictícia passou na sessão do Windows após erro 1312 no sandbox. A composição de dez horas foi concluída em perfil de teste. Com histórico de gravações protegidas, houve recusas pelo limite de reuso. O instalador e o ZIP passaram no teste de integridade.
+
+---
+
+# Bruma Studio v2.13.0 · Validação em 12 de dezembro de 2026
+
+No executável com perfil isolado e 551 gravações, o teste cancelou uma criação e gerou uma cena de 10 horas. A [transição a 71%](Capturas%202.13.0/transicao.png) chegou à [conclusão](Capturas%202.13.0/pronto.png). O relógio ficou em 0:28 enquanto o gradiente do ícone girava. A [prévia](Capturas%202.13.0/ouvir.png) iniciou e pausou. Refazer gerou uma [variação](Capturas%202.13.0/var.png) com ID distinto e o [editor](Capturas%202.13.0/editor.png) abriu seis faixas com duração total de 36.000 segundos.
+
+Os 24 quadros amostrados do vídeo mostram a conclusão. O ritmo intermediário segue os eventos de geração. A cadência do WebView em teste não garante 60 fps na tela física.
+
+Passaram os oito testes de multitrack, a verificação dos ícones de janela em 16 e 32 pixels, a inicialização MCP 2.13.0, a integridade do instalador e ZIP e os seis hashes SHA-256.
+
+---
+
+# Bruma Studio v2.12.0 · Validação do Diretor de som
+
+12 de dezembro de 2026 · Windows x64 · Tauri, React, TypeScript e WebView2
+
+## O que mudou
+
+O percentual desliza até o último valor confirmado e espera o próximo evento. Uma barra parada pode indicar trabalho em andamento. O relógio continua mostrando o tempo decorrido. A opção **Ver progresso** reúne etapas, medições e o log do motor. Para cancelar, confirme no painel. Esc volta ao progresso.
+
+**Neste computador, o WebView2 informou transparência reduzida ativa.** O aplicativo respeita essa preferência. Para ver as animações, a transparência e o movimento precisam estar permitidos no Windows e nos ajustes do Bruma. Os testes com vidro usaram uma preferência temporária da sessão de teste. Nenhuma configuração pessoal foi alterada.
+
+[Criação com efeitos](Capturas%202.12.0/vidro.png) · [Etapas](Capturas%202.12.0/etapasVidro.png) · [Log](Capturas%202.12.0/logVidro.png) · [Transparência reduzida](Capturas%202.12.0/progresso.png)
+
+## Dados e ações
+
+| Elemento | Origem |
+| --- | --- |
+| Cabeçalho e relógio | Título do pedido, etapa da mensagem e instante inicial da operação |
+| Barra e percentual | progress_pct em oito intervalos proporcionais. O editor pronto confirma os 100% |
+| Situação | Mensagem mais recente do motor ou condição de espera, erro ou cancelamento |
+| Reuso e distância | Relatório de originalidade ou mensagem nativa do auditor |
+| Loudness alvo | Projeto de edição ou alvo informado durante o planejamento |
+| Etapas | Histórico de mensagens reconhecidas com tempo decorrido e descrição. Atualizações consecutivas da mesma etapa ficam agrupadas |
+| Log | Data, hora, tipo, agente, etapa, mensagem integral e resumo da mudança quando fornecido |
+| Rodapé | Tentativa, variação, faixas, frequência e duração quando disponíveis |
+| Ações | Cancelamento nativo da criação ou da variação, continuação manual via MCP, retorno ao formulário em caso de erro e abertura do editor pelo fluxo existente |
+
+Os três indicadores mostram — enquanto o dado não chega. A rolagem acompanha novas mensagens apenas perto do fim. Os segmentos e as linhas de etapa são somente leitura. O botão de confirmação bloqueia cliques repetidos. Não foi acrescentado áudio de demonstração, aviso sonoro ou tempo de espera para abrir o editor.
+
+## Desempenho
+
+1. A máscara recorta a borda de 1,5 px. Um pseudo-elemento gira o gradiente por transformação em 7,5 s ou 18 s na conclusão.
+2. Duas camadas radiais pré-coloridas fazem a transição da aurora por opacidade.
+3. A entrada do cartão usa somente transformação e opacidade.
+4. O reflexo de 560 px segue o cursor por interpolação de 0,14. A atualização para a menos de 0,15 px do alvo ou quando o cursor sai.
+5. Nove barras usam animações CSS de escala vertical, com amplitudes, atrasos e durações próprios.
+6. A chuva agrupa 54 gotas em três desenhos por quadro, com cores em cache, escala máxima de 1,5 e intervalo limitado a 50 ms.
+7. A onda usa gradiente em cache e ResizeObserver com espera de 150 ms. Ao fechar a gaveta o desenho contínuo cessa.
+8. A troca de título e situação depende de mudanças no texto. A marca final usa classes CSS sem leitura forçada de largura.
+9. Os eventos são agrupados por quadro. A interpolação exponencial usa fator 10 e encerra com diferença abaixo de 0,0005. O relógio tem atualização independente.
+10. O desfoque padrão é de 22 px, com preferência global quando configurada. O filtro fica no cartão e nos painéis de dica e confirmação visíveis. A pausa de efeitos respeita foco de visibilidade, minimização e redução de movimento ou transparência. O encerramento libera observadores, relógio, eventos e animações.
+
+## Evidências
+
+- Com o mesmo título a 71%, em 1440 × 900, os sete retângulos medidos tiveram as mesmas coordenadas e dimensões arredondadas do HTML. O cartão mediu 660 × 320 px. [Referência](Capturas%202.12.0/referencia.png) e [componente](Capturas%202.12.0/comparacao.png).
+- O teste isolado de 480 × 630 não teve estouro horizontal nos modos [claro](Capturas%202.12.0/light.png), [opaco](Capturas%202.12.0/opaque.png) e [erro](Capturas%202.12.0/error.png). O erro foi exercitado apenas no componente, sem provocar falhas nos serviços de produção.
+- O contador de callbacks pendentes registrou um com a gaveta fechada, dois com ela aberta, zero em modo opaco e zero após desmontar durante a animação. A onda parou de desenhar após fechar.
+- No executável em 1280 × 720, com uma cópia de catálogo de 551 gravações, foram verificados Tab e Esc na confirmação, cancelamento, conservação dos campos, dica de segmento, leitura das etapas e do log, nova geração de dez horas e abertura do editor a 100%.
+- Com efeitos ativos em sessão isolada, a amostra de 2,2 s durante a criação registrou intervalo de 4,3 ms no percentil 99 das chamadas de animação. A medição não certifica os quadros apresentados pelo monitor nem o desempenho sob saturação simultânea de CPU, disco e rede.
+- TypeScript, Vite e Cargo concluíram a compilação. O projeto não tem script de lint. Foram executados node --check nos módulos alterados, git diff --check e oito testes do multitrack. Permanecem dois avisos da dependência cpal e o aviso de tamanho do módulo 3D opcional.
+- O 7-Zip aprovou instalador e ZIP. Os seis hashes foram recalculados. O executável corresponde ao testado. Programa, instalador e MCP informaram 2.12.0. Os ícones do pacote e os dois tamanhos da janela foram verificados. [Captura do executável a 71%](Capturas%202.12.0/transicaoVidro.png).
+
+## Histórico local
+
+A branch ui/diretor-som-liquid-glass deriva do ponto 4a1832a, preservado em snapshot/bruma-2.11. O diff não alterou engine, mcp-bridge, src-tauri/src, ui/src/ipc ou ui/src/stores. A configuração Tauri e os manifestos receberam a versão. Os arquivos de simulação, atalhos de demonstração, navegação artificial de etapas e geração de áudio de exemplo estão ausentes do carregamento.
+
+| Etapa | Arquivos |
+| --- | --- |
+| b6e589a · Versão | Cargo.toml, Cargo.lock, tauri.conf.json, package.json, package-lock.json, installer.nsi, guias e arquivos de leitura |
+| 2746ae1 · Palco | Glass.tsx, appearance.ts, director.html, director.js e directorAtmosphere.js |
+| 64a2c52 · Indicadores | director.html, director.js e directorProgress.js |
+| 53c6282 · Gaveta | DirectorStage.tsx, director.d.ts, director.html, director.js e directorDrawer.js |
+| Polimento e validação | DirectorStage.tsx, director.html, directorProgress.js, remoção do antigo DirectorCanvas.tsx, Novidades.md, Validacao.md, capturas e SHA256.txt |
+
+Para voltar ao código anterior com a árvore limpa, execute `git switch snapshot/bruma-2.11`. Os pacotes ficam fora do Git. A pasta Bruma Studio v2.11.0 continua disponível para executar a versão anterior.
+
+---
+
+# Bruma Studio v2.11.0 · Diretor de som, ícone e controles
+
+12 de dezembro de 2026 · Windows x64 · WebView2 · [Notas da versão](Novidades.md)
+
+## Comparação com o arquivo enviado
+
+As versões baixada e colada do HTML v1.7.0 coincidem após normalizar as quebras de linha. A implementação incorpora a estrutura e o CSS do cartão e as rotinas originais de chuva, reflexo, barras, onda, marca de conclusão e transição de texto. O aplicativo fornece o tema e os dados da sessão. Os botões de simulação de tempo da demonstração ficaram de fora. Clicar em um segmento abre a etapa correspondente.
+
+[HTML de referência a 71%](Capturas%202.11.0/referencia.png) · [Componente com os mesmos dados](Capturas%202.11.0/comparacao.png) · [Executável com projeto de teste](Capturas%202.11.0/cross.png)
+
+No Chrome em 1440 × 900, com a mesma descrição e 71% de avanço, os sete retângulos medidos em pixels CSS arredondados coincidiram em posição e tamanho.
+
+| Elemento | X | Y | Largura | Altura |
+| --- | ---: | ---: | ---: | ---: |
+| Cartão | 390 | 281 | 660 | 320 |
+| Ícone animado | 422 | 311 | 62 | 62 |
+| Título da etapa | 502 | 334 | 472 | 36 |
+| Descrição | 422 | 395 | 453 | 44 |
+| Barra | 422 | 461 | 596 | 19 |
+| Status | 422 | 492 | 596 | 21 |
+| Rodapé | 422 | 537 | 596 | 38 |
+
+A chuva varia com a semente aleatória. O título real pode quebrar em outro número de linhas. O relógio acompanha o trabalho do motor. Durante etapas longas a barra avança por estimativa até um limite inferior ao próximo marco. Os 100% exigem conclusão real.
+
+## Execução nativa
+
+O Bruma foi aberto em perfil isolado com catálogo de 551 gravações. Foram exercitados o editor, a nova variação, o [painel de etapas](Capturas%202.11.0/drawer.png), a confirmação de cancelamento, a opção de continuar e o retorno à sessão. O teste de conclusão confirmou os 100%, a abertura de uma sessão com novo identificador e a preservação do hash da edição original após concluir e ao cancelar.
+
+Em duas janelas de 4,5 s na versão final, o navegador registrou 533 e 873 posições distintas da barra. O percentil 99 do intervalo entre chamadas de animação foi de 4,3 ms em ambas. O maior intervalo medido foi de 12,4 ms. As medições são amostrais e não certificam cada quadro apresentado pelo monitor.
+
+## Ícones e ganho
+
+A consulta WM_GETICON à janela do próprio aplicativo em execução devolveu a marca do Bruma nos tamanhos [16 × 16](Capturas%202.11.0/pequeno.png) e [32 × 32](Capturas%202.11.0/grande.png). Foram conferidos os ícones extraídos do executável e do instalador. O teste não altera atalhos fixados nem o cache do Explorer.
+
+![Ganho e panorama](Capturas%202.11.0/slider.png)
+
+A primeira captura do editor mostrou o centro vertical dos dois círculos e das duas linhas em y = 16,5 px no recorte. Os oito testes automatizados do multitrack passaram.
+
+## Distribuição
+
+O programa, o instalador e a resposta de inicialização do MCP indicam 2.11.0. O 7-Zip validou o [instalador](../1%20-%20Instalador/Bruma-Studio-v2.11.0-x64.exe) e o [ZIP portátil](../Bruma-Studio-v2.11.0-portatil.zip). Os [seis hashes](../SHA256.txt) conferem, incluindo o executável testado. A instalação existente foi preservada.
+
+---
+
+# Bruma Studio v2.10.0 · Validação
+
+12 de dezembro de 2026 · Windows x64 · [Revisão de produto](Revisao.md) · [Guia](Guia.md)
+
+O ensaio usou o executável de produção com WebView2, perfil separado e cópia do catálogo de 551 gravações. Os testes trabalharam na pasta de controle de qualidade. A pasta da v2.9.0 e os dados instalados foram preservados.
+
+## Interface e composição
+
+- **Início** — conferência da versão e do acervo, consulta a Projetos e busca por cabana.
+- **Novo projeto** — exemplo de cabana, imagem local, sugestão automática de título e narrativa, ajuste para 0 h e 15 min, retorno a 10 h e seleção de loop dos 3 minutos finais. A montagem cancelada preservou os 36 valores comparados, incluindo a referência da prévia e a sensação selecionada.
+- **Diretor** — cancelamento durante a composição, nova tentativa e criação de sessão de 36.000 segundos. A primeira sessão de teste teve seis faixas, pico de −7,4 dBTP e medição interna de −17,7 LUFS na amostra de diagnóstico.
+- **Variação** — cancelamento antes de salvar e nova tentativa concluída. O identificador e a semente mudaram. Título, narrativa, duração, sensação e loop coincidiram. O SHA-256 do arquivo edl.json original permaneceu idêntico depois de cancelar e depois de concluir. A primeira comparação encontrou nove gravações adicionais e aprovação interna de originalidade nas duas sessões. O reuso máximo reportado frente ao histórico foi de 7,39% e 19,29%, respectivamente. Esses números dependem do acervo e do histórico.
+- **Multitrack** — na sessão de controle, a primeira faixa passou de 5 para 6 segmentos com Ctrl+K. Alt+→ moveu a parte direita um segundo. Dois comandos de desfazer recuperaram a posição e a contagem iniciais. Esc seguido de Delete conservou a contagem. O teste também acionou o mixer, o inspetor, a reprodução e a parada.
+- **Automação e extensão** — camada de chuva forte de 0 a 18.000 s, com ganho relativo de 0, −8 e 0 dB no início, no meio e no fim. A extensão de cinco minutos levou o fim a 18.300 s.
+
+## Nova passagem com o executável entregue
+
+A segunda composição de dez horas usou seis faixas. O relatório registrou as exclusões de trovão e carro, com −19,9 LUFS e −7,9 dBTP na avaliação de áudio. A variação incorporou sete outras gravações. As duas passaram pelo auditor, com 20,22% e 18,28% de reuso máximo em relação ao histórico de teste. O arquivo de edição da primeira sessão conservou o mesmo hash. No editor, a comparação da estrutura completa de edição antes e depois de Esc e Delete também confirmou que nada foi removido.
+
+## Áudio
+
+O Bruma-MCP renderizou o intervalo de 4h59min55s a 5h00min05s da sessão de controle após a extensão. A auditoria de áudio e transições foi aprovada.
+
+| Indicador | Resultado |
+| --- | --- |
+| Loudness integrado da amostra | −17,3 LUFS |
+| Pico verdadeiro | −4,5 dBTP |
+| Correlação de fase | 0,53 |
+| Maior diferença nas emendas auditadas | 0,5 dB |
+
+## Desempenho e limites do ensaio
+
+Na primeira passagem nativa, cada medição de requestAnimationFrame durou cerca de 2,2 s em 1440 × 900. O percentil 99 do intervalo foi de 4,3 ms no Início e em Novo projeto, 4,4 ms no Diretor e 4,3 ms no editor parado e durante a reprodução. O maior intervalo entre essas amostras foi de 16,6 ms. A meta de 60 quadros por segundo corresponde a cerca de 16,67 ms por quadro. O método mede chamadas do navegador. Para confirmar cada quadro apresentado no monitor seria preciso medir a apresentação pelo compositor do Windows.
+
+Com a compilação do MCP e o empacotamento em paralelo, a segunda passagem pelo Diretor durante a criação registrou três intervalos acima de 16,8 ms, com pico de 133,4 ms. Quando esses trabalhos terminaram, três amostras de 2,2 s no Diretor durante a geração de uma variação registraram máximos de 4,6, 16,7 e 4,3 ms. O percentil 99 foi de 4,3 ms nas três. O estágio da montagem e a carga da máquina variaram entre os ensaios. Esses dados não isolam uma causa para os atrasos.
+
+A verificação separada de layout do formulário, em navegador com dados simulados, cobriu larguras de 390, 640, 850, 1280 e 1440 px, sem estouro horizontal. As referências foram comparadas visualmente. Capturas estáticas não comprovam igualdade de todos os pixels e tempos de animação.
+
+## Testes automatizados
+
+- O motor passou em 111 testes. Dois ensaios dependentes de projetos específicos ficaram desativados. Entre as verificações aprovadas estão a continuidade do loop e a codificação seguida de leitura do AAC.
+- O aplicativo passou em 12 testes nativos. O teste de credencial fictícia recebeu o erro 1312 no ambiente restrito e passou ao repetir a suíte na sessão do Windows. Sete testes opcionais com modelos externos ficaram desativados.
+- O servidor MCP passou nos quatro testes automatizados. A soma dos testes aprovados de motor, aplicativo, servidor e interface chegou a 135, contando cada caso uma vez.
+- Os oito testes do multitrack passaram com Node 24. Para repeti-los a partir da pasta de código, execute `node --test ui/tests/multitrack.test.mjs`.
+- TypeScript, Vite e Cargo concluíram a compilação de produção. Restam dois avisos de compilação na dependência de áudio cpal e o aviso do Vite sobre o módulo de cena 3D carregado sob demanda, com 531 kB antes da compressão.
+
+O teste cobriu a criação de projetos de dez horas e a renderização de amostras. Não houve audição ou exportação integral de dez horas, requisição de teste a modelos externos ou instalação sobre o sistema em uso.
+
+## Verificação dos pacotes
+
+O 7-Zip testou a integridade dos dois pacotes. Os seis valores de [SHA-256](../SHA256.txt) foram recalculados. O executável portátil é idêntico ao testado. O Windows informou a versão 2.10.0 para programa e instalador. O MCP respondeu à inicialização com a mesma versão. Os ícones extraídos do programa e do instalador mostram a marca azul do Bruma.
+
+| Pacote | Tamanho em bytes |
+| --- | ---: |
+| [Instalador](../1%20-%20Instalador/Bruma-Studio-v2.10.0-x64.exe) | 36.402.951 |
+| [ZIP portátil](../Bruma-Studio-v2.10.0-portatil.zip) | 66.075.860 |
+
+## Capturas do aplicativo
+
+[Início](Capturas%202.10.0/inicio.png) · [Novo projeto](Capturas%202.10.0/novo.png) · [Cena de barraca](Capturas%202.10.0/barraca.png) · [Diretor de som](Capturas%202.10.0/diretor.png) · [Progresso detalhado](Capturas%202.10.0/etapas.png) · [Crossfades](Capturas%202.10.0/crossfades.png)
+
+[Multitrack](Capturas%202.10.0/editor.png) · [Seleção de clipe](Capturas%202.10.0/selecao.png) · [Mixer](Capturas%202.10.0/mixer.png) · [Inspetor](Capturas%202.10.0/inspecao.png) · [Variação](Capturas%202.10.0/variacao.png)
+
+---
+
+# Bruma Studio v2.9.0 · Camadas, extensão e variações
+
+12 de dezembro de 2026 · Windows x64 · 551 gravações indexadas. Testes em cópias isoladas. Os projetos instalados não foram alterados.
+
+## Camada de chuva na sessão de 10 horas
+
+No executável, usei **+ Nova** com “chuva forte” e o pedido para começar no início, enfraquecer no meio e voltar forte até 5 horas. A gravação veio da categoria chuva forte. A timeline salvou um clipe de 0 a 18.000 segundos e três pontos de automação em 0, 9.000 e 18.000 segundos.
+
+No menu de contexto, somei 5 e depois 30 minutos. Os novos finais foram 5h05 e 5h35. Em seguida defini 06:00:00. O ganho da faixa permaneceu em −6 dB. O motor reabriu a edição do disco e renderizou janelas de quatro segundos da camada isolada, antes do limitador. Níveis RMS em dBFS, com média da potência dos dois canais.
+
+| Início da amostra | Com curva | Sem curva |
+|---|---:|---:|
+| 00:01:00 | −36,923 | −36,922 |
+| 02:29:58 | −44,871 | −36,871 |
+| 04:59:50 | −37,737 | −37,737 |
+| 05:40:00 | −36,813 | −36,813 |
+| 06:00:10 | Silêncio | Silêncio |
+
+## Reprodução do problema na sessão de 9 horas
+
+A faixa anterior começava às 5h e durava 0,016 s. O pedido de extensão alterava o ganho. Com o novo menu, acrescentar cinco minutos à cópia dessa faixa manteve o início e o volume. Ao criar uma nova camada com o texto original completo, o ganho voltou ao nível inicial às 5h e caiu 12 dB até 5h30 pelo pedido adicional de transição. É uma curva de ganho na própria camada.
+
+A tentativa incompleta de variação, repetida com o plano de IA salvo, reprovou seis vezes por reuso de 100%. Após a correção, passou com 0,03% de reuso máximo. Em outro teste, pelo botão **Nova variação** com motor local, a sessão abriu com título, descrição e duração idênticos, novo identificador e nova semente. O auditor aprovou 21,34% de reuso e similaridade criativa de 0,012. O relatório indicou seis de nove camadas no momento previsto, duas com a gravação solicitada. Três eventos de trovão ficaram ausentes. O plano salvo excluía trovões. Não houve nova chamada externa à IA.
+
+Os testes verificaram trechos, sem exportar as sessões inteiras. O recarregamento forçado do WebView no teste entre sessões gerou avisos de comunicação assíncrona. A segunda sessão abriu e as ações foram concluídas.
+
+## Distribuição
+
+O instalador e o ZIP passaram na verificação do 7-Zip. Os seis hashes SHA-256 conferem. O executável portátil é idêntico ao testado, com ícone extraído em 32 × 32. Aplicativo e MCP indicaram 2.9.0. O instalador não foi executado.
+
+Motor em modo release com 111 testes aprovados, nenhum erro e dois testes opcionais ignorados.
+
 # Bruma Studio v2.8.0 · Limpeza automática ao cancelar
 
 12 de dezembro de 2026 · Windows x64 · WebView2

@@ -1,3 +1,60 @@
+# Bruma Studio v2.13.0
+
+## Início · v2.14.0
+
+Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
+
+Ao concluir, o cartão Paisagem sonora pronta permanece aberto. Ouvir prévia usa o áudio do projeto. Refazer gera uma variação em outra sessão e preserva a anterior. Abrir no editor mostra a sessão. Em Aparência, ative a opção de seguir a transparência reduzida do Windows se preferir. As opções de movimento reduzido continuam disponíveis.
+
+---
+
+# Bruma Studio v2.12.0 · Diretor de som
+
+- A barra acompanha os percentuais reais do motor e para ao alcançar o último valor recebido.
+- Ver progresso mostra as etapas, medições e o log. A rolagem mantém sua posição durante a leitura.
+- A borda tem controle em Aparência. A tela respeita as preferências de movimento e transparência do sistema.
+- A confirmação de cancelamento permite voltar com Esc e escolher a ação com Tab.
+
+[Conferir testes e capturas](Validacao.md)
+
+---
+
+# Bruma Studio v2.11.0
+
+## Carregamento e controles da v2.11.0
+
+O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
+
+Nas etapas longas, a barra faz uma estimativa entre os avisos do motor. Passe o cursor sobre a barra para consultar o último percentual confirmado. Os 100% dependem da conclusão do trabalho. O relógio mostra o tempo real.
+
+A janela do Windows passa a fornecer os dois tamanhos de ícone. O ganho e o panorama das faixas têm os controles centralizados.
+
+---
+
+# Bruma Studio v2.10.0
+
+12 de dezembro de 2026 · Windows x64
+
+- O Início mostra até seis projetos recentes. A biblioteca permite filtrar por sensação e buscar sem acentos.
+- Novo projeto traz chuva animada, três cenas editáveis e análise automática opcional. A análise respeita os campos preenchidos. A seleção de exemplos troca as pastas sugeridas pela cena anterior.
+- O Diretor de som acompanha a composição e as variações com uma barra de oito segmentos. Você pode cancelar até o início do salvamento final e consultar o progresso detalhado.
+- Variações buscam outras gravações compatíveis desde a primeira tentativa. A sessão original continua disponível com suas edições.
+- O multitrack permite enquadrar, cortar, duplicar e deslocar clipes pela barra flutuante. A colagem em várias faixas conserva o espaçamento. A tecla Delete exige uma seleção ativa.
+- O aplicativo pausa efeitos em segundo plano e evita redesenhar partes da interface que não mudaram.
+
+[Ver guia de uso](Guia.md) · [Ver testes e capturas](Validacao.md)
+
+---
+
+# Bruma Studio v2.9.0
+
+## Camadas e variações na v2.9.0
+
+- **+ Nova** abre o formulário de camada. Experimente o nome “Chuva forte” com “Do início até 5 horas, mais fraca no meio e depois mais forte”. O ponto mais baixo fica em 2h30, com redução de 8 dB na camada. A intensidade retorna ao valor inicial às 5h. Se acrescentar “depois ficar baixa com 30 minutos de crossfade”, o Bruma reduz o ganho dessa camada por mais 30 minutos. Essa transição atua sobre a camada, sem criar outra faixa.
+- **Botão direito → Estender** permite somar minutos ou definir o horário final, por exemplo, `06:00:00`. Confira o novo fim e clique em **Estender camada**. O último clipe é o que termina mais tarde na faixa. Para ultrapassar o fim do projeto, aumente primeiro a duração da sessão.
+- **Nova variação** cria outra sessão com o mesmo título, a mesma narrativa e outra semente. Se o auditor reprovar a repetição, o Diretor procura alternativas para as gravações livres. As obrigatórias e as janelas de origem explícitas são preservadas. Acervos sem alternativas suficientes ainda podem exigir outros arquivos.
+- Para refazer uma camada curta criada na versão anterior, crie a nova, confira o resultado e remova a antiga pelo menu de contexto. O Bruma preserva as edições já salvas.
+
 # Bruma Studio v2.8.0 · Limpeza ao cancelar
 
 Ao cancelar, o Bruma espera o motor parar e apaga os arquivos de trabalho da tentativa, incluindo a cópia da capa, o registro de montagem e os novos arquivos de áudio e formas de onda ainda provisórios. A imagem original, as gravações e o cache anterior são preservados. Se houver conteúdo desconhecido na pasta do projeto, ela é preservada e aparece um aviso. A limpeza vale para cancelamentos nesta versão, sem varrer pastas de versões anteriores.

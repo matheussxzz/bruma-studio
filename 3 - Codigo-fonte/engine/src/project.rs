@@ -3,6 +3,7 @@
 
 pub mod designer;
 mod narrative;
+mod layer_request;
 pub use narrative::{NarrativeCheck, NarrativeCheckItem};
 
 use crate::analysis::{self, ClipDetailedAnalysis};
@@ -21,7 +22,7 @@ use crate::security;
 use crate::studio;
 use crate::uniqueness;
 use crate::util;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use rand::prelude::*;
 use rand_chacha::ChaCha8Rng;
 use rand::SeedableRng;
@@ -162,26 +163,6 @@ pub struct ExportMeasurement {
 
 const EXPORT_LINE_PREFIX: &str = "- **Exportação medida:**";
 const NARRATIVE_LINE_PREFIX: &str = "- **Fidelidade à narrativa:**";
-
-/// Tira do resumo a linha da conferência da narrativa e os itens logo abaixo dela.
-fn strip_narrative_lines(summary_md: &str) -> String {
-    let mut inside = false;
-    summary_md
-        .lines()
-        .filter(|line| {
-            if line.starts_with(NARRATIVE_LINE_PREFIX) {
-                inside = true;
-                return false;
-            }
-            if inside && line.starts_with("  - ") {
-                return false;
-            }
-            inside = false;
-            true
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
 
 fn strip_export_line(summary_md: &str) -> String {
     summary_md
@@ -2051,20 +2032,6 @@ pub fn distinct_source_minutes(track: &Track) -> f64 {
     total / 60.0
 }
 
-/// Mediana do loudness integrado das gravações de uma camada (ignora valores inválidos).
-pub(crate) fn loudness_reference(clips: &[CatalogEntry]) -> Option<f64> {
-    let mut v: Vec<f64> = clips
-        .iter()
-        .map(|c| c.integrated_lufs)
-        .filter(|l| l.is_finite() && *l > -70.0 && *l < 0.0)
-        .collect();
-    if v.is_empty() {
-        return None;
-    }
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    Some(v[v.len() / 2])
-}
-
 /// Soma a compensação de volume do clipe (referência - loudness do clipe, ±12 dB) à automação.
 pub(crate) fn match_clip_loudness(
     mut pts: Vec<AutomationPoint>,
@@ -2190,7 +2157,10 @@ where
         .unwrap_or_else(|| "equilibrada".into());
     let mut profile = build_sensation_profile(&sensation, &intensity);
     let digest = creative::review_history(&paths.catalog_db, Some(&info.project_id), 40)?;
-    let designer = saved_designer.map(|saved| saved.resolve(paths, roots, &plan, info.duration_sec, &digest, &mut rng, variation)).transpose()?;
+    // Uma nova versão já procura outras fontes no primeiro passe.
+    // O contador de tentativas do auditor permanece independente.
+    let take = variation.saturating_add(info.variation_number.unwrap_or(1).saturating_sub(1));
+    let designer = saved_designer.map(|saved| saved.resolve(paths, roots, &plan, info.duration_sec, &digest, &mut rng, take)).transpose()?;
     if designer.as_ref().is_some_and(designer::Prepared::has_tent_surface) {
         plan.suggested_occlusion_pct = 0.0;
     }
@@ -3113,6 +3083,9 @@ where
     };
 
     crate::composition::check()?;
+    emit("remix_engineer", "crossfades",
+        format!("Preparando as transições contínuas ao longo de {}h{:02} ({} min).",
+            info.duration_sec / 3600, info.duration_sec / 60 % 60, info.duration_sec / 60), 71.0);
     if let Ok(mut mixer) = ChunkedMixer::new(&edl, &paths.catalog_db, roots, Some(&paths.cache_dir)).map(ChunkedMixer::for_offline_render)
     {
         if let Ok(gain) = render::estimate_calibration_gain(&edl, &mut mixer) {
@@ -3612,12 +3585,8 @@ pub fn add_requested_layer(
     let name_norm = util::normalize_text(name);
     let kind = detect_requested_template(&name_norm).or_else(|| detect_requested_template(&norm));
     let total = edl.total_duration_sec as f64;
-    let (start, end) = match parse_time_span_pt(&norm, total) {
-        Some(ParsedTimeSpan::Range { start, end, .. }) => (start, end),
-        Some(ParsedTimeSpan::Anchor { at }) => (at, total),
-        None => (0.0, total),
-    };
-    anyhow::ensure!(end - start >= 1.0, "Escolha um intervalo dentro da duração do projeto.");
+    let request = layer_request::parse(&norm, total)?;
+    let (start, end) = (request.start, request.end);
     let short_id = Uuid::new_v4().simple().to_string();
     let id = format!("trk_custom_{}", &short_id[..16]);
     let mut track = if kind.as_ref().is_some_and(|kind| kind.key == "trovao") {
@@ -3639,19 +3608,22 @@ pub fn add_requested_layer(
                 && word.chars().all(char::is_alphabetic))
             .take(12).collect::<Vec<_>>();
         let used: HashSet<_> = edl.tracks.iter().flat_map(|track| &track.segments).map(|clip| &clip.source_clip_id).collect();
-        let candidates = catalog::search_library(&paths.catalog_db, query, &[], Some(0.25), None, 32)?;
+        let event = norm.contains("pontual") || norm.contains("uma vez") || norm.contains("isolado");
+        let heavy = kind.as_ref().is_some_and(|k| k.key == "chuva_forte");
+        let candidates = catalog::search_library(&paths.catalog_db, query, &[], Some(if event { 0.25 } else { 3.0 }), None, 50)?;
         let clip = candidates.iter().enumerate().max_by_key(|(index, clip)| {
             let label = util::normalize_text(&format!("{} {} {}", clip.category, clip.filename, clip.tags.join(" ")));
-            distinctive.iter().filter(|word| label.contains(**word)).count() as i32 * 9
+            let rain_match = heavy && (label.contains("chuva forte") || label.contains("heavy rain") || label.contains("heavy-rain"));
+            let unwanted_thunder = heavy && !norm.contains("trovo") && !norm.contains("trovao")
+                && (label.contains("thunder") || label.contains("trovo"));
+            i32::from(rain_match) * 120 - i32::from(unwanted_thunder) * 180
+                + distinctive.iter().filter(|word| label.contains(**word)).count() as i32 * 9
                 + i32::from(!used.contains(&clip.clip_id)) * 4 - *index as i32
         }).map(|(_, clip)| clip).ok_or_else(|| anyhow!("Não encontrei gravações de '{}' no acervo indexado.", name))?;
-        let one_shot = clip.duration_sec < 3.0 || norm.contains("pontual") || norm.contains("uma vez") || norm.contains("isolado");
+        let one_shot = event;
         let end_clip = if one_shot { end.min(start + clip.duration_sec) } else { end };
         let steady = norm.contains("constante") || norm.contains("continu");
-        let automation_points = (!steady && (norm.contains("variac") || norm.contains("cresce"))).then(|| {
-            [(-2.0, 0.0), (0.0, 0.38), (-3.0, 0.72), (-1.0, 1.0)].into_iter()
-                .map(|(gain_db, ratio)| AutomationPoint { time_sec: start + (end_clip - start) * ratio, gain_db }).collect()
-        });
+        let automation_points = if one_shot { None } else { request.curve(&norm) };
         Track {
             id: id.clone(), name: name.into(),
             role: kind.as_ref().map_or(TrackRole::SecondaryTexture, |kind| kind.role.clone()),
@@ -3690,6 +3662,8 @@ pub fn add_requested_layer(
     if norm.contains("intens") || norm.contains("alto") { track.gain_db = (track.gain_db + 2.0).min(-2.0); }
     apply_dsp_adjustments(&norm, &mut track, &mut notes);
     let jump = track.segments[0].timeline_start_sec;
+    let finish = track.segments.iter().map(|s| s.timeline_end_sec).fold(jump, f64::max);
+    notes.push(format!("Intervalo de {} a {}", util::fmt_hours_short(jump), util::fmt_hours_short(finish)));
     edl.tracks.push(track);
     edl.cached_calibration_gain = None;
     commit_chat_edit(paths, roots, bundle, state, &old, edl, notes, Some(jump), "diretor_criativo", None)?;
@@ -4578,7 +4552,7 @@ fn commit_chat_edit(
     paths: &AppPaths,
     roots: &[String],
     bundle: &Path,
-    mut st: ProjectState,
+    st: ProjectState,
     old_edl: &Edl,
     mut edl: Edl,
     applied_notes: Vec<String>,
@@ -4829,22 +4803,40 @@ fn shape_span(points: Option<Vec<AutomationPoint>>, a: f64, b: f64, gain_db: f64
     pts
 }
 
+/// Edição numérica usada pelo menu da timeline, sem passar pelo chat.
+pub fn extend_layer(edl: &mut Edl, track_id: &str, target: f64) -> Result<()> {
+    let t = edl.tracks.iter_mut().find(|t| t.id == track_id).context("Camada não encontrada.")?;
+    let last = t.segments.iter().enumerate().max_by(|a,b| a.1.timeline_end_sec.total_cmp(&b.1.timeline_end_sec))
+        .map(|(i,_)| i).context("Camada vazia.")?;
+    anyhow::ensure!(target.is_finite() && target <= edl.total_duration_sec as f64 && target > t.segments[last].timeline_end_sec,
+        "Escolha um fim posterior ao último clipe e dentro da duração do projeto.");
+    extend_track(t, last, target)?;
+    edl.cached_calibration_gain = None;
+    Ok(())
+}
+
 /// Leva a camada até `target`: gravação direta é repetida em cópias; som recriado só estica.
-fn extend_track(track: &mut Track, last: usize, target: f64) {
+fn extend_track(track: &mut Track, last: usize, target: f64) -> Result<()> {
     let seg = track.segments[last].clone();
     if seg.remix_mode != RemixMode::Direct {
-        track.segments[last].timeline_end_sec = target;
-        return;
+        let clip = &mut track.segments[last];
+        if let Some(trim) = &mut clip.playback_trim {
+            trim.duration_sec = trim.duration_sec.max(trim.offset_sec + target - clip.timeline_start_sec);
+        }
+        if clip.remix_mode == RemixMode::OneShotEvent {
+            clip.remix_mode = RemixMode::SourceLoop;
+        }
+        clip.timeline_end_sec = target;
+        return Ok(());
     }
-    let len = (seg.timeline_end_sec - seg.timeline_start_sec).max(1.0);
+    let len = seg.timeline_end_sec - seg.timeline_start_sec;
     let mut start = seg.timeline_end_sec;
-    let mut n = 0;
-    while start < target - 1.0 {
-        n += 1;
+    anyhow::ensure!(len > 0. && (target - start) / len <= 2048., "Trecho curto demais para tantas cópias. Mescle um trecho maior.");
+    while start < target - 0.000001 {
         let end = (start + len).min(target);
         let shift = start - seg.timeline_start_sec;
         track.segments.push(Segment {
-            segment_id: format!("{}_ext{}", seg.segment_id, n),
+            segment_id: format!("seg_ext_{}", Uuid::new_v4().simple()),
             timeline_start_sec: start,
             timeline_end_sec: end,
             source_end_sec: seg.source_start_sec + (end - start),
@@ -4854,6 +4846,7 @@ fn extend_track(track: &mut Track, last: usize, target: f64) {
         });
         start = end;
     }
+    Ok(())
 }
 
 /// Número da faixa como aparece na timeline (6.11.35): "3", "#3", "camada 3", "faixa 3".
@@ -5018,7 +5011,7 @@ pub fn apply_chat_plan(
                 if target - end < 1.0 {
                     return Err(anyhow!("a camada '{}' já vai até o fim do vídeo", t.name));
                 }
-                extend_track(t, last, target);
+                extend_track(t, last, target)?;
                 notes.push(format!("{} estendida até {}", t.name, util::fmt_hours_short(target)));
                 jump.get_or_insert(end);
             }
@@ -6236,7 +6229,7 @@ mod tests {
         // As folhas do vídeo de ontem: a IA as escolheu mesmo assim (ela vê o uso no catálogo
         // e decide pela cena); o rodízio do motor vale para a busca.
         let recent: HashMap<String, f64> = [(id("chuva/rain_on_leaves_tree.wav"), 1.0)].into_iter().collect();
-        let wishes = narrative::Wishes { priorities: &priorities, pins, recent_weight: &recent };
+        let wishes = narrative::Wishes { retry: 0, priorities: &priorities, pins, recent_weight: &recent };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&map), &HashSet::new(), &wishes);
         let chosen: Vec<(&str, bool)> = result.layers.iter().map(|layer| (layer.clip.filename.as_str(), layer.pinned)).collect();
         assert_eq!(chosen, [
@@ -6253,7 +6246,7 @@ mod tests {
         assert_eq!(kept, [2, 3]);
         // Sem prioridades, a escolha da IA vale (só o rodízio age).
         let empty = designer::Priorities::default();
-        let plain = narrative::Wishes { priorities: &empty, pins: Vec::new(), recent_weight: &HashMap::new() };
+        let plain = narrative::Wishes { retry: 0, priorities: &empty, pins: Vec::new(), recent_weight: &HashMap::new() };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&map), &HashSet::new(), &plain);
         let chosen: Vec<&str> = result.layers.iter().map(|layer| layer.clip.filename.as_str()).collect();
         assert_eq!(chosen, ["gutter_drain_flow_b.wav", "rain_on_leaves_tree.wav", "thunder_roll_far.wav"]);
@@ -6264,7 +6257,7 @@ mod tests {
         searched["camadas"][0]["arquivo"] = serde_json::Value::Null;
         searched["camadas"][1]["arquivo"] = serde_json::Value::Null;
         let folders = designer::Priorities { folders: vec!["Calha Boa".into()], pinned: Vec::new() };
-        let rotated = narrative::Wishes { priorities: &folders, pins: Vec::new(), recent_weight: &recent };
+        let rotated = narrative::Wishes { retry: 0, priorities: &folders, pins: Vec::new(), recent_weight: &recent };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &rotated);
         assert_eq!(result.layers[0].clip.filename, "gutter_rain_flow_a.wav");
         assert_eq!(result.layers[1].clip.filename, "tree_leaves_rain_b.wav");

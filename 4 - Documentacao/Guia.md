@@ -1,10 +1,40 @@
-# Bruma Studio v2.8.0
+# Bruma Studio v2.13.0
 
-## Diretor de som na v2.8.0
+## Início · v2.14.0
 
-Para interromper a montagem, clique em **Cancelar** no Diretor de som. Aguarde a mensagem **Cancelando criação…** desaparecer. O Bruma volta a **Novo projeto** com a imagem, o título, a narrativa e os ajustes da mesma sessão. Você pode editar os campos e clicar em **Gerar áudio** novamente. A nova geração começa do início.
+Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-O cancelamento fica disponível até o início da gravação final da timeline e do histórico. Depois desse ponto, o Bruma conclui a gravação e abre o editor. A espera para parar depende da leitura de disco e da operação em andamento. As tentativas canceladas ficam fora de Projetos recentes. A preservação do formulário vale enquanto o app permanece aberto.
+## Carregamento e controles da v2.13.0
+
+O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
+
+A barra desliza até o último percentual informado pelo motor e aguarda a próxima atualização. Os 100% dependem da conclusão do trabalho. O relógio mostra o tempo real.
+
+Ao concluir, o cartão Paisagem sonora pronta permanece aberto. Ouvir prévia usa o áudio do projeto. Refazer gera uma variação em outra sessão e preserva a anterior. Abrir no editor mostra a sessão. Em Aparência, ative a opção de seguir a transparência reduzida do Windows se preferir. As opções de movimento reduzido continuam disponíveis.
+
+A janela do Windows passa a fornecer os dois tamanhos de ícone. O ganho e o panorama das faixas têm os controles centralizados.
+
+## Da cena ao multitrack
+
+1. No Início, ouça os projetos recentes ou abra Projetos. Você pode buscar por título ou narrativa e filtrar pela sensação.
+2. Em Novo projeto, use **Testar cena** para experimentar uma cabana, uma floresta ou uma barraca. Edite a descrição, escolha a sensação e ajuste a duração. A troca de exemplo pede confirmação quando já existe uma cena.
+3. Solte uma imagem com os dois campos de texto vazios para usar a **Análise automática**. O motor local começa com essa opção ligada. Para cada modelo externo, marque a opção se quiser enviar a imagem automaticamente ao provedor. Se já escreveu o título ou a narrativa, use a análise manual quando desejar.
+4. Durante a montagem, abra **Ver progresso** para acompanhar as etapas. Ao gerar uma variação, o Diretor cria uma nova sessão a partir da proposta sonora. Para manter edições manuais, volte à sessão de origem.
+5. No editor, selecione um clipe e clique na duração para enquadrá-lo. Posicione o cursor no trecho audível e pressione **Ctrl+K** para cortar. A parte à direita fica selecionada. Use **Alt+←** ou **Alt+→** para mover um segundo. Segure **Shift** junto para mover um décimo de segundo. **Esc** limpa a seleção e **Ctrl+Z** desfaz a última edição.
+6. Arraste uma caixa em volta de vários clipes. Use **Ctrl+C** e **Ctrl+V** para copiar e colar preservando o intervalo entre as faixas. Confira as transições em **Ouvir emenda**.
+
+## Camadas e variações
+
+- **+ Nova** abre o formulário de camada. Experimente o nome “Chuva forte” com “Do início até 5 horas, mais fraca no meio e depois mais forte”. O ponto mais baixo fica em 2h30, com redução de 8 dB na camada. A intensidade retorna ao valor inicial às 5h. Se acrescentar “depois ficar baixa com 30 minutos de crossfade”, o Bruma reduz o ganho dessa camada por mais 30 minutos. Essa transição atua sobre a camada, sem criar outra faixa.
+- **Botão direito → Estender** permite somar minutos ou definir o horário final, por exemplo, `06:00:00`. Confira o novo fim e clique em **Estender camada**. O último clipe é o que termina mais tarde na faixa. Para ultrapassar o fim do projeto, aumente primeiro a duração da sessão.
+- **Nova variação** cria outra sessão com o mesmo título, a mesma narrativa e outra semente. O Diretor procura alternativas para as gravações livres desde a primeira tentativa. As obrigatórias e as janelas de origem explícitas são preservadas. Acervos sem alternativas suficientes ainda podem exigir outros arquivos.
+- Para refazer uma camada curta criada na versão anterior, crie a nova, confira o resultado e remova a antiga pelo menu de contexto. O Bruma preserva as edições já salvas.
+
+## Diretor de som
+
+Para interromper a montagem, clique em **Cancelar** no Diretor de som e confirme em **Cancelar geração**. Aguarde a mensagem **Cancelando criação…** desaparecer. O Bruma volta a **Novo projeto** com a imagem, o título, a narrativa e os ajustes da mesma sessão. Você pode editar os campos e clicar em **Gerar áudio** novamente. A nova geração começa do início.
+
+O cancelamento fica disponível até o início da gravação final da timeline e do histórico. Depois desse ponto, o Bruma conclui a gravação e exibe o resultado. A espera para parar depende da leitura de disco e da operação em andamento. As tentativas canceladas ficam fora de Projetos recentes. A preservação do formulário vale enquanto o app permanece aberto.
 
 Ao cancelar, o Bruma espera o motor parar e apaga os arquivos de trabalho da tentativa, incluindo a cópia da capa, o registro de montagem e os novos arquivos de áudio e formas de onda ainda provisórios. A imagem original, as gravações e o cache anterior são preservados. Se houver conteúdo desconhecido na pasta do projeto, ela é preservada e aparece um aviso. A limpeza vale para cancelamentos nesta versão, sem varrer pastas de versões anteriores.
 
@@ -12,13 +42,13 @@ Ao escolher **Gerar áudio**, o Diretor de som mostra a operação em curso e o 
 
 Em **Ver progresso**, alterne entre **Etapas** e **Log**. Os indicadores mostram reuso de trechos, distância criativa e volume alvo conforme os dados chegam. O alvo em LUFS orienta a mixagem. O volume integrado do arquivo completo só é conhecido depois da exportação.
 
-O editor abre automaticamente assim que o projeto tem timeline e relatório. Em caso de erro, consulte o registro e escolha **Voltar ao projeto**. Durante a composição, Escape e cliques fora do cartão não fecham a tela.
+Quando a timeline e o relatório estiverem prontos, use Abrir no editor. Em caso de erro, consulte o registro e escolha **Voltar ao projeto**. Durante a composição, Escape e cliques fora do cartão não fecham a tela.
 
 ## Novo projeto e sensações
 
 Escolha um perfil antes de analisar a imagem para orientar a narrativa. No computador, os seis presets ficam abaixo do compositor. Em janelas de até 820 px de largura, aparecem no topo. Use as setas para mudar de sensação. A descrição indica como o som evolui. O alvo base é a referência em intensidade equilibrada. O motor ajusta esse valor conforme a intensidade da cena.
 
-Solte uma imagem e clique em **Analisar imagem** quando quiser. Também é possível escrever o título e a narrativa. Use **Prioridades** para escolher gravações ou pastas de preferência. A busca no acervo filtra somente a lista. Para gerar 15 minutos, indique 0 h e 15 min. O botão **Gerar áudio** permanece no rodapé.
+Você pode escrever o título e a narrativa sem carregar uma imagem. Use **Prioridades** para escolher gravações ou pastas de preferência. A busca no acervo filtra somente a lista. Para gerar 15 minutos, indique 0 h e 15 min. O botão **Gerar áudio** permanece no rodapé.
 
 ## Escolher a saída do miniplayer
 
@@ -51,7 +81,7 @@ Para usar SteelSeries Sonar - Gaming, confira no Sonar se a saída Gaming está 
 
 A opção Prévia exclusiva solicita PCM de 16 bits na taxa do dispositivo, reserva a saída para o Bruma e pode interromper outros aplicativos. É opcional e vem desativada. Se o driver recusar o formato, desmarque a opção e reinicie a reprodução. Para manter o caminho de ponto flutuante do mixer do Windows, use o modo compartilhado. O formato da exportação é escolhido separadamente.
 
-## Multipista e instalação na versão 2.8.0
+## Multipista e instalação na versão 2.13.0
 
 As faixas mostram ganho, pan, M para silenciar, S para ouvir em solo e a quantidade de clipes. A seleção intensifica a cor da própria faixa. Use o botão direito sobre a forma de onda ou o nome da faixa para estender, editar a narrativa pelo Diretor ou excluir. A camada base continua protegida. O controle Mixagem altera apenas a monitoração nativa.
 
@@ -75,14 +105,14 @@ O Diretor e o chat começam locais. Em Ajustes escolha um provedor por função.
 O botão de registro em Ajustes solicita confirmação. Para configurar só um host, use o exemplo abaixo no cliente compatível com mcpServers. Ajuste o caminho se instalar ou mover. O servidor usa Dados-v1 ao lado do próprio executável. Para apontar outra pasta passe --data-dir seguido do caminho. Não inicie o servidor por duplo clique para editar áudio.
 
 ```json
-{"mcpServers":{"bruma-studio":{"command":"F:/Codex/Bruma Studio v2.8.0/2 - Programa portatil/Bruma-MCP.exe","args":[]}}}
+{"mcpServers":{"bruma-studio":{"command":"F:/Codex/Bruma Studio v2.13.0/2 - Programa portatil/Bruma-MCP.exe","args":[]}}}
 ```
 
 Para Codex, a seção equivalente em config.toml é
 
 ```toml
 [mcp_servers.bruma-studio]
-command = "F:/Codex/Bruma Studio v2.8.0/2 - Programa portatil/Bruma-MCP.exe"
+command = "F:/Codex/Bruma Studio v2.13.0/2 - Programa portatil/Bruma-MCP.exe"
 ```
 
 Abra o projeto no Bruma e peça ao host que use project_get_mix_summary. As 17 ferramentas incluem leitura de contexto, busca e análise de gravações, composição, alterações de camadas, variação, diagnóstico e relatório. As ferramentas de edição alteram o projeto ativo. Feche o programa antes de copiar Dados-v1 para backup. O cache e as exportações podem ocupar vários GB.
@@ -106,7 +136,7 @@ Com uma imagem analisada por um modelo que devolva o mapa, abra **Mapa de camada
 Os horários de projeto usam horas, minutos e segundos. A origem aceita minutos e segundos ou horas, minutos e segundos. Escolha uma gravação longa o bastante, com pelo menos 20 segundos úteis em cada recorte. Cubra a camada inteira em ordem, sem intervalos vazios. Para voltar ao automático, aplique uma lista vazia `[]`. Um trecho que contenha apenas silêncio precisa ser trocado.
 
 O mapa gerado pelo Diretor também aceita `"entrada":{"fade_min":30,"precursor":"vento","precursor_antes_min":5,"compensar":true}` quando a camada de vento possui o identificador correspondente. A compensação é estimada. O motor espaça entradas flexíveis em cinco minutos e preserva os horários explícitos. Confira a mixagem no relatório e ouça as emendas sinalizadas.
-# Bruma Studio v2.8.0
+# Bruma Studio v2.13.0
 
 ## Editor Liquid Glass
 

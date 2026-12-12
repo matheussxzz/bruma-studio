@@ -161,3 +161,69 @@
         c.fillRect(cx - 11, cy - 9, 1.2, 8);
         c.fillRect(cx + 0.5, cy - 9, 1.2, 8);
 }
+
+export type SceneArt = "default" | "tent" | "forest" | "cabin"
+export function paintScene(c:CanvasRenderingContext2D, W:number, H:number, variant:SceneArt) {
+  const palettes = {
+    default: { s0: '#071424', s1: '#123150', s2: '#2B6891', s3: '#88CDE9', m1: '#235174', m2: '#133552', fg: '#061320', mist: 'rgba(156,214,240,0.34)', glow: null },
+    cabin:   { s0: '#090F1D', s1: '#162238', s2: '#273D5C', s3: '#4F7296', m1: '#1C2C46', m2: '#111D30', fg: '#070E18', mist: 'rgba(160,188,220,0.22)', glow: 'rgba(255,186,92,0.78)' },
+    forest:  { s0: '#0A1921', s1: '#163844', s2: '#2A636E', s3: '#7BC0C6', m1: '#1F4E59', m2: '#12323B', fg: '#06151A', mist: 'rgba(176,226,228,0.36)', glow: null },
+    tent:    { s0: '#08181A', s1: '#123A3B', s2: '#236661', s3: '#7EC9BE', m1: '#1A4F4B', m2: '#0F3331', fg: '#061716', mist: 'rgba(182,232,222,0.34)', glow: 'rgba(255,214,132,0.68)' }
+  };
+  const p = palettes[variant] || palettes.default;
+
+  const sky = c.createLinearGradient(0, 0, W, H * 0.78);
+  sky.addColorStop(0, p.s0); sky.addColorStop(0.38, p.s1); sky.addColorStop(0.74, p.s2); sky.addColorStop(1, p.s3);
+  c.fillStyle = sky; c.fillRect(0, 0, W, H);
+
+  const rad = c.createRadialGradient(W * 0.84, H * 0.14, 6, W * 0.82, H * 0.18, W * 0.42);
+  rad.addColorStop(0, 'rgba(224,246,255,0.58)'); rad.addColorStop(1, 'transparent');
+  c.fillStyle = rad; c.fillRect(0, 0, W, H);
+
+  const mtn = (pts:number[][], col:string|CanvasGradient) => {
+    c.fillStyle = col; c.beginPath(); c.moveTo(0, H);
+    pts.forEach(([x, y]) => c.lineTo(x * W, y * H));
+    c.lineTo(W, H); c.closePath(); c.fill();
+  };
+  mtn([[0,0.48],[0.18,0.22],[0.36,0.36],[0.52,0.16],[0.70,0.30],[0.86,0.12],[1,0.20]], p.m1);
+  const mGrad = c.createLinearGradient(0, H * 0.08, 0, H);
+  mGrad.addColorStop(0, p.m2); mGrad.addColorStop(1, p.fg);
+  mtn([[0,0.36],[0.20,0.18],[0.42,0.38],[0.62,0.52],[0.80,0.32],[1,0.44]], mGrad);
+
+  const mist = c.createLinearGradient(0, H * 0.34, 0, H * 0.88);
+  mist.addColorStop(0, 'transparent'); mist.addColorStop(0.5, p.mist); mist.addColorStop(1, 'transparent');
+  c.fillStyle = mist; c.fillRect(0, H * 0.3, W, H * 0.65);
+
+  mtn([[0,0.52],[0.28,0.68],[0.56,0.82],[0.82,0.64],[1,0.56]], p.fg);
+  const rnd = seeded(variant.length * 91 + 17);
+  for (let i = 0; i < 34; i++) {
+    const x = rnd() * W;
+    const base = x < W * 0.55 ? 0.54 + (x / (W * 0.55)) * 0.32 : 0.86 - ((x - W * 0.55) / (W * 0.45)) * 0.28;
+    drawPine(c, x, base * H + 18, H * (0.14 + rnd() * 0.22), W * (0.03 + rnd() * 0.035), p.fg);
+  }
+  drawPine(c, W * 0.04, H * 1.04, H * 0.78, W * 0.14, p.fg);
+  drawPine(c, W * 0.12, H * 1.04, H * 0.58, W * 0.11, p.fg);
+  drawPine(c, W * 0.96, H * 1.04, H * 0.68, W * 0.13, p.fg);
+
+  if (p.glow) {
+    const gx = W * (variant === 'cabin' ? 0.78 : 0.68), gy = H * 0.68;
+    const gl = c.createRadialGradient(gx, gy, 2, gx, gy, W * 0.18);
+    gl.addColorStop(0, p.glow); gl.addColorStop(1, 'transparent');
+    c.fillStyle = gl; c.fillRect(0, 0, W, H);
+    if (variant === 'tent') {
+      c.fillStyle = 'rgba(255,222,150,0.92)';
+      c.beginPath(); c.moveTo(gx, gy - H * 0.12); c.lineTo(gx + W * 0.055, gy + H * 0.02); c.lineTo(gx - W * 0.055, gy + H * 0.02); c.closePath(); c.fill();
+    } else {
+      c.fillStyle = '#18110D'; c.fillRect(gx - 18, gy - 11, 36, 14);
+      c.fillStyle = 'rgba(255,214,126,0.95)'; c.fillRect(gx - 12, gy - 7, 8, 6); c.fillRect(gx + 3, gy - 7, 8, 6);
+    }
+  }
+}
+
+
+export function rainDrops(scene:boolean) {
+  return Array.from({length:scene?72:85},(_,i)=>{
+    const r=seeded(scene?400+i*29:900+i*31)
+    return {x:r(),y:r(),len:10+r()*14,speed:scene?.5+r()*.55:.48+r()*.52}
+  })
+}

@@ -1,3 +1,4 @@
+import {version} from '../package.json'
 import {Capsule,StartMenu,Synth,WindowDots,importSound} from './Glass'
 import {EncoderButton} from "./Encoder"
 import {Mixer} from "./Multi"
@@ -90,7 +91,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
             </svg>
           </div>
           <span className="brand-name">Bruma Studio</span>
-          <span className="brand-ver">2.8</span>
+          <span className="brand-ver">{version.split(".").slice(0,2).join(".")}</span>
         </div>
 
         <StartMenu home={home} stop={stop}/><FileMenu/></div><Capsule message={M}/><div className="header-right">
@@ -141,9 +142,9 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
           Nivelar
         </button>
 
-        <button className="glass-pill-btn" id="btn-variation" onClick={()=>job(async()=>{stop();await s.newVariation()})} disabled={busy||!edl||s.variationBusy||!!s.agentBusy} title="Gerar nova variação orgânica dos clipes e microeventos">
+        <button className="glass-pill-btn" id="btn-variation" onClick={()=>job(async()=>{stop();await s.newVariation()})} disabled={busy||!edl||s.variationBusy||!!s.agentBusy} title="Recompor em outra sessão usando o mesmo título, duração e narrativa. As edições manuais ficam no original.">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
-          Nova variação
+          {s.variationBusy?"Criando…":"Nova variação"}
         </button>
       </div>
 
@@ -171,7 +172,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
     </nav>
 {edl?<>{note&&<button className="notice" onClick={()=>M('')}>{note} ×</button>}
 <main className="workspace-wrap"><section className="main-stage glass-panel">
-{mix?<div className="view-pane" id="view-mixer"><Synth stop={stop}/><Mixer/></div>:<div className="view-pane" id="view-editor"><TimelineStage theme={document.documentElement.dataset.mode} onSeekPlay={seek} onScrub={scrub} onAuditionJoin={audition} onAddLayer={()=>layer.current?.showModal()} addLayerDisabled={busy}/><div className="master-strip-row">
+{mix?<div className="view-pane" id="view-mixer"><Synth stop={stop}/><Mixer/></div>:<div className="view-pane" id="view-editor"><TimelineStage key={edl.project_id} theme={document.documentElement.dataset.mode} onSeekPlay={seek} onScrub={scrub} onAuditionJoin={audition} onAddLayer={()=>{M('');layer.current?.showModal()}} addLayerDisabled={busy||s.variationBusy||!!s.agentBusy}/><div className="master-strip-row">
               <div className="master-head">
                 <div className="master-head-top">
                   <div>
@@ -231,6 +232,27 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
         </div>
       </div></footer></>:<article><h2>{s.composing?'Compondo a paisagem sonora…':'Projeto sem mixagem'}</h2><p>{s.timelineCompositionError||s.project?.chat.at(-1)?.message}</p>
  {!s.composing&&<button onClick={()=>job(s.composeWithInternalEngine)}>Compor localmente</button>}{note}</article>}
- </div><dialog ref={layer}><form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);layer.current?.close();void job(()=>s.addRequestedLayer(String(f.get('name')),String(f.get('desc'))))}}>
- <h2>Adicionar camada</h2><input name="name" required placeholder="Ex. vento"/><input name="desc" placeholder="Como deve soar?"/><button className="blue">Adicionar</button><button type="button" onClick={()=>layer.current?.close()}>Cancelar</button></form></dialog></div>
+ </div><dialog ref={layer} className="layer29" onCancel={e=>{if(busy)e.preventDefault()}}><form onSubmit={e=>{
+    e.preventDefault()
+    const form=e.currentTarget, f=new FormData(form)
+    if(!busy)void job(async()=>{
+      await s.addRequestedLayer(String(f.get('name')),String(f.get('desc')))
+      layer.current?.close()
+      form.reset()
+    },'Camada adicionada.')
+ }}>
+ <h2>Adicionar camada</h2>
+ <label>Nome<input name="name" required maxLength={80} placeholder="Chuva forte"/></label>
+ <label>Narrativa sonora<textarea required name="desc" rows={4} maxLength={1200} placeholder="Do início até 5 horas, mais fraca no meio e depois mais forte."/></label>
+ <div className="ideas" aria-label="Ideias de evolução">
+ {['Constante','Suavizar no meio','Crescer aos poucos'].map((label,index)=><button key={label} type="button" disabled={busy} onClick={e=>{
+   const input=e.currentTarget.form!.elements.namedItem('desc') as HTMLTextAreaElement
+   const phrase=['Do início ao fim, com intensidade constante.','Do início ao fim, mais fraca no meio e depois mais forte.','Começar mais fraca e depois aumentar gradualmente até o fim.'][index]
+   input.setRangeText(phrase,input.selectionStart,input.selectionEnd,'select')
+   input.focus()
+ }}>{label}</button>)}
+ </div>
+ <small>Indique o intervalo e como o som muda. Sem horário, o som contínuo ocupa o projeto inteiro.</small>
+ {note && <div role="alert">{note}</div>}
+ <footer><button type="button" disabled={busy} onClick={()=>layer.current?.close()}>Cancelar</button><button className="blue" disabled={busy}>{busy?'Criando…':'Adicionar'}</button></footer></form></dialog></div>
 }

@@ -1,3 +1,4 @@
+import {withSensation} from "./RainCreativeBrief"
 import {Landscape} from '../../liquid/Primitives'
 import { retimeLayers } from './retimeLayers'
 import { createPortal } from "react-dom";
@@ -118,6 +119,27 @@ export function applyDirection(scene: Scene, keyIndex: number, patch: Measures):
   return { ...adjusted, automation_keyframes: adjusted.automation_keyframes.map((entry, i) => i === keyIndex ? next : entry) };
 }
 
+const SAMPLE_SCENES = [
+        {
+          id: 'cabin', label: 'Cabana na tempestade', mood: 'dormir_profundo',
+          title: 'Chuva pesada e trovões graves no vidro de uma cabana à noite',
+          narrative: 'O ouvinte está aquecido dentro de uma cabana de madeira à noite. Chuva densa e contínua bate no vidro e no telhado, com trovões graves bem distantes evoluindo lentamente sem picos.',
+          rules: { 'chuva forte': 'prio', 'janela': 'prio', 'trovoadas': 'prio' }
+        },
+        {
+          id: 'forest', label: 'Telhado e floresta', mood: 'relaxar',
+          title: 'Chuva no telhado e floresta ao anoitecer',
+          narrative: 'Fim de tarde sob um beiral de madeira cercado por pinheiros úmidos. Pingos suaves no telhado se misturam ao murmúrio orgânico da floresta e brisa leve nas folhas.',
+          rules: { 'telhado': 'prio', 'natureza': 'prio', 'vento': 'prio' }
+        },
+        {
+          id: 'tent', label: 'Barraca na serra', mood: 'foco',
+          title: 'Chuva fina em barraca de lona com vento frio para estudar',
+          narrative: 'Abrigo estável em barraca de lona no alto da serra. Chuva fina, regular e mascaradora sem trovões ou distrações abruptas, acompanhada por vento distante macio.',
+          rules: { 'barraca': 'prio', 'chuva fraca normal': 'prio', 'trovoadas': 'avoid' }
+        }
+      ] as const;
+
 export function RainDirector({ onVideoTitle, footer, scene, project, revision, index, files, onChange, onUndo, canUndo, onBrief, onCompose, onCancel, projectName, location }: {
   scene: Scene; project: ProjectState; revision: number; index: number; files: LibraryFile[];
   onChange: (scene: Scene, extras?: Partial<ProjectState["meta"]>) => { changed: boolean; blocked: string[]; scene: Scene; project: ProjectState };
@@ -125,6 +147,10 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   /** Pop-up Novo projeto: botão Cancelar ao lado de Gerar áudio e nome escolhido para o projeto. */
   onVideoTitle?: (value:string)=>void; footer?: HTMLDivElement | null; onCancel?: () => void; projectName?: string; location?: string;
 }) {
+  const [sample,setSample]=useState<typeof SAMPLE_SCENES[number]>()
+  const sampleFolders=useRef<string[]>([])
+  const [autoPrefs,setAutoPrefs]=useState<Record<string,boolean>>({})
+  const sceneMenu=useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState<"chat" | "image">("image");
   const [text, setText] = useState("");
   const [chat, setChat] = useState<{ from: string; body: string }[]>([]);
@@ -200,6 +226,13 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
 
   const [status,report]=useState("")
   const modelId=useStudio(s=>s.aiModels?.roles.find(r=>r.role==="descritor_imagem")?.model)
+  const localImage=!modelId || modelId==='studio-builtin'
+  const autoKey=localImage?'bruma.autoImage':'bruma.autoImage.'+modelId
+  const automatic=autoPrefs[autoKey] ?? (localStorage.getItem(autoKey) ?? String(localImage))==='true'
+  function setAutomatic(checked:boolean) {
+    setAutoPrefs(prev=>({...prev,[autoKey]:checked}))
+    localStorage.setItem(autoKey,String(checked))
+  }
   const timing=useRef(0)
   const [estimate,eta]=useState(15)
   const layerMap = retimeLayers(originalMap,actPlan?.duration,scene.duration_seconds)
@@ -214,7 +247,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
     timing.current=Date.now()
     const key='bruma.eta.'+modelId
     eta(modelId==='studio-builtin'?2:Number(localStorage.getItem(key))||15)
-    let gotQuick=false
+    let gotQuick=false, gotLocal=false
     function measured(){const elapsed=Math.ceil((Date.now()-timing.current)/1000);localStorage.setItem(key,String(Math.max(1,Math.min(90,elapsed))))}
     let backup:Promise<void>|undefined
     try {
@@ -234,9 +267,16 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
         const hook=({dormir_profundo:'Descanse a mente',relaxar:'Relaxe depois do dia',acalmar:'Acalme os pensamentos',meditar:'Encontre sua calma',tempestade:'Desligue do dia',foco:'Concentre-se'} as Record<string,string>)[sensation?.id||'']||'Relaxe'
         setTitle((hook+' com chuva'+(storm?' e trovão':'')+' '+place+(plan.brightness_score<.35?' na noite escura':' ao cair da noite')).slice(0,100))
         setNarrative([inside?'Você escuta a chuva de dentro, com os agudos suavizados pela janela.':plan.environment_mode==='sheltered'?'Você ouve a chuva sob um abrigo, com a paisagem ao fundo.':'O ouvinte está ao ar livre, cercado pela chuva.', 'As gotas '+place+' formam a camada principal, com pequenas variações de distância.',plan.forest_score>.30?'Pingos espaçados escorrem das folhas entre as rajadas de chuva.':'Algumas gotas mais próximas atravessam a textura contínua.',storm?'A chuva ganha corpo e os trovões surgem a distâncias diferentes.':sensation?.id==='foco'?'O ritmo permanece estável ao longo da noite.':'Durante a noite, a chuva perde intensidade aos poucos.'].join(' '))
+        gotLocal=true
         report('Sugestão local · cores e pistas do nome do arquivo')
       }).catch(()=>{})
-      if(modelId==='studio-builtin'){await backup;analyzedPriorities.current=signature;return}
+      if(!modelId||modelId==='studio-builtin'){
+        await backup
+        if(run!==analysisRun.current)return
+        if(!gotLocal)throw Error('Falha na análise local. Tente outra imagem ou escreva a cena.')
+        analyzedPriorities.current=signature
+        return
+      }
       void api.describeImageQuick({ imagePath: path, notes: quickNotes, previousTitle: previousSuggestion.current })
         .then(quick => {
           if (analysisRun.current !== run || fullDone) return;
@@ -288,7 +328,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       await backup
       if(run!==analysisRun.current)return
       fullDone=true;setQuickPreview(false)
-      if(backup){analyzedPriorities.current=signature;report((gotQuick?'Prévia da IA':'Sugestão local')+' · mapa automático indisponível. O motor local pode montar as camadas.')}
+      if(gotQuick||gotLocal){analyzedPriorities.current=signature;report((gotQuick?'Prévia da IA':'Sugestão local')+' · mapa automático indisponível. O motor local pode montar as camadas.')}
       else setError(String(cause))
     } finally { if(run===analysisRun.current)setBusy(false) }
   }
@@ -304,15 +344,36 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       img.src=preview
       await img.decode()
       if(run!==analysisRun.current)return
+      setSample(undefined)
       setImage({path,preview})
+      onChange({...scene,project_title:title},{soundNarrative:narrative,sourceImagePath:path})
       setLayerMap(undefined)
       setActPlan(undefined)
       setQuickPreview(false)
       appliedVisual.current=false
       analyzedPriorities.current=""
       report("Imagem pronta · análise opcional")
+      setLoadingCover(false)
+      if(automatic && !title.trim() && !narrative.trim())await analyze(path)
     } catch(cause){if(run===analysisRun.current)setError(String(cause))}
     finally {if(run===analysisRun.current)setLoadingCover(false)}
+  }
+
+  function useSample(next:typeof SAMPLE_SCENES[number]){
+    sceneMenu.current?.hidePopover()
+    if((title.trim()||narrative.trim()||image)&&!confirm('Substituir a cena atual pelo exemplo “'+next.label+'”?'))return
+    analysisRun.current++
+    setSample(next);setImage(undefined);setLayerMap(undefined);setActPlan(undefined)
+    setQuickPreview(false);analyzedPriorities.current='';appliedVisual.current=false
+    setError('');report('');setTitle(next.title);setNarrative(next.narrative)
+    const wanted=Object.entries(next.rules).filter(([,rule])=>rule==='prio').map(([name])=>name)
+    const folders=[...new Set(files.map(f=>f.category).filter(c=>wanted.includes(c.toLowerCase())))]
+    const manual=priorities.folders.filter(name=>!sampleFolders.current.includes(name))
+    sampleFolders.current=folders.filter(name=>!manual.includes(name))
+    onChange(withSensation({...scene,project_title:next.title,selected_assets:{}},next.mood),{
+      sensation:next.mood, videoTitle:next.title, soundNarrative:next.narrative,sourceImagePath:undefined,
+      priorities:{...priorities,folders:[...new Set([...manual,...folders])]}
+    })
   }
 
   const acceptDroppedImage = useEffectEvent((path: string) => loadImage(path));
@@ -347,12 +408,12 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
 
   function compositionDescription() {
     const intention = project.meta.extraNotes?.trim();
-    return [narrative.trim(), intention ? "Pedidos extras: " + intention : "", layerMap && visualSurface ? "Sem sons de carro." : ""].filter(Boolean).join("\n\n");
+    return [narrative.trim(), intention ? "Pedidos extras: " + intention : "", visualSurface && !vehicle.test(recordingWords([title,narrative,intention].join(" "))) ? "Sem sons de carro." : ""].filter(Boolean).join("\n\n");
   }
 
   async function generateAudio() {
     if (locked || !(title.trim()||projectName?.trim()) || !hasCatalog) return;
-    if(image && analyzedPriorities.current && signature!==analyzedPriorities.current){setError('As opções mudaram. Reanalise a imagem antes de gerar.');return}
+    if(layerMap && image && analyzedPriorities.current && signature!==analyzedPriorities.current){setError('As opções mudaram. Reanalise a imagem antes de gerar.');return}
     setError("");
     setBusy(true);
     setStartingComposition(true);
@@ -371,7 +432,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       setNarrative(narrative)
       setError(warning??"")
       showDirector(null)
-      requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('#create2 .rain-generate')?.focus({preventScroll:true}))
+      requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('#create2 .rain-primary')?.focus({preventScroll:true}))
     }
     showDirector({title:projectName?.trim()||title.trim(),local:useInternalEngine, start:Date.now(),cancel});
     onCompose();
@@ -425,7 +486,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
     finally { setBusy(false); }
   }
 
-  useEffect(() => { appliedVisual.current = false; }, [project.meta.extraNotes]);
+  useEffect(() => { appliedVisual.current = false; }, [signature,title,narrative]);
 
   function applyVisual(eligible?: Set<string>) {
     let next: Scene = { ...scene, project_title: title.trim() || scene.project_title };
@@ -535,8 +596,8 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
           } catch (cause) { setError(String(cause)); }
         }}>
         {image?<><img src={image.preview} alt="Imagem de referência da cena"/><span className="swap-label">Trocar imagem</span></>:<>
-          <Landscape/><strong>Comece com uma cena.</strong>
-          <span>Solte uma imagem aqui para analisar</span>
+          <Landscape art={sample?.id??"default"}/><strong>{sample?.label??"Comece com uma cena."}</strong>
+          <span>{loadingCover?'Lendo imagem…':sample?'Cena de exemplo · Texto editável':automatic?'Solte a imagem da cena aqui · Análise automática':'Solte a imagem da cena aqui'}</span>
           <em>Escolher imagem</em>
         </>}
       </button>
@@ -545,10 +606,14 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
         <li data-state={quickPreview ? "done" : "active"}>Título e narrativa <small>{quickPreview ? "pronto" : <Elapsed hint="estimativa" estimate={estimate} />}</small></li>
         <li data-state={quickPreview ? "active" : "wait"}>Mapa de camadas <small>{quickPreview ? <Elapsed hint="cerca de 1,5 min" /> : "cerca de 1,5 min"}</small></li>
       </ol> : image && <button type="button" className="rain-reanalyze" disabled={locked} onClick={() => void analyze(image.path)}>{analyzedPriorities.current?"Reanalisar imagem":"Analisar imagem"}</button>}
-      {image&&<div className="scene-actions"><span className="scene-status" role="status">{status}{!busy&&!!analyzedPriorities.current&&signature!==analyzedPriorities.current?' · Reanalise para atualizar as escolhas.':''}</span>
+      {image&&<div className="scene-actions"><span className="scene-status" role="status">{status}{!busy&&!!layerMap&&!!analyzedPriorities.current&&signature!==analyzedPriorities.current?' · Reanalise para atualizar as escolhas.':''}</span>
       <button type="button" onClick={()=>{analysisRun.current++;setBusy(false);setImage(undefined);setLayerMap(undefined);setActPlan(undefined);setQuickPreview(false);analyzedPriorities.current='';report('');setError('');onChange({...scene,project_title:title},{sourceImagePath:undefined,soundNarrative:narrative})}}>Remover imagem</button></div>}
+      <div className="scene-options">
       <RainPriorities files={files} value={priorities} disabled={locked} onChange={setPriorities}
         stale={!!layerMap && analyzedPriorities.current !== "" && analyzedPriorities.current !== signature} />
+      <label title="Analisa imagens quando o título e a narrativa estão vazios.">
+        <input type="checkbox" checked={automatic} disabled={locked} onChange={e=>setAutomatic(e.target.checked)}/>Análise automática{localImage?'':' com '+modelId}
+      </label></div>
       <div className="composer-box"><label className="rain-title-field"><span>Título do vídeo <small>{Array.from(title).length}/100</small></span>
         <textarea disabled={locked} rows={3} value={title} placeholder="Digite o título ou clique em Analisar imagem."
           onChange={event => setTitle(Array.from(event.target.value.replace(/\n/g, " ")).slice(0, 100).join(""))} /></label>
@@ -569,6 +634,11 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
           Gerar áudio
         </button>
         {onCancel && <button type="button" className="np-cancel" onClick={onCancel}>Cancelar</button>}
+        <button className="try-scene" type="button" disabled={locked} popoverTarget="sample-scenes">✧  Testar cena</button>
+        <div popover="auto" id="sample-scenes" ref={sceneMenu} className="lg2 glass-modal">
+          {SAMPLE_SCENES.map(item=><button key={item.id} type="button" onClick={()=>useSample(item)}>
+            <strong>{item.label}</strong><small>{SENSATIONS.find(m=>m.id===item.mood)?.label}</small></button>)}
+        </div>
         <p role={error||compositionError?"alert":"status"}>{error||compositionError||(!hasCatalog ? "Indexe o acervo para liberar a geração." : busy ? "Analisando a imagem…" : !(title.trim() || projectName?.trim()) ? "Informe o título ou o nome do projeto." : "Você poderá editar as faixas depois.")}</p>
       </div>)}
     </>}

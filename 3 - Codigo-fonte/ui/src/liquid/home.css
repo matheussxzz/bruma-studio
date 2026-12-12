@@ -554,13 +554,13 @@
 .home2 .file-menu-pop button{color:inherit}
 .home2 .land2 em{background:radial-gradient(ellipse 80px 65px at 82% 63%,#ffbf5759,transparent);animation:lamp21 2.8s ease-in-out infinite alternate}
 @keyframes lamp21{from{opacity:.12}to{opacity:.96}}
-.home2 .land2 b{animation-duration:1.7s}
+
 .home2 .land2 i{background:radial-gradient(ellipse 36% 15% at 66% 56%,#d0f3ff32,transparent),radial-gradient(ellipse 35% 20% at 35% 76%,#93cffa2a,transparent)}
 [data-sky="1"] .home2 .land2 canvas{filter:saturate(.48) brightness(1.25)}
 [data-sky="1"] .home2 .land2 i{opacity:1;background:radial-gradient(ellipse at 55% 64%,#e6f5ff8a,transparent 60%)}
 [data-sky="2"] .home2 .land2 canvas{filter:hue-rotate(158deg) saturate(.64)}
 [data-sky="3"] .home2 .land2 canvas{filter:grayscale(.94)}
-[data-sky="3"] .home2 .land2 b{display:none}
+[data-sky="3"] .home2 .land2 .rain-drops{display:none}
 .home2 .hero-rim{background:radial-gradient(460px circle at calc(50% + var(--mx,0px)) calc(50% + var(--my,0px)),#fff2,transparent)}
 .home2 .project-card{position:relative;cursor:pointer}
 .home2 .project-thumb-wrap{position:relative}
@@ -600,3 +600,45 @@
  .home2 .hero-title{font-size:30px}
  .home2 .hero-card{height:172px}
 }
+
+.home2 .cover img{transition:transform .42s var(--ease-spring)}
+.home2 .project-card:hover .cover img{transform:scale(1.045)}
+.home2 .project-thumb-wrap{overflow:hidden}
+.home2 .project-meta{min-width:0}
+.home2 .mood-filter{margin:14px 0 20px;display:flex;flex-wrap:wrap;gap:6px}
+.home2 .mood-filter button{border:0;border-radius:99px;background:var(--pill-bg);padding:7px 12px;font-size:13px;color:var(--text-2)}
+.home2 .mood-filter [aria-pressed=true]{background:var(--accent);color:white}
+.home2 .project-thumb-wrap .take{position:absolute;left:10px;bottom:10px;border-radius:20px;background:#061223bb;color:white;padding:4px 9px;font-size:11px;pointer-events:none}
+.home2 .project-card:focus-within .thumb-play-btn{opacity:1}
+html.still .home2 .cover img{transform:none}
+
+/* Navegação e superfícies do Início */
+@keyframes brumaViewIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+html:not(.still) .home2 .main-scroll{animation:brumaViewIn .32s cubic-bezier(.2,.75,.22,1)}
+.home2 .sidebar{transition:width .32s var(--ease-spring),flex-basis .32s var(--ease-spring)}
+.home2 .hero-card{height:clamp(184px,36vh,326px)}
+.home2 .row{flex-wrap:wrap}
+.home2 .row input{width:min(360px,100%)}
+.home2 .home-settings{max-width:760px;display:grid;gap:16px}
+.home2 :is(.home-pane,.optics){margin:0;padding:19px;background:var(--pill-bg);border-radius:18px;box-shadow:var(--border-pill);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.home2 .home-settings h3{font-size:16px;margin:0 0 12px}
+.home2 :is(.theme-options,.optics>div){display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-bottom:12px}
+.home2 .theme-options{max-width:370px}
+.home2 :is(.theme-options,.optics) button{display:grid;text-align:left;gap:7px;padding:6px;border:0;background:transparent;color:var(--text-1);font-size:12px;border-radius:12px}
+.home2 .home-settings button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #1687ff}
+.home2 .home-settings button i{display:block;width:100%;height:56px;border-radius:9px;background:var(--sky18)}
+.home2 .theme-options .dark{background:linear-gradient(135deg,#112f58,#081224)}
+.home2 .theme-options .light{background:linear-gradient(135deg,#fff,#bcdafa)}
+.home2 .optics label{display:grid;grid-template-columns:90px 1fr 48px;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--rule)}
+.home2 .optics label:has([role=switch]){grid-template-columns:1fr auto}
+.home2 .optics input[type=range]{width:100%;min-width:0}
+.home2 .home-pane input{background:var(--pill-bg);border:none;padding:9px 12px;border-radius:10px;color:inherit;margin:6px}
+.home2 .vault-info{margin:16px 0 22px}
+.home2 .vault-info p{margin:0 0 10px}
+.home2 .vault-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:9px}
+.home2 .vault-grid .entry{margin:0;justify-content:flex-start;min-height:46px}
+.home2 .entry span{overflow-wrap:anywhere}
+.home2 .entry small{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}
+.home2 .page-heading{overflow-wrap:anywhere}
+.home2 .homebar2-right{flex-shrink:0}
+@media(max-height:675px){.home2 .hero-card{height:172px}}

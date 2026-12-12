@@ -146,7 +146,7 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
 
-#create2{--r-input:12px;--r-preset:10px;--recessed-bg:var(--surface-inset);--bevel-pill:var(--border-pill);--bevel-recessed:var(--border-card-lite);--recessed-focus:var(--pill-hover);--recessed-hover:var(--pill-bg);--accent-border:var(--accent);position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:0;background:#030c1a80;backdrop-filter:blur(10px);color:var(--text-1)}
+#create2{--r-input:12px;--r-preset:10px;--recessed-bg:var(--surface-inset);--bevel-pill:var(--border-pill);--bevel-recessed:var(--border-card-lite);--recessed-focus:var(--pill-hover);--recessed-hover:var(--pill-bg);--accent-border:var(--accent);position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:0;background:#030c1a66;backdrop-filter:blur(24px) saturate(148%);color:var(--text-1)}
 #create2>.glass-modal{width:min(1140px,97vw);height:min(860px,96vh);display:flex;flex-direction:column;overflow:hidden;animation:appear2 .22s ease-out;backdrop-filter:none;background:linear-gradient(135deg,#ffffff0c,transparent 54%),color-mix(in srgb,var(--bg-base) 70%,var(--chrome-bg));outline:none}
 #create2 .composer-body{height:auto;overflow:hidden}
 #create2 :is(.scene-col,.option-col){position:relative;overflow:auto;padding:0 6px 12px;border:0;scrollbar-width:thin}
@@ -229,7 +229,7 @@
 #create2 .hero-top{z-index:4;left:16px;right:20px;top:15px}
 #create2 .hero-top span{padding:5px 12px 5px 6px;background:#071c35d9;box-shadow:inset 0 1px #ffffff55,0 3px 10px #00122d44}
 #create2 .hero-top button{background:#f6faff;color:#102135;border:none;box-shadow:0 2px 12px #0003;width:34px;height:34px}
-#create2 .rain-director .rain-image-drop{height:clamp(174px,calc(100dvh - 590px),288px);min-height:0;aspect-ratio:auto;padding:18px;gap:5px;isolation:isolate}
+#create2 .rain-director .rain-image-drop{height:clamp(174px,calc(100dvh - 524px),288px);min-height:0;aspect-ratio:auto;padding:18px;gap:5px;isolation:isolate}
 #create2 .rain-director .rain-image-filled{height:auto;aspect-ratio:16/9;padding:0}
 #create2 .rain-image-drop:after{content:'';display:block;position:absolute;inset:0;pointer-events:none;background:linear-gradient(#04122563,transparent 36%,transparent 58%,#020e21a6);box-shadow:inset 0 1px 1px #ffffff4a;border-radius:inherit}
 #create2 .rain-image-drop strong{line-height:1.1;font-size:clamp(21px,2vw,26px)}
@@ -321,7 +321,7 @@ html.reduced-transparency #create2>.glass-modal{background:var(--bg-base)}
 #create2 .composer-body>:is(.scene-col,.option-col){align-self:stretch;border-radius:0;min-height:0}
 #create2 .rain-director button.rain-image-drop{background:#09233d!important;padding:17px 18px!important;min-height:0!important;box-shadow:inset 0 1px #fff4,0 1px 4px #00183224}
 #create2 .rain-director button.rain-image-filled{padding:0!important}
-#create2 .rain-image-drop .land2{border-radius:0;box-shadow:none;padding:0;filter:brightness(1.08)}
+#create2 .rain-image-drop .land2{border-radius:0;box-shadow:none;padding:0;filter:none}
 #create2 .rain-image-drop .land2:after{display:none}
 #create2 .rain-image-drop :is(i,b,canvas,em):not(.swap-label){box-shadow:none}
 #create2 .rain-image-drop>.land2>*{border:0;border-radius:0}
@@ -344,7 +344,7 @@ html.reduced-transparency #create2>.glass-modal{background:var(--bg-base)}
 #create2 .scene-scroll .rain-director .rain-chat-quick{margin:2px 0 0}
 #create2 .scene-scroll .rain-director .rain-chat-quick button{min-height:30px;height:31px;padding:0 12px;align-items:center}
 #create2 .composer-box textarea::placeholder,#create2 .np-input::placeholder{color:var(--text-2);opacity:.83}
-html[data-theme=dark]:not(.reduced-transparency)[data-atmosphere=tahoe] #create2>.glass-modal{background:linear-gradient(128deg,#b8cfe928,transparent 35%),linear-gradient(150deg,#112037ed,#0c2345ee 52%,#14223aef)}
+html[data-theme=dark]:not(.reduced-transparency)[data-atmosphere=tahoe] #create2>.glass-modal{background:linear-gradient(128deg,#b8cfe928,transparent 35%),radial-gradient(ellipse at 90% 32%,#106eb64a,transparent 47%),linear-gradient(150deg,#112037ce,#0c2345cd 52%,#14223adc)}
 #create2 .hero-top span,#create2 .hero-top button{backdrop-filter:none}
 @media(max-height:760px){
  #create2 .rain-generate{padding-block:8px}
@@ -381,3 +381,26 @@ html[data-theme=dark]:not(.reduced-transparency)[data-atmosphere=tahoe] #create2
  #create2 .scene-col{display:flex;flex-direction:column;gap:0}
  #create2 .mood-panel{order:-1;margin:4px 2px 14px}
 }
+
+#create2 .scene-options{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+#create2 .scene-options>.rain-priorities{flex:1;min-width:175px}
+#create2 .scene-options:has([aria-expanded=true])>.rain-priorities{flex-basis:100%}
+#create2 .scene-options>label{display:flex;align-items:center;gap:6px;color:var(--text-2);font:500 12px var(--font-ui);min-height:34px;cursor:pointer}
+#create2 .scene-options input[type=checkbox]{appearance:auto;accent-color:var(--accent);width:15px;height:15px;margin:0}
+#create2 .rain-generate .try-scene{order:3;margin-right:auto;background:var(--pill-bg);border-radius:14px;box-shadow:var(--border-pill);color:var(--text-1);font-size:13px}
+#create2 .rain-generate p{margin:0 0 0 auto;min-width:0}
+#sample-scenes{inset:auto auto max(74px,calc(50dvh - 366px)) max(16px,calc(50vw - 548px));margin:0;padding:7px;width:min(300px,92vw);max-height:60dvh;overflow:auto;border:1px solid var(--divider);background:var(--chrome-bg-strong);color:var(--text-1)}
+#create2 #sample-scenes button{display:grid;width:100%;gap:4px;text-align:left;background:transparent;border:0;height:auto;border-radius:14px;color:inherit;padding:12px}
+#create2 #sample-scenes button:is(:hover,:focus-visible){background:var(--accent-soft)}
+#sample-scenes small{font-size:12px;color:var(--text-2)}
+@media(min-width:1040px) and (min-height:790px){
+ #create2 .np-sensations{display:flex;flex-wrap:wrap}
+ #create2 .np-sensations button{width:auto;padding:0 13px}
+ #create2 .rain-generate{padding-block:14px}
+}
+@media(max-width:700px){
+ #create2 .rain-generate{flex-wrap:wrap;gap:5px;padding:8px}
+ #create2 .rain-generate p{order:-1;flex-basis:100%;text-align:center}
+ #create2 .rain-generate button{padding-inline:9px;font-size:12px;min-width:0}
+}
+@media(max-width:375px){#create2 .rain-generate .try-scene{margin:0}}

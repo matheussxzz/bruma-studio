@@ -184,6 +184,7 @@ pub(super) struct Layer {
 
 /// O que o usuário pediu para este projeto (opcional) e o histórico do canal.
 pub(super) struct Wishes<'a> {
+    pub retry: u32,
     pub priorities: &'a super::designer::Priorities,
     /// Sons obrigatórios fora da base: onde entram e a gravação.
     pub pins: Vec<(super::designer::PinRole, catalog::CatalogEntry)>,
@@ -514,8 +515,13 @@ pub(super) fn resolve(
         // A busca só roda quando a IA não indicou gravação válida (ou o pedido do usuário
         // a recusou). Ela é estrita: a gravação não pode tocar assunto que a camada não
         // pede (gaivotas, mar, carro...) nem ser chuva quando a camada não fala de chuva.
-        let searched = if from_ai.is_some() || pinned_ai.is_some() { None } else {
+        // Depois de uma reprovação, manter o pedido e os tempos, variando só fontes livres.
+        let retry = wishes.retry > 0 && layer.direction.trechos.is_empty() && pinned_ai.is_none();
+        let searched = if !retry && (from_ai.is_some() || pinned_ai.is_some()) { None } else {
             let mut ranked: Vec<_> = all.iter()
+                .filter(|clip| !retry || (!reserved.contains(&clip.clip_id)
+                    && !pinned_ids.contains(clip.clip_id.as_str())
+                    && from_ai.as_ref().is_none_or(|old| sound_key(old) != sound_key(clip))))
                 .filter(|clip| fits(clip) && acceptable(clip) && !busy(clip) && strictly_fits(&som, clip))
                 .filter_map(|clip| Some((concept_score(&som, clip)?, clip)))
                 .filter(|((subject, general, asked), _)| if *asked > 0 { *subject > 0 } else { *general > 0 })
@@ -526,6 +532,11 @@ pub(super) fn resolve(
             ranked.sort_by_key(|((subject, general, _), clip)| (std::cmp::Reverse(*subject + preferred(clip)), std::cmp::Reverse(*general),
                 used.contains(&clip.clip_id), (recent(clip) * 10.0).round() as u64,
                 std::cmp::Reverse(if event { 0 } else { clip.duration_sec as u64 })));
+            if retry {
+                ranked.sort_by_key(|(_, c)| (used.contains(&c.clip_id), recent(c) > 0.0));
+                let n = ranked.iter().take_while(|(_, c)| !used.contains(&c.clip_id) && recent(c) == 0.0).count().min(4);
+                if n > 1 { ranked[..n].rotate_left((wishes.retry as usize - 1) % n); }
+            }
             ranked.into_iter().map(|(_, clip)| clip).find(|clip| in_roots(paths, roots, clip)).cloned()
         };
         // A indicação válida da IA sempre vale (6.11.13): ela vê a imagem, a narrativa e o
@@ -533,6 +544,7 @@ pub(super) fn resolve(
         // que havia aqui desfazia escolhas boas ("rain-windows-interior" virava uma gravação
         // da pasta telhado; "pitter-patter" na janela por dentro virava parapeito de fora).
         let pinned = pinned_ai.is_some();
+        let from_ai = from_ai.filter(|_| searched.is_none());
         let clip = pinned_ai.or(from_ai.clone()).or(searched);
         let Some(clip) = clip else {
             narrative.gaps.push(som);

@@ -148,6 +148,9 @@ export const api = {
   getProjectState: (): Promise<ProjectState | null> =>
     isTauri() ? invoke("get_project_state") : mockApi.get_project_state(),
 
+  extendLayer: (edl: Edl, trackId: string, target: number): Promise<Edl> =>
+    invoke("extend_layer", { edl, trackId, target }),
+
   saveEdl: (edl: Edl): Promise<ProjectState> =>
     isTauri() ? invoke("save_edl", { edl }) : mockApi.save_edl(edl),
 

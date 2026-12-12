@@ -9,3 +9,15 @@ Dados-v1/
 /Bruma-Studio-v*-portatil.zip
 /SHA256.txt
 /Bruma-Studio-v*-fontes.zip
+node_modules/
+venv/
+__pycache__/
+dist/
+build/
+*.exe
+.env
+target-v4/
+
+target/
+Dados-v6/
+/out/

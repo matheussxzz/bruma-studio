@@ -1,5 +1,9 @@
 # Bruma Studio v2.14.0
 
+**[Instalar no Windows x64](https://github.com/matheussxzz/bruma-studio/releases/latest)** · [Baixar o código atual](https://github.com/matheussxzz/bruma-studio/archive/refs/heads/main.zip) · [Desenvolver e atualizar](DESENVOLVIMENTO.md)
+
+Para atualizar uma instalação, feche o Bruma e o MCP, faça uma cópia de Dados-v1 e execute o novo instalador. Para a versão portátil, extraia em outra pasta e copie os dados antes da primeira abertura.
+
 ## Início · v2.14.0
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
@@ -171,7 +175,13 @@ O repositório contém a interface React, o aplicativo desktop Tauri, o motor Ru
 
 | Pasta | Conteúdo |
 | --- | --- |
-| [3 - Codigo-fonte](3%20-%20Codigo-fonte) | Aplicativo, motor, interface, MCP e receitas de compilação |
+| [ui](ui) | Interface React e testes de edição |
+| [src-tauri](src-tauri) | Aplicativo Windows e integração nativa |
+| [engine](engine) | Composição, edição, reprodução e exportação |
+| [mcp-bridge](mcp-bridge) | Servidor MCP |
+| [config](config) e [prompts](prompts) | Configuração e orientação da IA |
+| [vendor](vendor) | Dependências locais, incluindo CPAL |
+| [scripts](scripts), [Build.ps1](Build.ps1) e [installer.nsi](installer.nsi) | Ferramentas, compilação e instalação |
 | [4 - Documentacao](4%20-%20Documentacao) | Guia, dossiê técnico, capturas, novidades e validação |
 | [5 - Identidade visual](5%20-%20Identidade%20visual) | Ícone e arquivos visuais |
 
@@ -179,9 +189,9 @@ Para compilar no Windows, use PowerShell 7, Node.js com npm, Rust MSVC, Visual S
 
 ```powershell
 git clone https://github.com/matheussxzz/bruma-studio.git
-Set-Location 'bruma-studio/3 - Codigo-fonte'
+Set-Location bruma-studio
 ./Build.ps1 -Ffmpeg 'C:\ffmpeg'
 cargo test --release --workspace --no-fail-fast
 ```
 
-O script instala as dependências de interface pelo lockfile, compila os binários e gera instalador, ZIP e hashes. Para lançar uma atualização, trabalhe em uma branch nova, sincronize as versões do Cargo, Tauri, npm e instalador e teste com uma cópia de `Dados-v1`. [Instruções técnicas de compilação](3%20-%20Codigo-fonte/README.md)
+O script instala as dependências de interface pelo lockfile, compila os binários e gera o instalador, ZIP e hashes em `out/`. Você também pode indicar em `-Ffmpeg` a pasta `ffmpeg` extraída do portátil. Para lançar uma atualização, trabalhe em uma branch nova, sincronize as versões do Cargo, Tauri, npm e instalador e teste com uma cópia de `Dados-v1`. [Instruções técnicas de compilação](DESENVOLVIMENTO.md)

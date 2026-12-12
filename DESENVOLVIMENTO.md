@@ -71,7 +71,7 @@ Use PowerShell 7, Node com npm, Rust estável MSVC, Visual Studio Build Tools pa
 cargo test --release --workspace --no-fail-fast
 ```
 
-Execute na raiz desta pasta. O script instala as dependências pelo lockfile, compila a interface e os binários, copia os arquivos para a pasta portátil ao lado desta pasta e gera instalador, ZIP e SHA256.txt. O ZIP usa uma lista explícita de arquivos. Não adicione dados pessoais à pasta ffmpeg. Para testar as credenciais, use uma sessão interativa de Windows. O teste cria e apaga uma credencial fictícia.
+Execute na raiz desta pasta. O script instala as dependências pelo lockfile, compila a interface e os binários, copia os arquivos para a pasta portátil em `out/2 - Programa portatil` e gera instalador, ZIP e SHA256.txt. O ZIP usa uma lista explícita de arquivos. Não adicione dados pessoais à pasta ffmpeg. Para testar as credenciais, use uma sessão interativa de Windows. O teste cria e apaga uma credencial fictícia.
 
 ## Arquitetura
 
@@ -81,6 +81,14 @@ Execute na raiz desta pasta. O script instala as dependências pelo lockfile, co
 - engine/src mantém análise e catálogo SQLite, seleção por perfil, histórico, remix com semente, processamento por blocos, reprodução e exportação. render.rs produz WAV RF64, integra o FFmpeg e escreve capítulos. sesx.rs produz a sessão do Audition.
 - mcp-bridge/src/main.rs implementa JSON-RPC em stdio. Os binários internos audion-studio-ai, audion-studio-mcp e audion-rain são empacotados como Bruma Studio, Bruma-MCP e Bruma-Chuva.
 - installer.nsi é a receita de instalação usada por Build.ps1. Os arquivos antigos em scripts e src-tauri/windows não fazem parte da distribuição.
+
+## Validar uma atualização
+
+1. Faça uma branch de trabalho a partir de main. Mude a versão do aplicativo nos manifestos. Use npm version com --no-git-tag-version dentro de ui para atualizar os campos de versão do pacote. Evite substituição global nos lockfiles, pois dependências têm versões independentes.
+2. Rode npm ci --prefix ui, npm run build --prefix ui e node --test ui/tests/*.mjs. Confira o Cargo.lock e rode cargo test --workspace --locked --no-fail-fast com BRUMA_DATA_DIR apontando para um perfil de teste.
+3. Execute ./Build.ps1 -Ffmpeg C:\ffmpeg em PowerShell 7. A pasta ffmpeg extraída do portátil também serve. Os pacotes ficam em out. O parâmetro -SomentePacote pressupõe binários já compilados para esta versão.
+4. Verifique a instalação em perfil de teste, a atualização preservando Dados-v1 e o ZIP em outra pasta. Confira criação, prévia, edição, exportação e versão do MCP.
+5. Atualize README, guia e SHA256.txt a partir de out/SHA256.txt após aprovar os pacotes. Publique o commit revisado em main, marque a versão e anexe instalador, ZIP portátil e hashes à release. Mantenha dados de usuário e chaves fora do Git.
 
 ## Atualizar
 

@@ -4,7 +4,7 @@ Unicode true
 !define VER "2.14.0"
 !endif
 Name "Bruma Studio v${VER}"
-OutFile "..\1 - Instalador\Bruma-Studio-v${VER}-x64.exe"
+OutFile "out\1 - Instalador\Bruma-Studio-v${VER}-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Bruma Studio"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -88,14 +88,14 @@ ${If} $RemoveOld == 1
   ${EndIf}
 ${EndIf}
 SetOutPath "$INSTDIR"
-File "..\2 - Programa portatil\Bruma Studio.exe"
-File "..\2 - Programa portatil\Bruma-MCP.exe"
-File "..\2 - Programa portatil\Bruma-Chuva.exe"
-File "..\2 - Programa portatil\Leia-me.txt"
+File "out\2 - Programa portatil\Bruma Studio.exe"
+File "out\2 - Programa portatil\Bruma-MCP.exe"
+File "out\2 - Programa portatil\Bruma-Chuva.exe"
+File "out\2 - Programa portatil\Leia-me.txt"
 SetOutPath "$INSTDIR\ffmpeg"
-File "..\2 - Programa portatil\ffmpeg\ffmpeg.exe"
-File "..\2 - Programa portatil\ffmpeg\LICENSE"
-File "..\2 - Programa portatil\ffmpeg\README.txt"
+File "out\2 - Programa portatil\ffmpeg\ffmpeg.exe"
+File "out\2 - Programa portatil\ffmpeg\LICENSE"
+File "out\2 - Programa portatil\ffmpeg\README.txt"
 SetOutPath "$INSTDIR"
 WriteUninstaller "$INSTDIR\Desinstalar.exe"
 Delete "$DESKTOP\Bruma Studio.lnk"

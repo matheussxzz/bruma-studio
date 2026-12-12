@@ -1,6 +1,6 @@
 import {memo,useLayoutEffect,useRef,useState,type ReactNode,type ComponentProps} from 'react'
 import {createPortal} from 'react-dom'
-import {paint,paintScene,rainDrops,type SceneArt} from './landscape'
+import {paint,paintWeather,paintScene,rainDrops,type SceneArt} from './landscape'
 import './primitives.css'
 
 export const Atmosphere=memo(()=> <div className="atmosphere-layer" aria-hidden>{[1,2,3,4].map(i=><i key={i} className={'atm-blob b'+i}/>)}</div>)
@@ -43,8 +43,31 @@ export const Landscape=memo(function Landscape({paused=false,art}:{paused?:boole
   const root=document.documentElement, drops=rainDrops(!!art)
   const ctx=rain.getContext('2d')!
   let frame=0,w=0,h=0,visible=true,resizeTimer=0
-  function draw(time:number){
+  const hero=canvas.closest<HTMLElement>('.hero-card')
+  const cache=document.createElement('canvas'), base=canvas.getContext('2d')!
+  const position={x:0,y:0,tx:0,ty:0}
+  let lastX=NaN,lastY=NaN
+  function move(e:PointerEvent){
+    if(!hero||paused||root.classList.contains('still'))return
+    const rect=hero.getBoundingClientRect()
+    position.tx=((e.clientX-rect.left)/rect.width-.5)*-14
+    position.ty=((e.clientY-rect.top)/rect.height-.5)*-14
+  }
+  function leave(){position.tx=position.ty=0}
+  hero?.addEventListener('pointermove',move)
+  hero?.addEventListener('pointerleave',leave)
+  function draw(time:number,animate=true){
    ctx.clearRect(0,0,w,h)
+   if(!art){
+    const ease=1-Math.pow(.92,Math.min(4,(time-previous)*.06))
+    position.x=animate?position.x+(position.tx-position.x)*ease:0
+    position.y=animate?position.y+(position.ty-position.y)*ease:0
+    if(!Number.isFinite(lastX)||Math.abs(position.x-lastX)+Math.abs(position.y-lastY)>.01){
+      lastX=position.x;lastY=position.y
+      base.drawImage(cache,-18+lastX,-18+lastY,w+36,h+36)
+    }
+    paintWeather(ctx,w,h,time,position,animate)
+   }
    ctx.beginPath()
    for(const d of drops){
     const x=((d.x-time*.00014*d.speed)%1+1)%1*w
@@ -61,8 +84,9 @@ export const Landscape=memo(function Landscape({paused=false,art}:{paused?:boole
   }
   function sync(){
    cancelAnimationFrame(frame)
+   if(root.classList.contains('still')&&w&&h)draw(0,false)
    if(paused||!visible||document.hidden||root.matches('.window-minimized,.still')||
-     (!art&&root.dataset.sky==='3')||document.querySelector('#load2[open]'))return
+     document.querySelector('#load2[open]'))return
    frame=requestAnimationFrame(tick)
   }
   function resize(){
@@ -73,14 +97,12 @@ export const Landscape=memo(function Landscape({paused=false,art}:{paused?:boole
     el.width=Math.round(w*d);el.height=Math.round(h*d)
     el.getContext('2d')!.setTransform(d,0,0,d,0,0)
    }
-   const base=canvas.getContext('2d')!
+   lastX=NaN
    if(art)paintScene(base,w,h,art)
    else{
-    const cache=document.createElement('canvas')
     paint(cache,w,h)
-    base.drawImage(cache,-18,-18)
    }
-   draw(0)
+   draw(0,false)
   }
   const ro=new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=window.setTimeout(resize,90)})
   const io=new IntersectionObserver(([entry])=>{
@@ -93,10 +115,11 @@ export const Landscape=memo(function Landscape({paused=false,art}:{paused?:boole
   document.addEventListener('visibilitychange',sync)
   document.addEventListener('bruma-director',sync)
   resize();ro.observe(canvas);io.observe(canvas);sync()
-  return()=>{document.removeEventListener('visibilitychange',sync);document.removeEventListener('bruma-director',sync)
+  return()=>{hero?.removeEventListener('pointermove',move);hero?.removeEventListener('pointerleave',leave)
+   document.removeEventListener('visibilitychange',sync);document.removeEventListener('bruma-director',sync)
    cancelAnimationFrame(frame);clearTimeout(resizeTimer);ro.disconnect();io.disconnect();mo.disconnect()}
  },[paused,art])
- return <div aria-hidden className="land2"><canvas ref={ref}/><canvas className="rain-drops"/><i/><em/></div>
+ return <div aria-hidden className="land2"><canvas ref={ref}/><canvas className="rain-drops"/>{art&&<i/>}</div>
 })
 export function Fold({label,children,onOpen}:{label:ReactNode;children:ReactNode;onOpen?:(v:boolean)=>void}){
  const [open,set]=useState(false)

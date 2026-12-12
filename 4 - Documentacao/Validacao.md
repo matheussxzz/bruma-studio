@@ -1,3 +1,21 @@
+# Bruma Studio v2.15.0 · 12 de dezembro de 2026
+
+## Como reproduzir e verificar a correção
+
+1. Abra o executável com um perfil de teste e gravações indexadas. Confirme que a chuva muda mesmo com o ponteiro parado. Mova o ponteiro dentro da paisagem e verifique o deslocamento da montanha e da cabana.
+2. Crie uma sessão com o motor interno, abra Ver progresso e cancele. Confira a preservação de imagem, título, narrativa e duração ao voltar. Gere novamente e deixe o cartão concluir sem clicar.
+3. Quando chegar a 100%, confirme que os três controles estão visíveis e que o editor aparece em cerca de dois segundos. Confira no editor a duração, o número de faixas e o desenho dos clipes. Repita com Nova variação e confirme que o identificador do projeto mudou.
+4. Desative Animações, chuva e névoa em Ajustes. Na v2.14.0, pausar a animação de entrada deixava as ações transparentes. Na v2.15.0, a opacidade calculada dos três botões foi 1. Use Ouvir prévia e pause antes de escolher Abrir no editor.
+5. Teste silenciar, desfazer, refazer, panorama, inspetor, fila e retorno ao editor. Compare os arquivos edl.json antes e depois de uma atualização da instalação Windows.
+
+## Resultados
+
+Abertura automática verificada em criação e variação independentes. Reprodução confirmada pelo avanço do relógio e sinal no medidor. Em uma cópia isolada de uma sessão com oito faixas, a exportação de 60 s produziu um arquivo SESX e quatro arquivos WAV estéreo PCM de 24 bits a 48 kHz. O XML foi lido e os formatos foram verificados por ffprobe. Não foi verificada a abertura no Adobe Audition.
+
+Passaram 111 testes do motor, 12 do aplicativo, 4 do MCP e 14 de edição com Node. O teste de exportação SESX de um minuto foi executado separadamente, totalizando 142 aprovações. Oito testes opcionais ficaram de fora, sete de provedores externos e um diagnóstico que requer designer-plan.json. O instalador e o ZIP passaram no teste de integridade. As seis somas SHA-256, ícones, versão do executável e handshake do MCP foram verificados. A atualização local preservou os hashes das cinco timelines. Não foram feitas chamadas a provedores pagos nem medição física de FPS.
+
+---
+
 # Bruma Studio v2.14.0 · 12 de dezembro de 2026
 
 O teste de interface usou uma cópia isolada de projetos e acervo no WebView2. A primeira execução revelou um erro de inicialização na busca de categorias. Após a correção, foram conferidos o [Início](Capturas%202.14.0/inicio.png), o [miniplayer](Capturas%202.14.0/player.png), [Ajustes](Capturas%202.14.0/ajustes.png), [Projetos](Capturas%202.14.0/projetos.png), [Acervo](Capturas%202.14.0/acervo.png), filtro sem resultados, tema claro, [barra recolhida](Capturas%202.14.0/mini.png) e [Novo projeto](Capturas%202.14.0/novo.png). A chuva usa o relógio da tela e limita o redesenho em monitores de alta frequência. A taxa física depende do equipamento.

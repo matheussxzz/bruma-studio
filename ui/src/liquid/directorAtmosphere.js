@@ -68,7 +68,7 @@ export function mountAtmosphere(frame) {
   function sync(){
     const d=root.dataset
     const opaque=d.opaque==='true'||(d.directorSystem==='true'&&media[1].matches)
-    api.motion=!(doc.hidden||frame.ownerDocument.hidden||root.matches('.still,.window-minimized')||opaque||media[0].matches||d.motion==='false')
+    api.motion=!(doc.hidden||frame.ownerDocument.hidden||root.matches('.still,.window-minimized')||d.motion==='false')
     const classes=doc.body.classList
     classes.toggle('reduced-transparency',opaque)
     classes.toggle('reduced-motion',!api.motion)

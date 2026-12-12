@@ -1,26 +1,28 @@
-# Bruma Studio v2.14.0
+# Bruma Studio v2.15.0
 
-**[Instalar no Windows x64](https://github.com/matheussxzz/bruma-studio/releases/latest)** · [Baixar o código atual](https://github.com/matheussxzz/bruma-studio/archive/refs/heads/main.zip) · [Desenvolver e atualizar](DESENVOLVIMENTO.md)
+**Windows x64** · [Desenvolver e atualizar](DESENVOLVIMENTO.md)
 
 Para atualizar uma instalação, feche o Bruma e o MCP, faça uma cópia de Dados-v1 e execute o novo instalador. Para a versão portátil, extraia em outra pasta e copie os dados antes da primeira abertura.
 
-## Início · v2.14.0
+## Início · v2.15.0
+
+O Início usa camadas móveis de névoa, chuva, luz na cabana e paralaxe. Em Ajustes, você pode ativar **Seguir movimento reduzido do Windows** ou desligar **Animações, chuva e névoa**. Essas opções não alteram o Windows.
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
 O Bruma Studio cria e edita paisagens sonoras de chuva para Windows x64. Use suas gravações para compor sessões de 1 minuto a 11 horas com camadas, variações ao longo do tempo e comparação com o histórico local.
 
-[Instalador Windows x64](https://github.com/matheussxzz/bruma-studio/releases/download/v2.14.0/Bruma-Studio-v2.14.0-x64.exe) · [Portátil ZIP](https://github.com/matheussxzz/bruma-studio/releases/download/v2.14.0/Bruma-Studio-v2.14.0-portatil.zip) · [SHA-256](SHA256.txt)
+Pacotes locais em `out/` após a compilação. [Versões publicadas](https://github.com/matheussxzz/bruma-studio/releases) · [SHA-256](SHA256.txt)
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v2.14.0
+## Carregamento e controles da v2.15.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 
 A barra desliza até o último percentual informado pelo motor e aguarda a próxima atualização. Os 100% dependem da conclusão do trabalho. O relógio mostra o tempo real.
 
-Ao concluir, o cartão Paisagem sonora pronta permanece aberto. Ouvir prévia usa o áudio do projeto. Refazer gera uma variação em outra sessão e preserva a anterior. Abrir no editor mostra a sessão. Em Aparência, ative a opção de seguir a transparência reduzida do Windows se preferir. As opções de movimento reduzido continuam disponíveis.
+Ao concluir, a timeline abre automaticamente em cerca de dois segundos. Para manter o cartão aberto, interaja com as ações no rodapé após a conclusão. Escape ou Abrir no editor levam à timeline. Ouvir prévia usa o áudio do projeto. Refazer gera uma variação em outra sessão e preserva a anterior. Abrir no editor mostra a sessão. Em Aparência, ative a opção de seguir a transparência reduzida do Windows se preferir. As opções de movimento reduzido continuam disponíveis.
 
 A janela do Windows passa a fornecer os dois tamanhos de ícone. O ganho e o panorama das faixas têm os controles centralizados.
 
@@ -52,7 +54,7 @@ Ao escolher **Gerar áudio**, o Diretor de som mostra a operação em curso e o 
 
 Em **Ver progresso**, alterne entre **Etapas** e **Log**. Os indicadores mostram reuso de trechos, distância criativa e volume alvo conforme os dados chegam. O alvo em LUFS orienta a mixagem. O volume integrado do arquivo completo só é conhecido depois da exportação.
 
-Quando a timeline e o relatório estiverem prontos, use Abrir no editor. Em caso de erro, consulte o registro e escolha **Voltar ao projeto**. Durante a composição, Escape e cliques fora do cartão não fecham a tela.
+Quando a timeline e o relatório estiverem prontos, o editor abre automaticamente. Em caso de erro, consulte o registro e escolha **Voltar ao projeto**. Durante a composição, Escape e cliques fora do cartão não fecham a tela.
 
 ## Novo projeto e sensações
 
@@ -105,7 +107,7 @@ Clique no título do LCD para renomear a sessão. Em Arquivo, salve uma cópia d
 
 Use Importar áudio para inserir uma gravação local na agulha. O mixer aplica ganho, panorama e EQ de três bandas à sessão. Prévia sintética oferece uma audição alternativa em Web Audio, separada da exportação. Consulte as [novidades](4%20-%20Documentacao/Novidades.md) para detalhes.
 
-## Multipista e instalação na versão 2.14.0
+## Multipista e instalação na versão 2.15.0
 
 As faixas mostram ganho, pan, M para silenciar, S para ouvir em solo e a quantidade de clipes. A seleção intensifica a cor da própria faixa. Use o botão direito sobre a forma de onda ou o nome da faixa para estender, editar a narrativa pelo Diretor ou excluir. A camada base continua protegida. O controle Mixagem altera apenas a monitoração nativa.
 
@@ -132,8 +134,8 @@ Arraste uma imagem para o Diretor de som. Ajuste título, narrativa, duração e
 
 ## Instalar ou usar o portátil
 
-- **Instalador.** Baixe e execute `Bruma-Studio-v2.14.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
-- **Portátil.** Baixe `Bruma-Studio-v2.14.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
+- **Instalador.** Baixe e execute `Bruma-Studio-v2.15.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
+- **Portátil.** Baixe `Bruma-Studio-v2.15.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
 - Os dois pacotes incluem Bruma Studio, Bruma-MCP, Bruma-Chuva e FFmpeg. O Windows precisa do **Microsoft Edge WebView2 Runtime**. O arquivo `SHA256.txt` da release permite verificar os downloads com `Get-FileHash`.
 - O ZIP **Source code** gerado pelo GitHub é destinado à compilação. Para abrir o aplicativo diretamente, use o instalador ou o ZIP portátil da release.
 

@@ -1,4 +1,4 @@
-# Bruma Studio v2.13.0
+# Bruma Studio v2.15.0
 
 ## Início · v2.14.0
 
@@ -10,7 +10,7 @@ O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. 
 
 A barra desliza até o último percentual informado pelo motor e aguarda a próxima atualização. Os 100% dependem da conclusão do trabalho. O relógio mostra o tempo real.
 
-Ao concluir, o cartão Paisagem sonora pronta permanece aberto. Ouvir prévia usa o áudio do projeto. Refazer gera uma variação em outra sessão e preserva a anterior. Abrir no editor mostra a sessão. Em Aparência, ative a opção de seguir a transparência reduzida do Windows se preferir. As opções de movimento reduzido continuam disponíveis.
+Ao concluir, a timeline abre automaticamente em cerca de dois segundos. Para manter o cartão aberto, interaja com as ações no rodapé após a conclusão. Escape ou Abrir no editor levam à timeline. Ouvir prévia usa o áudio do projeto. Refazer gera uma variação em outra sessão e preserva a anterior. Abrir no editor mostra a sessão. Em Aparência, ative a opção de seguir a transparência reduzida do Windows se preferir. As opções de movimento reduzido continuam disponíveis.
 
 A janela do Windows passa a fornecer os dois tamanhos de ícone. O ganho e o panorama das faixas têm os controles centralizados.
 
@@ -42,7 +42,7 @@ Ao escolher **Gerar áudio**, o Diretor de som mostra a operação em curso e o 
 
 Em **Ver progresso**, alterne entre **Etapas** e **Log**. Os indicadores mostram reuso de trechos, distância criativa e volume alvo conforme os dados chegam. O alvo em LUFS orienta a mixagem. O volume integrado do arquivo completo só é conhecido depois da exportação.
 
-Quando a timeline e o relatório estiverem prontos, use Abrir no editor. Em caso de erro, consulte o registro e escolha **Voltar ao projeto**. Durante a composição, Escape e cliques fora do cartão não fecham a tela.
+Quando a timeline e o relatório estiverem prontos, o editor abre automaticamente. Em caso de erro, consulte o registro e escolha **Voltar ao projeto**. Durante a composição, Escape e cliques fora do cartão não fecham a tela.
 
 ## Novo projeto e sensações
 

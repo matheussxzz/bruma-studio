@@ -8,9 +8,9 @@ export function optics(){
  d.atmosphere=['tahoe','nordic','cabin','graphite'][Number(d.sky)]
  root.style.setProperty('--frost18',(localStorage.getItem('blur18')||18)+'px')
  root.style.setProperty('--alpha18',String(Number(localStorage.getItem('alpha18')||85)/100))
- for(const key of ['opaque','motion','shine','rim','directorSystem'])d[key]=localStorage.getItem('bruma.appearance.'+key)??String(key!=='opaque'&&key!=='directorSystem')
+ for(const key of ['opaque','motion','shine','rim','directorSystem','systemMotion'])d[key]=localStorage.getItem('bruma.appearance.'+key)??String(key!=='opaque'&&key!=='directorSystem'&&key!=='systemMotion')
  root.classList.toggle('reduced-transparency',d.opaque==='true')
- root.classList.toggle('still',motion.matches||document.hidden||d.motion==='false'||d.opaque==='true')
+ root.classList.toggle('still',(d.systemMotion==='true'&&motion.matches)||document.hidden||d.motion==='false')
 }
 document.addEventListener('visibilitychange',optics)
 motion.addEventListener('change',optics)

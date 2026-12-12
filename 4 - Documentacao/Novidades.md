@@ -1,3 +1,7 @@
+# Bruma Studio v2.15.0
+
+O editor se abre automaticamente após a composição e ao gerar uma variação. Com movimento reduzido, as ações de conclusão aparecem imediatamente. O Início recupera a névoa móvel, a luz da cabana e a resposta ao ponteiro. Em Ajustes, escolha se o Bruma deve seguir a preferência de movimento do Windows.
+
 # Bruma Studio v2.13.0
 
 ## Início · v2.14.0

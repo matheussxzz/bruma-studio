@@ -36,7 +36,7 @@ dialog::backdrop{background:#071b3850}
 .start button:active,.desk button:active{transform:scale(.97)}
 .start button:disabled,.desk button:disabled{opacity:.55;cursor:default}
 @media(max-width:1050px){.tiles{grid-template-columns:repeat(2,1fr)}.brand img{width:30px}.start aside{padding:26px 9px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.start button:active,.desk button:active{transform:none}}
+@media(prefers-reduced-motion:reduce){*:not(.lg2,.lg2 *),*:not(.lg2,.lg2 *)::before,*:not(.lg2,.lg2 *)::after{transition:none!important;animation:none!important}.start button:active,.desk button:active{transform:none}}
 @scope (html[data-mode=light]){
 :root{--bg-canvas:#edf5fd;--bg-surface:#f3f8fe;--bg-raised:#fff;--bg-deep:#e6eff9;--bg-frosted:#f5faff;--bg-frosted-card:#fff;--text-primary:#182c42;--text-secondary:#395570;--text-muted:#4f6781;--border-hairline:#294c7224;--border-specular:#294c7238;--accent-ink:#0868bf;--accent-blue:#0069d9;--status-success:#007653}
 .modal-card{color-scheme:light}

@@ -958,6 +958,8 @@
 body.reduced-motion *,body.reduced-motion *::before,body.reduced-motion *::after,
 .is-paused *,.is-paused *::before,.is-paused *::after {animation-play-state:paused!important}
 body.reduced-motion *{transition:none!important}
+/* Pausing a backwards-filled entrance leaves controls transparent. */
+body.reduced-motion .stagger-in,.is-paused .stagger-in{animation:none!important;opacity:1;transform:none}
 .no-rim .rim-glow::before{animation:none}
 #notice,.ds-manual {color:var(--text-2);font-size:13px;overflow-wrap:anywhere}
 .ds-manual textarea{width:100%;height:64px}

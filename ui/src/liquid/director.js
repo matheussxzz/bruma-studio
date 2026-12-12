@@ -42,6 +42,8 @@ export function mountDirector(frame){
     if(key==='Escape'){
       event.preventDefault()
       if(!sheet.inert)prompt(false)
+      else if(model?.done)model.open()
+      else if(model?.error)model.back()
       else drawer.close()
     }else if(key==='Tab'&&!sheet.inert){
       event.preventDefault()
@@ -49,6 +51,11 @@ export function mountDirector(frame){
       else keep.focus()
     }else if(key==='F5'||event.ctrlKey&&['r','w','n','o'].includes(key.toLowerCase()))event.preventDefault()
   }
+  function holdResult(){
+    if(model?.done)model.hold()
+  }
+  doc.addEventListener('pointerdown',holdResult,true)
+  doc.addEventListener('focusin',holdResult,true)
   doc.addEventListener('keydown',guard)
   function flush(){
     raf=0
@@ -83,6 +90,8 @@ export function mountDirector(frame){
     dispose(){
       effects.onChange=null
       win.cancelAnimationFrame(raf)
+      doc.removeEventListener('pointerdown',holdResult,true)
+      doc.removeEventListener('focusin',holdResult,true)
       doc.removeEventListener('keydown',guard)
       redo.onclick=preview.onclick=open.onclick=null
       keep.onclick=cancel.onclick=confirm.onclick=sheet.onclick=null

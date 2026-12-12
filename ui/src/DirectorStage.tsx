@@ -94,6 +94,15 @@ function DirectorStage({request,toggle,stopAudio,close,finished}:{request:Reques
     try {await request.cancel()}
     catch(cause){setNotice(String(cause));setCancelling(false)}
   }
+  // Completion is driven by the saved session, independently of WebView animations.
+  const [held,holdResult]=useState(false)
+  const openRef=useRef(close)
+  useLayoutEffect(()=>{openRef.current=close})
+  useLayoutEffect(()=>{
+    if(!done||held)return
+    const timer=window.setTimeout(()=>openRef.current(),2000)
+    return ()=>window.clearTimeout(timer)
+  },[done,held])
   const box=useRef<HTMLDialogElement>(null)
   const screen=useRef<DirectorFrame|null>(null)
   const [manual,setManual]=useState<HTMLElement|null>(null)
@@ -104,6 +113,9 @@ function DirectorStage({request,toggle,stopAudio,close,finished}:{request:Reques
     document.dispatchEvent(new Event('bruma-director'))
     el.focus({preventScroll:true})
     const guard=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'&&el.dataset.state==='done'){
+        e.preventDefault();e.stopImmediatePropagation();openRef.current();return
+      }
       if(e.key==='Escape'||((e.ctrlKey||e.metaKey)&&['n','o','w',',','e','r'].includes(e.key.toLowerCase()))||e.key==='F5'){
         e.preventDefault();e.stopImmediatePropagation()
       }
@@ -158,7 +170,7 @@ function DirectorStage({request,toggle,stopAudio,close,finished}:{request:Reques
     title:request.title,stage,start:request.start,pct,cancelling,done,error,notice,
     canCancel:!stop&&!cancelling&&(!request.variation||!!variant?.chat)&&pct<94,
     cancel,back:()=>dismiss(null),paused:!!(waiting||cancelling||error),
-    playing,busy,toggle,redo,open:close,
+    playing,busy,toggle,redo,open:close,hold:()=>holdResult(true),
     detail:done&&project?.edl?[
       orig?(orig.approved?'Aprovado':'Revisar')+' · reuso '+Math.round(orig.max_source_reuse_pct)+'%, distância criativa '+orig.creative_distance.toFixed(2):'Mixagem concluída',
       value(target,' LUFS'),project.edl.tracks.length+' faixas'

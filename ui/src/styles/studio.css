@@ -1464,7 +1464,7 @@ h1, h2, strong {
 /* ==================== ACCESSIBILITY: REDUCED MOTION, TRANSPARENCY & CONTRAST ==================== */
 @media (prefers-reduced-motion: reduce) {
   /* Início e pop-up seguem a opção Animações do próprio app (classe lg-reduce-motion), não esta regra. */
-  :not(:is(.home, .np-layer, .pv-edit, .home *, .np-layer *, .pv-edit *)), :not(:is(.home, .np-layer, .pv-edit, .home *, .np-layer *, .pv-edit *))::before, :not(:is(.home, .np-layer, .pv-edit, .home *, .np-layer *, .pv-edit *))::after {
+  :not(:is(.lg2, .lg2 *, .home, .np-layer, .pv-edit, .home *, .np-layer *, .pv-edit *)), :not(:is(.lg2, .lg2 *, .home, .np-layer, .pv-edit, .home *, .np-layer *, .pv-edit *))::before, :not(:is(.lg2, .lg2 *, .home, .np-layer, .pv-edit, .home *, .np-layer *, .pv-edit *))::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 120ms !important;

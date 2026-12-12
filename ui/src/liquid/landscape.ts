@@ -134,32 +134,53 @@
           [0.24, 1.06, 0.64, 68], [0.95, 1.06, 0.84, 86], [0.99, 1.05, 0.96, 98]
         ];
         fgPines.forEach(([px, py, ph, pw]) => drawPine(c, px * W, py * H, ph * H, pw, '#05111D'));
-      const cx=W*.82,cy=H*.65,pulse=1
-        // Halo âmbar acolhedor iluminando a neblina e pinheiros vizinhos
-        const halo = c.createRadialGradient(cx, cy - 6, 3, cx, cy - 4, 115 * pulse);
-        halo.addColorStop(0, `rgba(255, 196, 108, ${0.62 * pulse})`);
-        halo.addColorStop(0.32, `rgba(245, 152, 66, ${0.24 * pulse})`);
-        halo.addColorStop(1, 'transparent');
-        c.fillStyle = halo;
-        c.fillRect(cx - 125, cy - 125, 250, 210);
+}
 
-        // Estrutura da cabana
-        c.fillStyle = '#19120E';
-        c.fillRect(cx - 22, cy - 14, 44, 18);
-        c.beginPath();
-        c.moveTo(cx - 28, cy - 13);
-        c.lineTo(cx, cy - 27);
-        c.lineTo(cx + 28, cy - 13);
-        c.closePath();
-        c.fill();
-        // Janelas douradas
-        c.fillStyle = `rgba(255, 214, 128, ${0.95 * pulse})`;
-        c.fillRect(cx - 15, cy - 9, 9, 8);
-        c.fillRect(cx - 3, cy - 9, 8, 8);
-        c.fillRect(cx + 8, cy - 9, 8, 8);
-        c.fillStyle = '#2B1B12';
-        c.fillRect(cx - 11, cy - 9, 1.2, 8);
-        c.fillRect(cx + 0.5, cy - 9, 1.2, 8);
+export function paintWeather(heroCtx:CanvasRenderingContext2D,tw:number,th:number,now:number,
+  mouseParallax:{x:number;y:number},animate:boolean) {
+  // Fitas horizontais de neblina translúcida deslizando suavemente
+  const t = animate ? now * 0.00018 : 0.4;
+  for (let i = 0; i < 3; i++) {
+    const mx = ((t * (28 + i * 16) + i * 260) % (tw + 420)) - 210;
+    const my = th * (0.56 + i * 0.14);
+    const mg = heroCtx.createRadialGradient(mx, my, 10, mx, my, 240);
+    mg.addColorStop(0, 'rgba(182, 228, 248, 0.14)');
+    mg.addColorStop(1, 'transparent');
+    heroCtx.fillStyle = mg;
+    heroCtx.fillRect(mx - 240, my - 56, 480, 112);
+  }
+
+  // Pequena cabana de madeira acesa na encosta direita (~82%, 65%)
+  const cx = tw * 0.82 + mouseParallax.x * 1.1;
+  const cy = th * 0.65 + mouseParallax.y * 1.1;
+  const pulse = animate ? 0.92 + Math.sin(now * 0.0022) * 0.08 : 1;
+
+  // Halo âmbar acolhedor iluminando a neblina e pinheiros vizinhos
+  const halo = heroCtx.createRadialGradient(cx, cy - 6, 3, cx, cy - 4, 115 * pulse);
+  halo.addColorStop(0, `rgba(255, 196, 108, ${0.62 * pulse})`);
+  halo.addColorStop(0.32, `rgba(245, 152, 66, ${0.24 * pulse})`);
+  halo.addColorStop(1, 'transparent');
+  heroCtx.fillStyle = halo;
+  heroCtx.fillRect(cx - 125, cy - 125, 250, 210);
+
+  // Estrutura da cabana
+  heroCtx.fillStyle = '#19120E';
+  heroCtx.fillRect(cx - 22, cy - 14, 44, 18);
+  heroCtx.beginPath();
+  heroCtx.moveTo(cx - 28, cy - 13);
+  heroCtx.lineTo(cx, cy - 27);
+  heroCtx.lineTo(cx + 28, cy - 13);
+  heroCtx.closePath();
+  heroCtx.fill();
+  // Janelas douradas
+  heroCtx.fillStyle = `rgba(255, 214, 128, ${0.95 * pulse})`;
+  heroCtx.fillRect(cx - 15, cy - 9, 9, 8);
+  heroCtx.fillRect(cx - 3, cy - 9, 8, 8);
+  heroCtx.fillRect(cx + 8, cy - 9, 8, 8);
+  heroCtx.fillStyle = '#2B1B12';
+  heroCtx.fillRect(cx - 11, cy - 9, 1.2, 8);
+  heroCtx.fillRect(cx + 0.5, cy - 9, 1.2, 8);
+
 }
 
 export type SceneArt = "default" | "tent" | "forest" | "cabin"

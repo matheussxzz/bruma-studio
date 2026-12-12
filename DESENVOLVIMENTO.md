@@ -1,10 +1,16 @@
-# Bruma Studio v2.15.0
+# Bruma Studio v2.16.0
 
-## Início · v2.15.0
+## Ganho manual e teste de regressão
+
+A escala manual de −48 a +12 dB está em engine/src/edl.rs, config/edl.schema.json e ui/src/components/timeline/levels.ts. O componente TrackLevels mantém o valor temporário durante o arraste. Ao soltar, a edição é aplicada sobre a sessão corrente. Durante a reprodução, a prévia nativa usa a fila do studioStore. O motor suaviza o ganho em 30 ms.
+
+Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace --locked. Consulte [Validação](4%20-%20Documentacao/Validacao.md) para reproduzir o teste no executável.
+
+## Início
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v2.15.0
+## Carregamento e controles da v2.16.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

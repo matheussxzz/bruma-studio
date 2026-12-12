@@ -336,10 +336,11 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
     : "#0A84FF";
 
   const mutateEdl = (mutator: (draft: Edl) => Edl, commit: boolean) => {
-    if (!edl) return;
-    const next = mutator(structuredClone(edl));
+    const current = useStudio.getState().project?.edl;
+    if (!current || current.project_id !== edl?.project_id) return;
+    const next = mutator(structuredClone(current));
     if (commit) {
-      commitEdl(next).catch(() => {});
+      commitEdl(next).catch(cause => setClipMsg({text:String(cause),error:true}));
     } else {
       liveUpdateEdl(next);
     }
@@ -656,9 +657,9 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                 <div className="plugin-card-body">
                   <AppleSlider
                     label="Ganho da Pista"
-                    min={-36}
-                    max={6}
-                    step={0.5}
+                    min={-48}
+                    max={12}
+                    step={0.1}
                     defaultValue={0}
                     accentColor={trackAccent}
                     value={selTrack.gain_db}

@@ -11,7 +11,7 @@ pub const FILE: &str = "designer-plan.json";
 /// Seleção disponível para o Designer conforme as mesmas exclusões da composição.
 pub fn eligible_recordings(db: &Path, roots: &[String], title: &str, description: &str, image_name: &str) -> Result<Vec<String>> {
     let (_, excluded) = super::parse_exclusions_and_inclusions(&util::normalize_text(
-        &format!("{title} {description} {image_name}"),
+        &format!("{title}. {description}. {image_name}"),
     ));
     let conn = catalog::init_db(db)?;
     let mut query = conn.prepare("SELECT root_folder, rel_path, filename, category, tags_norm FROM current_vfx_files ORDER BY rel_path")?;
@@ -204,6 +204,7 @@ fn find_alternative(paths: &AppPaths, roots: &[String], scene: &ScenePlan, histo
         let file = util::normalize_text(&clip.filename);
         let label = util::normalize_text(&format!("{} {}", clip.category, clip.filename));
         !chosen.contains(&clip.clip_id) && !entry_matches_exclusion(clip, &scene.excluded_elements)
+            && (!matches_keywords(&label, super::SIRENS) || matches_keywords(&name, super::SIRENS))
             && !matches_keywords(&label, ROOF) && family(clip) != family(&original)
             && if wanted.is_empty() { !matches_keywords(&label, CANVAS) && !matches_keywords(&label, GLASS)
                 && !matches_keywords(&label, &["trovao", "thunder", "mar", "ocean", "lareira", "fireplace", "hail", "granizo"])

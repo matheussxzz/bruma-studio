@@ -1,3 +1,19 @@
+# Bruma Studio v2.16.0
+
+## Ganho das faixas
+
+Arraste a barra à esquerda do valor em dB ou clique no número, digite por exemplo +8,5 e pressione Enter. Esc cancela a digitação. As setas do controle deslizante ajustam 0,1 dB por vez. A timeline e o mixer aceitam de −48 a +12 dB. Durante a reprodução, o ajuste é ouvido ao arrastar. Soltar o controle grava uma alteração no histórico.
+
+Para ouvir a faixa sozinha, use S. Se estiver silenciosa, confira M e se outra faixa está em solo. A meta de LUFS da exportação ainda controla o volume geral da mixagem.
+
+## Projetos copiados
+
+Ao restaurar Dados-v1 em outra pasta, a lista e o editor passam a usar o caminho encontrado no perfil atual. Mantenha a extensão .audionproj nas pastas das sessões.
+
+## Diretor de som e exportação
+
+O Diretor distingue pedidos como “sem trovões, com vento” e calcula a frequência de eventos a partir de intervalos. O seletor de gravações evita sirenes quando elas não fazem parte da cena. A janela de exportação permite corrigir a pasta após falhas e descarta estimativas antigas. Os atalhos do menu respeitam as caixas de diálogo abertas.
+
 # Bruma Studio v2.15.0
 
 O editor se abre automaticamente após a composição e ao gerar uma variação. Com movimento reduzido, as ações de conclusão aparecem imediatamente. O Início recupera a névoa móvel, a luz da cabana e a resposta ao ponteiro. Em Ajustes, escolha se o Bruma deve seguir a preferência de movimento do Windows.

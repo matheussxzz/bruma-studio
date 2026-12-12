@@ -232,23 +232,36 @@ fn is_event(tipo: &str) -> bool {
 /// "3 a 7 por hora" → (3, 7); "1 por minuto" → (60, 60). Sem números: (3, 6).
 fn events_per_hour(text: Option<&str>) -> (f64, f64) {
     let Some(text) = text else { return (3.0, 6.0) };
-    let numbers: Vec<f64> = text
-        .split(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
-        .filter_map(|n| n.replace(',', ".").trim_matches('.').parse::<f64>().ok())
-        .filter(|n| n.is_finite() && *n > 0.0)
-        .take(2)
-        .collect();
-    // "por minuto" vale só quando a frase não fala em hora: "3 a 8 por hora, intervalos de
-    // 4 a 27 minutos" são 3 a 8 por hora (lido como por minuto, virava 240 eventos).
+    fn bounds(input: &str) -> Option<(f64, f64)> {
+        let mut values = input
+            .split(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+            .filter_map(|n| n.replace(',', ".").trim_matches('.').parse::<f64>().ok())
+            .filter(|n| n.is_finite() && *n > 0.0);
+        let first = values.next()?;
+        let second = values.next().unwrap_or(first);
+        Some((first.min(second), first.max(second)))
+    }
+
     let plain = util::normalize_text(text);
-    let per_minute = (plain.contains("por minuto") || plain.contains("a cada minuto")) && !plain.contains("hora");
-    let scale = if per_minute { 60.0 } else { 1.0 };
-    let (lo, hi) = match numbers.as_slice() {
-        [] => (3.0, 6.0),
-        [one] => (*one * scale, *one * scale),
-        [a, b, ..] => ((*a).min(*b) * scale, (*a).max(*b) * scale),
-    };
-    (lo.clamp(0.2, 60.0), hi.clamp(0.2, 60.0))
+    let limit = |lo: f64, hi: f64| (lo.clamp(0.2, 60.0), hi.clamp(0.2, 60.0));
+    // "2 por hora, intervalo mínimo 15 minutos": a segunda medida não é uma contagem.
+    if let Some((count, _)) = plain.split_once("por hora") {
+        return bounds(count).map(|(lo, hi)| limit(lo, hi)).unwrap_or((3.0, 6.0));
+    }
+    if let Some((count, interval)) = plain.split_once("a cada ") {
+        let (lo, hi) = bounds(count).unwrap_or((1.0, 1.0));
+        // O maior intervalo corresponde à menor frequência e vice-versa.
+        let unit = [("min", 60.0), ("hora", 1.0), ("segundo", 3600.0)]
+            .into_iter()
+            .filter_map(|(unit, scale)| interval.find(unit).map(|offset| (offset, scale)))
+            .min_by_key(|&(offset, _)| offset);
+        if let Some((offset, scale)) = unit {
+            let (short, long) = bounds(&interval[..offset]).unwrap_or((1.0, 1.0));
+            return limit(lo * scale / long, hi * scale / short);
+        }
+    }
+    let scale = if plain.contains("por minuto") { 60.0 } else { 1.0 };
+    bounds(&plain).map(|(lo, hi)| limit(lo * scale, hi * scale)).unwrap_or((3.0, 6.0))
 }
 
 /// Conceitos sonoros: palavras da descrição (português) → palavras que aparecem nos nomes
@@ -274,7 +287,8 @@ const CONCEPTS: &[(&[&str], &[&str], bool)] = &[
     (&["gaivota", "gaivotas", "passaro", "passaros", "ave", "aves", "coruja", "corujas", "canto"], &["seagull", "seagulls", "gull", "gulls", "seag", "bird", "birds", "birdsong", "owl", "owls", "songbird"], true),
     (&["mar", "praia", "onda", "ondas", "oceano", "litoral"], &["ocean", "sea", "seaside", "beach", "waves", "surf", "shore", "coast"], true),
     (&["carro", "carros", "transito", "trafego", "motor", "onibus"], &["car", "cars", "traffic", "vehicle", "engine", "bus", "motorhome"], true),
-    (&["trovao", "trovoes", "trovoada"], &["thunder", "thunderstorm", "storm"], true),
+    (super::SIRENS, super::SIRENS, true),
+    (&["trovao", "trovoes", "trovoada", "trovoadas"], &["thunder", "thunderstorm", "storm"], true),
     (&["grilo", "grilos", "inseto", "insetos", "cigarra"], &["cricket", "crickets", "insect", "insects", "cicada"], true),
     (&["sapo", "sapos", "ra", "ras"], &["frog", "frogs", "toad"], true),
     (&["lareira", "fogo", "fogueira", "lenha", "brasa"], &["fire", "fireplace", "crackle", "crackling", "campfire", "wood"], true),
@@ -297,6 +311,10 @@ fn split_negations(description: &str) -> (String, String) {
             if matches!(word, "sem" | "nao" | "evite" | "nunca" | "nem") {
                 negated = true;
                 continue;
+            }
+            if negated && matches!(word, "mas" | "com" | "apenas" | "somente") {
+                negated = false;
+                comparative = false;
             }
             // "mais seco que o do asfalto": o que vem depois do "que" é só a comparação.
             if matches!(word, "mais" | "menos") {
@@ -371,7 +389,7 @@ pub(super) fn shares_subjects(primary: &catalog::CatalogEntry, clip: &catalog::C
 }
 
 /// Elementos que não são a chuva em si: um deles só entra na base se a cena o pede.
-const FOREIGN_ELEMENTS: &[&str] = &["riacho", "vento", "gaivota", "mar", "carro", "trovao", "grilo", "sapo", "lareira", "floresta"];
+const FOREIGN_ELEMENTS: &[&str] = &["riacho", "vento", "gaivota", "mar", "carro", "sirene", "trovao", "grilo", "sapo", "lareira", "floresta"];
 
 /// A gravação (pelo nome ou pela pasta) traz um elemento que a cena não pede, como mar
 /// ou lareira numa chuva no vidro. Um "sem mar" na cena também conta como não pedido.
@@ -1087,6 +1105,26 @@ mod tests {
         let mut b = clip("clip_bbbbbbbbbbbbbbbb", 1.0);
         b.filename = "094619464-39-minutes-gentle-rain-tin-roo.wav".into();
         assert_eq!(sound_key(&a), sound_key(&b));
+    }
+
+    #[test]
+    fn director_interval_is_not_an_hourly_count() {
+        assert_eq!(events_per_hour(Some("1 trovão a cada 10 minutos")), (6.0, 6.0));
+        assert_eq!(events_per_hour(Some("a cada 15 a 30 minutos")), (2.0, 4.0));
+        assert_eq!(events_per_hour(Some("2 a 3 a cada 30 min")), (4.0, 6.0));
+        assert_eq!(events_per_hour(Some("1 a cada 2 horas")), (0.5, 0.5));
+        assert_eq!(events_per_hour(Some("2 por hora, intervalo mínimo 15 minutos")), (2.0, 2.0));
+    }
+
+    #[test]
+    fn director_sirens_require_an_explicit_request() {
+        let mut city = clip("clip_aaaaaaaaaaaaaaaa", 4.0);
+        city.filename = "dystopian-city-siren-and-heavy-rain.wav".into();
+        assert!(brings_foreign_element("chuva intensa no telhado da cabana", &city));
+        assert!(brings_foreign_element("chuva na rua, sem sirenes", &city));
+        assert!(!brings_foreign_element("chuva na rua, sem trovões mas com sirene", &city));
+        assert!(strictly_fits("chuva na rua com sirenes", &city));
+        assert!(!strictly_fits("chuva na rua", &city));
     }
 
     #[test]

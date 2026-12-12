@@ -642,7 +642,7 @@ export function AmbientTownStudio({
 
         const nextGain =
           typeof payload.gainDb === "number" && Number.isFinite(payload.gainDb)
-            ? Math.max(-48, Math.min(6, payload.gainDb)) // o projeto aceita até +6 dB (o fader do Ambient Town vai a +6,02)
+            ? Math.max(-48, Math.min(12, payload.gainDb))
             : target.gain_db;
         const nextMuted = typeof payload.muted === "boolean" ? payload.muted : Boolean(target.mute);
         const nextSolo = typeof payload.solo === "boolean" ? payload.solo : Boolean(target.solo);

@@ -1,4 +1,10 @@
-# Bruma Studio v2.15.0
+# Bruma Studio v2.16.0
+
+## Ganho da faixa
+
+Arraste a barra à esquerda do valor em dB ou clique no número, digite por exemplo +8,5 e pressione Enter. Esc cancela a digitação. As setas do controle deslizante ajustam 0,1 dB por vez. A timeline e o mixer aceitam de −48 a +12 dB. Durante a reprodução, o ajuste é ouvido ao arrastar. Soltar o controle grava uma alteração no histórico.
+
+Para ouvir a faixa sozinha, use S. Se estiver silenciosa, confira M e se outra faixa está em solo. A meta de LUFS da exportação ainda controla o volume geral da mixagem.
 
 ## Início · v2.14.0
 

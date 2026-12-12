@@ -43,7 +43,7 @@
           "color_token": {
             "enum": ["rain_blue", "heavy_rain_indigo", "wind_teal", "thunder_amber", "nature_sage"]
           },
-          "gain_db": { "type": "number", "minimum": -48.0, "maximum": 6.0 },
+          "gain_db": { "type": "number", "minimum": -48.0, "maximum": 12.0 },
           "pan": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
           "mute": { "type": "boolean", "default": false },
           "solo": { "type": "boolean", "default": false },

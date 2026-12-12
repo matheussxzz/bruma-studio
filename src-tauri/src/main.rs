@@ -783,6 +783,10 @@ async fn analyze_scene_brief(
 
 #[tauri::command]
 fn native_update_edl(edl: Edl, state: State<AppState>) -> Result<(), String> {
+    // Validate the faders before preview, without catalog I/O on each drag event.
+    for track in &edl.tracks {
+        edl::validate_track_gain(track).map_err(|e| e.to_string())?;
+    }
     state.player.update_edl(edl);
     Ok(())
 }

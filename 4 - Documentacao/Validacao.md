@@ -1,3 +1,42 @@
+# Bruma Studio v2.16.0 · 12 de dezembro de 2026
+
+## Resultado final
+
+Passaram 153 testes, sem falhas na rodada final. Foram 118 do motor, 12 do aplicativo, 4 do MCP, 17 da interface e dos scripts e 2 opcionais executados separadamente com dados locais (exportação SESX e diagnóstico de seleção do Diretor). Os testes interativos do executável são adicionais. Sete testes de provedores externos ficaram fora da contagem. A revisão usou o motor interno, sem chamadas pagas.
+
+## Ganho individual das faixas
+
+A versão 2.15.0 exibia +12 dB como máximo, mas a validação nativa recusava ganhos acima de +6 dB. No teste de reprodução do problema, a primeira faixa voltou de +12 para −2 dB. A área de interação tinha 6 px de altura. No tamanho normal ela passou para 22 px, incluindo o círculo inteiro.
+
+![Seis ganhos ajustados em janela compacta](Ganho-v2.16.0.png)
+
+### Como conferir no Windows
+
+1. Abra uma sessão com várias faixas em um perfil de teste. Com a reprodução parada, arraste o primeiro ganho para a direita até +12 dB. Solte fora do controle. Verifique o número e a posição no mixer.
+2. Pressione a seta para a esquerda para chegar a +11,9 dB. Digite −7,5 usando o sinal de menos do teclado e confirme com Enter. Tente 12,1 e verifique a mensagem de limite. Use Esc para cancelar a edição de outro valor.
+3. Use Desfazer e Refazer. Faça um arraste durante a reprodução e confirme que o histórico registra o gesto uma vez. Digite +8,5 e reabra o projeto em outro processo para conferir a gravação em disco.
+4. Ajuste seis faixas em sequência, confira os valores em janela compacta e teste M, S e panorama. Verifique os dois extremos do mixer vertical e o duplo clique para zerar.
+
+No teste com WAV e calibração ativa, a passagem de +6 para +12 dB elevou o sinal individual em 6 dB. A normalização da saída continua usando a meta de LUFS. O controle de ganho altera a relação entre as camadas.
+
+## Criação, variação e entrega
+
+Com o motor interno e um catálogo de 551 gravações, testamos imagem, duração, orientações adicionais, loop e cancelamento com preservação dos campos. Ao concluir, a timeline abriu automaticamente. A cena de uma hora e sua variação tinham seis faixas cada, com 27 e 30 clipes. As listas de seis gravações não se repetiram entre os dois projetos. Esse resultado vale para o cenário testado.
+
+Avaliamos o Diretor com pedidos de exclusão, frequência de eventos, sensações, seleção de sons, alterações pelo chat e análise de um plano salvo. Em ambiente simulado, verificamos as respostas da interface a pasta inacessível, fila indisponível e falta de espaço. Os testes de janela incluíram atalhos durante diálogos, foco, Escape e edição da duração.
+
+Para o teste do Audition, exportamos um minuto em SESX e validamos o XML e os quatro WAVs estéreo de 24 bits a 48 kHz. Uma faixa de 53 segundos corresponde a uma região parcial. A abertura no Adobe Audition não foi testada.
+
+## Pacote e sessão restaurada
+
+A cópia com a pasta renomeada aparecia na lista, mas tentava abrir o caminho antigo. Depois da correção, a mesma cópia abriu no portátil e passou pela fila com o ganho de +8,5 dB. A exportação de 60 segundos gerou WAV de 24 bits, MP3, AAC em M4A e capítulos. A fila informou −19,9 LUFS e −1,30 dBTP. FFprobe confirmou áudio estéreo a 48 kHz e o FFmpeg decodificou os três arquivos até o fim.
+
+O ZIP e o instalador passaram na verificação do 7-Zip. Comparamos os sete arquivos distribuídos com os arquivos do portátil, incluindo FFmpeg, por SHA-256. Conferimos os ícones do instalador, do aplicativo e da janela em 16 e 32 px. O servidor MCP respondeu com a versão 2.16.0.
+
+No executável extraído do instalador, o teste detectou mudanças nas duas camadas animadas do Início. Uma cópia de uma sessão anterior abriu com oito faixas e 32 clipes. Testamos reprodução, pausa e retorno do mixer. O instalador não foi executado sobre a instalação pessoal.
+
+---
+
 # Bruma Studio v2.15.0 · 12 de dezembro de 2026
 
 ## Como reproduzir e verificar a correção

@@ -6,6 +6,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
 
+/// Intervalo do fader de faixa. Não altera limites da composição ou da automação.
+pub const TRACK_GAIN_MIN_DB: f64 = -48.0;
+pub const TRACK_GAIN_MAX_DB: f64 = 12.0;
+
+pub fn validate_track_gain(track: &Track) -> Result<()> {
+    if !(TRACK_GAIN_MIN_DB..=TRACK_GAIN_MAX_DB).contains(&track.gain_db) {
+        bail!(
+            "Ganho da faixa '{}' fora do intervalo de {TRACK_GAIN_MIN_DB} a +{TRACK_GAIN_MAX_DB} dB.",
+            track.name
+        );
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AutomationPoint {
     pub time_sec: f64,
@@ -334,9 +348,7 @@ pub fn validate_edl(edl: &mut Edl, db_path: Option<&Path>) -> Result<Vec<String>
         if !valid_track_id(&trk.id) {
             bail!("id de faixa inválido: '{}'", trk.id);
         }
-        if !(-48.0..=6.0).contains(&trk.gain_db) {
-            bail!("gain_db da faixa '{}' fora de [-48.0..+6.0]", trk.id);
-        }
+        validate_track_gain(trk)?;
         if !(-1.0..=1.0).contains(&trk.pan) {
             bail!("pan da faixa '{}' fora de [-1.0..+1.0]", trk.id);
         }
@@ -675,10 +687,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rejects_excessive_gain() {
+    fn manual_track_gain_matches_the_slider_and_schema() {
+        let schema: serde_json::Value =
+            serde_json::from_str(include_str!("../../config/edl.schema.json")).unwrap();
+        let gain = &schema["properties"]["tracks"]["items"]["properties"]["gain_db"];
+        assert_eq!(gain["minimum"], TRACK_GAIN_MIN_DB);
+        assert_eq!(gain["maximum"], TRACK_GAIN_MAX_DB);
         let mut e = sample_edl();
-        e.tracks[0].gain_db = 24.0;
-        assert!(validate_edl(&mut e, None).is_err());
+        for level in [-48.0, -2.0, 0.0, 6.0, 6.5, 11.9, 12.0] {
+            e.tracks[0].gain_db = level;
+            validate_edl(&mut e, None).unwrap();
+            assert_eq!(e.tracks[0].gain_db, level);
+        }
+        for invalid in [-48.1, 12.1, 24.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            e.tracks[0].gain_db = invalid;
+            assert!(validate_edl(&mut e, None).is_err());
+        }
     }
 
     #[test]

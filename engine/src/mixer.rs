@@ -61,7 +61,45 @@ const LIVE_DSP_TRANSITION_SEC: f64 = 0.03;
 struct TrackRenderDsp {
     chain: Option<DspChain>,
     processor: TrackProcessor,
-    level: [f64; 2],
+    level: Fader,
+}
+
+// WASAPI renders 4–6 ms blocks. A 30 ms ramp must survive several callbacks.
+struct Fader {
+    next: [f64; 2],
+    target: [f64; 2],
+    remaining: usize,
+}
+
+impl Fader {
+    fn new(level: [f64; 2]) -> Self {
+        Self { next: level, target: level, remaining: 0 }
+    }
+
+    fn apply(&mut self, buffer: &mut [[f64; 2]], target: [f64; 2], frames: usize) {
+        if self.target != target {
+            self.target = target;
+            self.remaining = frames.saturating_sub(1);
+        }
+        let n = buffer.len().min(self.remaining);
+        if n > 0 {
+            let step = [
+                (target[0] - self.next[0]) / self.remaining as f64,
+                (target[1] - self.next[1]) / self.remaining as f64,
+            ];
+            for frame in &mut buffer[..n] {
+                for c in 0..2 {
+                    frame[c] *= self.next[c];
+                    self.next[c] += step[c];
+                }
+            }
+            self.remaining -= n;
+        }
+        if self.remaining == 0 {
+            self.next = target;
+            apply_track_levels(&mut buffer[n..], target);
+        }
+    }
 }
 
 fn apply_track_levels(buffer: &mut [[f64; 2]], level: [f64; 2]) {
@@ -343,7 +381,9 @@ impl ChunkedMixer {
         db_path: &Path,
         allowed_roots: &[String],
     ) -> Result<()> {
-        let analysis_db=rusqlite::Connection::open_with_flags(db_path,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok();
+        // Fader motion sends live revisions without new clips. Keep the playback
+        // thread out of SQLite unless we actually need to resolve a new source.
+        let analysis_db = std::cell::OnceCell::new();
         for trk in &edl.tracks {
             for seg in &trk.segments {
                 if seg.remix_mode == crate::edl::RemixMode::Direct {
@@ -361,7 +401,11 @@ impl ChunkedMixer {
                     if self.cache_dir.as_ref().is_some_and(|dir|decode::proxy_wav_path(dir,&seg.source_clip_id).is_file()){
                         self.proxy_ids.insert(seg.source_clip_id.clone());
                     }
-                    if let Some(db)=&analysis_db {
+                    if let Some(db) = analysis_db.get_or_init(|| {
+                        rusqlite::Connection::open_with_flags(
+                            db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                        ).ok()
+                    }) {
                         if let Ok(raw)=db.query_row("SELECT data FROM acoustic_v11 WHERE clip_id=?1",[&seg.source_clip_id],|r|r.get::<_,String>(0)){
                             if let Ok(a)=serde_json::from_str::<crate::analysis::ClipDetailedAnalysis>(&raw){
                                 self.sections.insert(seg.source_clip_id.clone(),a.sections);
@@ -777,42 +821,29 @@ impl ChunkedMixer {
             let dsp = self.processors.entry(track.id.clone()).or_insert_with(|| TrackRenderDsp {
                 processor: TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref()),
                 chain: track.dsp_chain.clone(),
-                level,
+                level: Fader::new(level),
             });
             let transition_frames = (sr_f * LIVE_DSP_TRANSITION_SEC).round() as usize;
             let prefix_len = track_buf.len().min(transition_frames);
-            let changed = dsp.chain != track.dsp_chain || dsp.level != level;
-            if dsp.chain == track.dsp_chain && dsp.level != level && is_contiguous && prefix_len > 1 {
-                let last = transition_frames.saturating_sub(1).max(1) as f64;
-                for (i, frame) in track_buf[..prefix_len].iter_mut().enumerate() {
-                    let mix = i as f64 / last;
-                    for channel in 0..2 {
-                        frame[channel] *= dsp.level[channel] + (level[channel] - dsp.level[channel]) * mix;
-                    }
-                }
-                apply_track_levels(&mut track_buf[prefix_len..], level);
-                dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
-                dsp.level = level;
-            } else if changed && is_contiguous && prefix_len > 1 {
-                let mut previous = track_buf[..prefix_len].to_vec();
-                apply_track_levels(&mut previous, dsp.level);
-                dsp.processor.process_buffer_at(&mut previous, sr_f, start_sec);
-
-                let mut updated = TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref());
-                apply_track_levels(&mut track_buf, level);
-                updated.process_buffer_at(&mut track_buf, sr_f, start_sec);
-                blend_dsp_transition(&mut track_buf, &previous, transition_frames);
-                *dsp = TrackRenderDsp { chain: track.dsp_chain.clone(), processor: updated, level };
+            if !is_contiguous {
+                dsp.level = Fader::new(level);
+            }
+            dsp.level.apply(&mut track_buf, level, transition_frames);
+            let previous = if dsp.chain != track.dsp_chain {
+                let old_output = (is_contiguous && prefix_len > 1).then(|| {
+                    let mut previous = track_buf[..prefix_len].to_vec();
+                    dsp.processor.process_buffer_at(&mut previous, sr_f, start_sec);
+                    previous
+                });
+                dsp.chain = track.dsp_chain.clone();
+                dsp.processor = TrackProcessor::from_chain(sr_f, dsp.chain.as_ref());
+                old_output
             } else {
-                if changed {
-                    *dsp = TrackRenderDsp {
-                        processor: TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref()),
-                        chain: track.dsp_chain.clone(),
-                        level,
-                    };
-                }
-                apply_track_levels(&mut track_buf, level);
-                dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
+                None
+            };
+            dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
+            if let Some(previous) = previous {
+                blend_dsp_transition(&mut track_buf, &previous, prefix_len);
             }
             if self.realtime && channel<PEAKS.len(){
                 let mut peaks=[0.0f32;2];
@@ -949,6 +980,74 @@ mod tests {
         assert!((updated[1][0] - 0.5).abs() < 1e-12);
         assert_eq!(updated[3], [1.0, -1.0]);
         assert_eq!(updated[4], [1.0, -1.0]);
+    }
+
+    #[test]
+    fn fader_ramp_is_continuous_across_blocks_and_drag_reversals() {
+        let frames = 1440; // 30 ms at 48 kHz
+        let mut fader = Fader::new([1.0, 1.0]);
+        let mut blocks = vec![[1.0; 2]; 1920];
+        for block in blocks.chunks_mut(192) {
+            fader.apply(block, [3.0, 0.0], frames);
+        }
+        for (i, [l, r]) in blocks.into_iter().enumerate() {
+            let t = (i as f64 / 1439.0).min(1.0);
+            assert!((l - (1.0 + 2.0 * t)).abs() < 1e-10, "left at {i}");
+            assert!((r - (1.0 - t)).abs() < 1e-10, "right at {i}");
+        }
+        let mut down = [[1.0; 2]; 288];
+        fader.apply(&mut down, [1.0, 1.0], frames);
+        let mut up = [[1.0; 2]; 1440];
+        fader.apply(&mut up, [3.0, 0.0], frames);
+        assert!((up[0][0] - down[287][0]).abs() < 0.002);
+        assert_eq!(up[1439], [3.0, 0.0]);
+    }
+
+    #[test]
+    fn fader_boost_survives_calibrated_playback_save_undo_redo_and_offline_mix() {
+        use crate::{edl, project};
+        let base = std::env::temp_dir().join(format!("bruma_fader_{}", uuid::Uuid::new_v4()));
+        let vault = base.join("vault");
+        let db = base.join("catalog.sqlite");
+        std::fs::create_dir_all(vault.join("rain")).unwrap();
+        write_test_wav(&vault.join("rain/quiet.wav"), 48000, 10, 2000, 2000);
+        let roots = vec![vault.to_string_lossy().into_owned()];
+        catalog::scan_vault(&db, &roots, |_| {}).unwrap();
+        let clip = catalog::search_library(&db, "", &[], None, None, 1).unwrap().remove(0);
+        let mut edl = edl::tests::sample_edl();
+        edl.total_duration_sec = 60;
+        edl.cached_calibration_gain = Some(1.5);
+        edl.tracks[0].gain_db = 6.0;
+        let seg = &mut edl.tracks[0].segments[0];
+        seg.source_clip_id = clip.clip_id;
+        seg.source_end_sec = 9.0;
+        seg.timeline_end_sec = 9.0;
+        seg.remix_mode = RemixMode::OneShotEvent;
+        seg.perlin_intensity_mod = None;
+        seg.sub_slice_range_sec = None;
+        edl::validate_edl(&mut edl, Some(&db)).unwrap();
+        project::save_edl_versioned(&base, &edl).unwrap();
+        let master = edl.cached_calibration_gain.unwrap();
+        let mut live = ChunkedMixer::new(&edl, &db, &roots, None).unwrap().for_realtime();
+        let before = live.render_window(&edl, 4.0, 0.1, master).unwrap();
+        edl.tracks[0].gain_db = 12.0;
+        edl::validate_edl(&mut edl, Some(&db)).unwrap();
+        project::save_edl_versioned(&base, &edl).unwrap();
+        let mut after = vec![];
+        for i in 0..15 {
+            after.extend(live.render_window(&edl, 4.1 + 0.004 * i as f64, 0.004, master).unwrap());
+        }
+        let ratio = after.last().unwrap()[0] / before.last().unwrap()[0];
+        assert!((20.0 * ratio.log10() - 6.0).abs() < 0.01, "ratio {ratio}");
+        assert!(after.windows(2).all(|p| (p[1][0] - p[0][0]).abs() < 0.001));
+        assert_eq!(project::undo_edl(&base).unwrap().tracks[0].gain_db, 6.0);
+        let restored = project::redo_edl(&base).unwrap();
+        assert_eq!(restored.tracks[0].gain_db, 12.0);
+        let mut offline = ChunkedMixer::new(&restored, &db, &roots, None).unwrap().for_offline_render();
+        let output = offline.render_window(&restored, 4.1, 0.06, master).unwrap();
+        assert!((output.last().unwrap()[0] - after.last().unwrap()[0]).abs() < 1e-5);
+        drop((live, offline));
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

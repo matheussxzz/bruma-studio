@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useStudio } from "../../stores/studioStore";
 import { SENSATIONS } from "../intake/sensations";
@@ -52,7 +52,10 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
   onCancel: () => void; onCreate: () => void; children?: (cancel: () => void, footer: HTMLDivElement | null) => ReactNode;
 }) {
   const [footer,setFooter]=useState<HTMLDivElement|null>(null)
-  const nameInput = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    dialog.current?.focus({ preventScroll: true });
+  }, []);
   const [draft, setDraft] = useState<{field:"Horas"|"Minutos";value:string}>()
   const hours = Math.floor(durationSeconds / 3600);
   const minutes = Math.floor(durationSeconds / 60) % 60;
@@ -78,7 +81,7 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
     }
     if(e.key==='Escape'&&!document.querySelector('.menu2,.director-stage,.settings-modal,:popover-open')){e.stopPropagation();onCancel()}
   }}>
-    <section className="glass-modal" tabIndex={-1} autoFocus role="dialog" aria-modal="true" aria-label="Novo projeto">
+    <section ref={dialog} className="glass-modal" tabIndex={-1} role="dialog" aria-modal="true" aria-label="Novo projeto">
     <div className="composer-body">
     <div className="scene-col">
     <div className="scene-scroll">
@@ -113,7 +116,7 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
     <div><h3>Novo projeto</h3>
           <div className="np-fields">
         <label className="np-field">Nome do projeto
-          <input ref={nameInput} name="project-name" placeholder="Usar o título do vídeo" autoComplete="off" className="np-input" value={name} maxLength={100} onChange={event => onName(event.target.value)} />
+          <input name="project-name" placeholder="Usar o título do vídeo" autoComplete="off" className="np-input" value={name} maxLength={100} onChange={event => onName(event.target.value)} />
         </label>
         <div className="np-field" role="group" aria-label="Duração">Duração
           <div className="np-duration">
@@ -131,7 +134,12 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
                 onFocus={e=>{setDraft({field,value:String(value)});e.currentTarget.select()}}
                 onChange={e=>{const str=e.target.value.replace(/\D/g,'').replace(/^0+(?=\d)/,'');setDraft({field,value:str})}}
                 onBlur={e=>{apply(e.currentTarget.value);setDraft(undefined)}}
-                onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur()}e.stopPropagation()}}/>{hour?'h':'min'}</label>
+                onKeyDown={e=>{
+                  if(e.key==="Enter"){
+                    e.preventDefault()
+                    dialog.current?.focus({preventScroll:true})
+                  }
+                }}/>{hour?'h':'min'}</label>
             })}
             {[1, 3, 5, 7, 9, 10].map(hour => <button key={hour} type="button" className="np-hour" aria-pressed={durationSeconds === hour * 3600}
               onClick={() => onDuration(hour * 3600)}>{hour}h</button>)}

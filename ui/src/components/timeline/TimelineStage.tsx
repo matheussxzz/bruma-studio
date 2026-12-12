@@ -1,3 +1,4 @@
+import {TrackGain,TrackPan} from './TrackLevels'
 import {useShallow} from "zustand/react/shallow"
 import {createPortal} from "react-dom"
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -195,7 +196,6 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     selectItem,
     setViewport,
     setPlayhead,
-    liveUpdateEdl,
     commitEdl,
     mergeTrackClips,
     sendChat,
@@ -211,7 +211,6 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     selectItem:st.selectItem,
     setViewport:st.setViewport,
     setPlayhead:st.setPlayhead,
-    liveUpdateEdl:st.liveUpdateEdl,
     commitEdl:st.commitEdl,
     mergeTrackClips:st.mergeTrackClips,
     sendChat:st.sendChat,
@@ -1205,17 +1204,13 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     setViewport(ns, ns + newSpan);
   };
 
-  const applyTrackUpdate = (trackId: string, fn: (t: Track) => Track, commit: boolean) => {
+  const applyTrackUpdate = (trackId: string, fn: (t: Track) => Track) => {
     if (!edl) return;
     const next: Edl = {
       ...edl,
       tracks: edl.tracks.map((t) => (t.id === trackId ? fn(t) : t)),
     };
-    if (commit) {
-      commitEdl(next).catch(cause=>setClipMessage({error:true,text:String(cause)}));
-    } else {
-      liveUpdateEdl(next);
-    }
+    void commitEdl(next).catch(cause=>setClipMessage({error:true,text:String(cause)}));
   };
 
   
@@ -1355,7 +1350,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
             return (
               <div
                 key={t.id}
-                className={`track-header au-th ${sel ? "selected sel" : ""}${dim ? " quiet110" : t.solo ? " solo110":""}${lh < 44 ? " track-header-tight" : ""}`}
+                className={`track-header au-th ${sel ? "selected sel" : ""}${dim ? " quiet110" : t.solo ? " solo110":""}${lh < 44 ? " track-header-tight" : lh < 52 ? " track-header-small track-header-mini" : lh < 65 ? " track-header-small" : ""}`}
                 style={{ height: lh-6,"--t-color":col } as React.CSSProperties}
                 onContextMenu={e => openMenu(e, t)}
                 onClick={e => { if((e.target as HTMLElement).closest("button,input"))return;setSel(null); setChosen(undefined); selectItem(t.id,null); }}
@@ -1381,13 +1376,13 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
                 <div className="th-top">
 <div className="th-title-wrap"><span className="th-num tabular">{numLabel}</span><span className="th-name" title={[t.name,...fxBadges].join(' · ')}>{t.name}</span><span className="th-count">{t.segments.length}</span></div>
 <div className="th-actions">
-<button className={'ms-btn'+(t.mute?' mute-on':'')} aria-pressed={!!t.mute} title="Mutar faixa" onClick={()=>applyTrackUpdate(t.id,tr=>({...tr,mute:!tr.mute}),true)}>M</button>
-<button className={'ms-btn'+(t.solo?' solo-on':'')} aria-pressed={!!t.solo} title="Solar faixa" onClick={()=>applyTrackUpdate(t.id,tr=>({...tr,solo:!tr.solo}),true)}>S</button>
+<button className={'ms-btn'+(t.mute?' mute-on':'')} aria-pressed={!!t.mute} title="Mutar faixa" onClick={()=>applyTrackUpdate(t.id,tr=>({...tr,mute:!tr.mute}))}>M</button>
+<button className={'ms-btn'+(t.solo?' solo-on':'')} aria-pressed={!!t.solo} title="Solar faixa" onClick={()=>applyTrackUpdate(t.id,tr=>({...tr,solo:!tr.solo}))}>S</button>
 <button className="more-btn" title="Opções da faixa" onClick={e=>openMenu(e,t)}>⋯</button></div></div>
-{lh>43&&<div className="th-controls"><input className="apple-slider th-gain-slider" aria-label={'Ganho da faixa '+t.name} type="range" min="-48" max="12" step=".5" value={t.gain_db} onChange={e=>{const n=+e.target.value;applyTrackUpdate(t.id,tr=>({...tr,gain_db:n}),false)}} onPointerUp={e=>{const n=+e.currentTarget.value;applyTrackUpdate(t.id,tr=>({...tr,gain_db:n}),true)}} onKeyUp={e=>{const n=+e.currentTarget.value;applyTrackUpdate(t.id,tr=>({...tr,gain_db:n}),true)}}/>
-<span className="th-readout tabular">{t.gain_db>0?'+':''}{t.gain_db.toFixed(1)}</span>
-<div className="th-pan-wrap"><input className="apple-slider th-pan-slider" type="range" min="-1" max="1" step=".01" aria-label={'Pan da faixa '+t.name} value={t.pan} onChange={e=>{const n=+e.target.value;applyTrackUpdate(t.id,tr=>({...tr,pan:n}),false)}} onPointerUp={e=>{const n=+e.currentTarget.value;applyTrackUpdate(t.id,tr=>({...tr,pan:n}),true)}} onKeyUp={e=>{const n=+e.currentTarget.value;applyTrackUpdate(t.id,tr=>({...tr,pan:n}),true)}}/>
-<span className="th-pan-val tabular">{t.pan?(t.pan<0?'E':'D')+Math.round(Math.abs(t.pan)*100):'C'}</span></div></div>}
+{lh>=44&&<div className="th-controls">
+  <TrackGain track={t} onError={text=>setClipMessage({error:true,text})}/>
+  <TrackPan track={t} onError={text=>setClipMessage({error:true,text})}/>
+</div>}
               </div>
             );
           })}

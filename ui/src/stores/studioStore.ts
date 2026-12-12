@@ -75,6 +75,10 @@ let queuedPreview: Edl | undefined;
 let previewFrame: number | undefined;
 let sendingPreview: Promise<void> | undefined;
 
+export function previewMix(edl: Edl) {
+  if (useStudio.getState().isPlaying) scheduleAudioPreview(edl)
+}
+
 function scheduleAudioPreview(edl: Edl) {
   queuedPreview = edl;
   schedulePreviewFrame();
@@ -667,6 +671,8 @@ export const useStudio = create<StudioStore>((set, get) => ({
     } catch (error) {
       if (seq === edlEditSeq && get().project?.info.project_id === edl.project_id) {
         await get().refreshProject().catch(() => {});
+        const restored = get().project?.edl;
+        if (restored?.project_id === edl.project_id) previewMix(restored);
       }
       throw error;
     }

@@ -97,3 +97,45 @@
 #studio19 .clip-feedback [role=alert]{color:#ffb5aa}
 
 #studio19 .layer29 .ideas{display:flex;flex-wrap:wrap;gap:6px} #studio19 .layer29 .ideas button{font-size:12px;padding:6px 10px;border-radius:14px;background:var(--glass-surface-soft);color:inherit;border:1px solid #a7cbff35} #studio19 .layer29 .ideas button:hover{background:var(--glass-surface-hover)}
+
+/* Keep a 6px rail with enough room to grab the whole thumb. */
+#studio19 .th-controls{gap:6px}
+#studio19 .track-header input.apple-slider{
+  height:22px;background:transparent;touch-action:none;transition:none;cursor:ew-resize
+}
+#studio19 .track-header input.apple-slider::-webkit-slider-runnable-track{
+  border-radius:6px;
+  background:linear-gradient(to right,var(--slider-fill) 0 var(--val,50%),var(--slider-track) var(--val,50%) 100%)
+}
+#studio19 .track-header input.apple-slider:focus-visible{outline:2px solid var(--t-color);outline-offset:1px}
+#studio19 .track-header .th-gain-slider{min-width:64px}
+#studio19 .track-header .th-pan-slider{width:42px}
+#studio19 .track-header .th-pan-wrap{gap:3px}
+#studio19 .track-header .th-pan-val{width:24px}
+#studio19 .track-header-tight .th-top{display:flex;height:100%;align-items:center}
+#studio19 .track-header-tight .th-actions{display:none}
+#studio19 .track-header-small{padding-block:1px 4px}
+#studio19 .track-header-small :is(.ms-btn,.more-btn){height:18px}
+#studio19 .track-header-small input.apple-slider{height:18px}
+#studio19 .track-header-mini{padding-block:1px 3px}
+#studio19 .track-header-mini :is(.ms-btn,.more-btn,.th-top,.gain-field){height:16px}
+#studio19 .track-header-mini .th-top{min-height:0}
+#studio19 .track-header-mini .th-controls{height:17px}
+#studio19 .gain-field{
+  display:inline-flex;align-items:center;gap:2px;justify-content:center;
+  width:57px;height:21px;padding:0 4px 0 2px;border-radius:6px;
+  background:var(--glass-lane-bg);color:var(--text-primary);cursor:text;
+  box-shadow:inset 0 0 0 1px var(--divider)
+}
+#studio19 .gain-field:hover{background:var(--glass-surface-hover)}
+#studio19 .gain-field:focus-within{box-shadow:0 0 0 1.5px var(--t-color);background:var(--glass-surface-strong)}
+#studio19 .gain-field input{
+  background:transparent;border:none;box-shadow:none;outline:none;min-width:0;
+  width:100%;margin:0;padding:0;text-align:right;user-select:text;
+  font:600 11px/1 var(--font-mono);color:inherit
+}
+#studio19 .gain-field span{font:500 9px/1 "Segoe UI",sans-serif;color:var(--text-secondary)}
+#studio19 .cs-footer .gain-field{width:70px;height:23px;padding-right:8px}
+#studio19 .cs-footer .gain-field input{font-size:12px}
+#studio19 .v-fader-wrap input.fader{margin:0;padding:0;touch-action:none}
+#studio19 .v-fader-wrap:hover .v-fader-cap{background:var(--text-primary)}

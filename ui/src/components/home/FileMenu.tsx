@@ -48,12 +48,19 @@ export function FileMenu() {
   useEffect(() => { owners.push(me); return () => { owners.splice(owners.indexOf(me), 1); }; }, [me]);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
-      if (owners.at(-1) !== me) return;
+      if (owners.at(-1) !== me || event.defaultPrevented) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.repeat) return;
       const key = event.key.toLowerCase();
-      if (key === "s") { event.preventDefault(); void (event.shiftKey ? saveAs() : saveNow()); }
-      else if (key === "o" && !event.shiftKey) { event.preventDefault(); void browse(); }
-      else if (key === "n" && !event.shiftKey) { event.preventDefault(); window.dispatchEvent(new Event(fileNewEvent)); }
+      if (key !== "s" && (event.shiftKey || (key !== "o" && key !== "n"))) return;
+      event.preventDefault();
+      const state = useStudio.getState();
+      // O menu permanece montado atrás dos diálogos e da fila.
+      if (state.settingsOpen || state.exportOpen || state.variationBusy || state.timelineComposition ||
+          root.current?.closest("[inert]") || document.querySelector('.encoder,dialog[open],.compose-page,[aria-modal="true"]')) return;
+      if (key === "s") {
+        if (!status?.busy) run(event.shiftKey ? saveAs : saveNow);
+      } else if (key === "o") run(browse);
+      else run(() => window.dispatchEvent(new Event(fileNewEvent)));
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);

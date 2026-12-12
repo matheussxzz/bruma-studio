@@ -453,6 +453,9 @@ pub fn build_sensation_profile(sensation: &str, intensity: &str) -> SensationPro
     }
 }
 
+const SIRENS: &[&str] = &["sirene", "sirenes", "siren", "sirens"];
+const OCEAN_WORDS: &[&str] = &["mar", "mares", "onda", "ondas", "ocean", "oceano", "praia", "sea", "waves", "beach", "seaside"];
+
 fn canonical_element_hits(span: &str) -> Vec<&'static str> {
     let mut hits = Vec::new();
     if span.contains("trovo")
@@ -484,7 +487,12 @@ fn canonical_element_hits(span: &str) -> Vec<&'static str> {
     if creative::matches_keywords(span, VEHICLE_KEYWORDS) {
         hits.push("carro");
     }
+    if creative::matches_keywords(span, SIRENS) {
+        hits.push("sirene");
+    }
     if span.contains("chuva forte")
+        || span.contains("chuva pesada")
+        || span.contains("chuva intensa")
         || span.contains("heavy rain")
         || span.contains("aguaceiro")
         || span.contains("torrencial")
@@ -501,7 +509,7 @@ fn canonical_element_hits(span: &str) -> Vec<&'static str> {
     {
         hits.push("agua");
     }
-    if creative::matches_keywords(span, &["mar", "mares", "onda", "ondas", "ocean", "oceano", "praia"]) {
+    if creative::matches_keywords(span, OCEAN_WORDS) {
         hits.push("mar");
     }
     if span.contains("abafar")
@@ -701,8 +709,9 @@ pub fn analyze_scene_brief(
         }
     }
 
+    // Uma negação no final de um campo não se estende ao próximo.
     let combined_text = format!(
-        "{} {} {}",
+        "{}. {}. {}",
         title.unwrap_or(""),
         description.unwrap_or(""),
         image_path
@@ -1054,6 +1063,17 @@ pub fn create_project(
     Ok(info)
 }
 
+// Depois de copiar Dados-v1, o manifesto pode apontar para outra instalação.
+// A pasta encontrada neste perfil é a referência para abrir e editar a sessão.
+fn project_info_at(bundle: &Path) -> Result<ProjectInfo> {
+    let mut info: ProjectInfo = serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
+    info.bundle_path = bundle.to_string_lossy().into_owned();
+    if let Some(name) = bundle.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".audionproj")) {
+        info.slug = name.to_owned();
+    }
+    Ok(info)
+}
+
 pub fn list_projects(paths: &AppPaths) -> Result<Vec<ProjectInfo>> {
     let mut list = Vec::new();
     if !paths.projects_dir.exists() {
@@ -1061,12 +1081,9 @@ pub fn list_projects(paths: &AppPaths) -> Result<Vec<ProjectInfo>> {
     }
     for entry in std::fs::read_dir(&paths.projects_dir)?.flatten() {
         if crate::composition::cancelled(&entry.path()) {continue;}
-        let m = entry.path().join("manifest.json");
-        if let Ok(raw) = std::fs::read_to_string(&m) {
-            if let Ok(info) = serde_json::from_str::<ProjectInfo>(&raw) {
-                if info.variation_number.is_none() || entry.path().join("edl.json").is_file() {
-                    list.push(info);
-                }
+        if let Ok(info) = project_info_at(&entry.path()) {
+            if info.variation_number.is_none() || entry.path().join("edl.json").is_file() {
+                list.push(info);
             }
         }
     }
@@ -1091,7 +1108,7 @@ pub fn listing_stats(bundle: &Path) -> (bool, u64, u64) {
 pub fn save_loop_preference(bundle: &Path, seconds: Option<u32>) -> Result<ProjectInfo> {
     anyhow::ensure!(matches!(seconds, None | Some(180 | 300)), "Escolha 3 ou 5 minutos para o loop.");
     let path = bundle.join("manifest.json");
-    let mut info: ProjectInfo = serde_json::from_slice(&std::fs::read(&path)?)?;
+    let mut info = project_info_at(bundle)?;
     info.loop_tail_seconds = seconds;
     util::atomic_write(&path, &serde_json::to_vec_pretty(&info)?)?;
     Ok(info)
@@ -1219,8 +1236,7 @@ pub fn save_report(bundle: &Path, report: &ReportPayload) -> Result<()> {
 }
 
 pub fn load_project_state(paths: &AppPaths, bundle: &Path) -> Result<ProjectState> {
-    let info: ProjectInfo =
-        serde_json::from_str(&std::fs::read_to_string(bundle.join("manifest.json"))?)?;
+    let info = project_info_at(bundle)?;
     let edl: Option<Edl> = std::fs::read_to_string(bundle.join("edl.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok());
@@ -1389,11 +1405,13 @@ pub(crate) fn recording_matches_exclusion(category: &str, filename: &str, tags: 
             "carro" => creative::matches_keywords(&hay, VEHICLE_KEYWORDS),
             "grilos" => hay.contains("grilo") || hay.contains("cricket"),
             "floresta" => hay.contains("floresta") || hay.contains("forest") || hay.contains("mata"),
-            "chuva_forte" => identity.contains("chuva forte") || creative::matches_keywords(&identity, &["heavy", "storm", "rainstorm", "torrencial", "aguaceiro"]),
+            "sirene" => creative::matches_keywords(&identity, SIRENS),
+            "chuva_forte" => creative::matches_keywords(&identity, &["heavy", "storm", "rainstorm", "torrencial", "aguaceiro"])
+                || (creative::matches_keywords(&identity, &["chuva"]) && creative::matches_keywords(&identity, &["forte", "pesada", "intensa"])),
             "agua" => creative::matches_keywords(&hay, &[
                 "agua", "riacho", "stream", "creek", "cachoeira", "corrego", "waterfall", "brook",
             ]),
-            "mar" => hay.contains("mar") || hay.contains("ocean") || hay.contains("waves") || hay.contains("ondas"),
+            "mar" => creative::matches_keywords(&hay, OCEAN_WORDS),
             _ => false,
         };
         if hit {
@@ -2275,13 +2293,21 @@ where
 
     // 2. Curador de Acervo (consulta SQLite honrando inclusões, exclusões e multi-clipe)
     let mut used_ids: HashSet<String> = HashSet::new();
-    let excluded = &plan.excluded_elements;
     let norm_brief = util::normalize_text(&format!(
-        "{} {}",
+        "{}. {}",
         info.title,
         info.description.as_deref().unwrap_or("")
     ));
 
+    // O curador automático não deve importar uma sirene como parte de uma
+    // chuva "heavy rain". As gravações obrigatórias do usuário já foram resolvidas.
+    let mut automatic_exclusions = plan.excluded_elements.clone();
+    if !creative::matches_keywords(&norm_brief, SIRENS)
+        && !automatic_exclusions.iter().any(|item| item == "sirene")
+    {
+        automatic_exclusions.push("sirene".to_owned());
+    }
+    let excluded = &automatic_exclusions;
     let base_query_root = if plan.included_elements.iter().any(|e| e == "barraca") || norm_brief.contains("barraca") {
         "barraca tent chuva"
     } else if plan.included_elements.iter().any(|e| e == "telhado") || norm_brief.contains("telhado") {
@@ -2739,7 +2765,7 @@ where
         let n_norm = util::normalize_text(&format!("{} {}", nc.category, nc.filename));
         let is_fire_clip = n_norm.contains("lareira") || n_norm.contains("fire");
         let is_water_clip = n_norm.contains("agua") || n_norm.contains("riacho") || n_norm.contains("stream");
-        let is_ocean_clip = n_norm.contains("mar") || n_norm.contains("ocean") || n_norm.contains("waves");
+        let is_ocean_clip = creative::matches_keywords(&n_norm, OCEAN_WORDS);
         let (tid, tname, token, g_db) = if is_fire_clip {
             ("trk_fire", "Lareira Aconchegante", ColorToken::ThunderAmber, -8.5)
         } else if is_water_clip {
@@ -3168,10 +3194,10 @@ where
         info.uniqueness_seed,
         markers.len(),
         markers.iter().map(|mark| mark.label.as_str()).collect::<Vec<_>>().join(" → "),
-        if excluded.is_empty() {
+        if plan.excluded_elements.is_empty() {
             "Nenhuma".into()
         } else {
-            excluded.join(", ")
+            plan.excluded_elements.join(", ")
         },
         edl.tracks.len(),
         edl.tracks
@@ -4090,7 +4116,7 @@ fn apply_single_clause(
         edl.target_lufs = (edl.target_lufs - 1.2).clamp(-22.0, -14.5);
         for trk in &mut edl.tracks {
             if trk.role == TrackRole::EventDrama || trk.role == TrackRole::SecondaryTexture {
-                trk.gain_db = (trk.gain_db - 2.0).clamp(-36.0, 4.0);
+                trk.gain_db = (trk.gain_db - 2.0).clamp(edl::TRACK_GAIN_MIN_DB, edl::TRACK_GAIN_MAX_DB);
             }
             let mut dsp = trk.dsp_chain.clone().unwrap_or_default();
             if clause_norm.contains("aconcheg") {
@@ -4498,7 +4524,7 @@ fn apply_single_clause(
                         }
                     }
                     None => {
-                        trk.gain_db = (trk.gain_db + delta).clamp(-36.0, 4.5);
+                        trk.gain_db = (trk.gain_db + delta).clamp(edl::TRACK_GAIN_MIN_DB, edl::TRACK_GAIN_MAX_DB);
                         if preview_jump_sec.is_none() {
                             *preview_jump_sec = trk.segments.first().map(|s| s.timeline_start_sec);
                         }
@@ -4912,7 +4938,7 @@ pub fn apply_chat_plan(
                     (None, Some(d)) => before + d.clamp(-24.0, 12.0),
                     _ => before,
                 }
-                .clamp(-48.0, 6.0);
+                .clamp(edl::TRACK_GAIN_MIN_DB, edl::TRACK_GAIN_MAX_DB);
                 notes.push(format!("{} de {:+.1} para {:+.1} dB", t.name, before, t.gain_db));
             }
             ChatAction::Mudo { faixa, mudo } => {
@@ -5503,6 +5529,29 @@ mod tests {
     }
 
     #[test]
+    fn director_negations_stop_at_field_boundaries() {
+        let scene = analyze_scene_brief(None, Some("Chuva sem trovões"),
+            Some("Vento entre as árvores e lareira. Sem chuva pesada e sem sirenes."), None, None);
+        for wanted in ["vento", "lareira"] {
+            assert!(scene.included_elements.iter().any(|item| item == wanted));
+        }
+        for excluded in ["trovao", "chuva_forte", "sirene"] {
+            assert!(scene.excluded_elements.iter().any(|item| item == excluded));
+        }
+        let refused = |filename| recording_matches_exclusion("chuva", filename, "", &scene.excluded_elements);
+        assert!(refused("city-siren.wav"));
+        assert!(refused("chuva-pesada.wav"));
+        assert!(!refused("chuva-suave.wav"));
+    }
+
+    #[test]
+    fn director_ocean_keywords_match_words_only() {
+        let denied = vec!["mar".to_owned()];
+        assert!(!recording_matches_exclusion("chuva", "chuva-na-marquise.wav", "", &denied));
+        assert!(recording_matches_exclusion("chuva", "sea-wind.wav", "", &denied));
+    }
+
+    #[test]
     fn designer_narrative_keeps_the_forest_and_tent_perspective() {
         let plan = analyze_scene_brief(None, Some("Chuva na lona"), Some(
             "Ao ar livre, mas dentro de uma barraca, ouça a floresta e grilos. Evite motores e qualquer elemento que quebre o isolamento da mata. Não incluir trovões, lareira ou riacho. Sem chuva forte."
@@ -5857,6 +5906,26 @@ mod tests {
     }
 
     #[test]
+    fn moved_project_uses_current_folder_without_rewriting_original() {
+        let root = std::env::temp_dir().join(format!("bruma_copy_{}", Uuid::new_v4()));
+        let paths = AppPaths::resolve(Some(root.clone())).unwrap();
+        let original = create_project(&paths, "Original", None, None, None, None, 3600, None).unwrap();
+        let copy = paths.projects_dir.join("copia.audionproj");
+        std::fs::create_dir_all(&copy).unwrap();
+        let manifest = PathBuf::from(&original.bundle_path).join("manifest.json");
+        let bytes = std::fs::read(&manifest).unwrap();
+        std::fs::write(copy.join("manifest.json"), &bytes).unwrap();
+        let listed = list_projects(&paths).unwrap().into_iter().find(|p| p.slug == "copia").unwrap();
+        assert_eq!(PathBuf::from(listed.bundle_path), copy);
+        let state = load_project_state(&paths, &copy).unwrap();
+        assert_eq!(state.info.slug, "copia");
+        assert_eq!(PathBuf::from(state.info.bundle_path), copy);
+        assert_eq!(save_loop_preference(&copy, Some(180)).unwrap().slug, "copia");
+        assert_eq!(std::fs::read(manifest).unwrap(), bytes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn compound_chat_removes_track_and_undos() {
         let base = std::env::temp_dir().join(format!("audion_comp_chat_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
@@ -6142,6 +6211,14 @@ mod tests {
         let edl0: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json")).unwrap()).unwrap();
         let summary = mix_summary(&edl0);
         assert!(summary.len() < 4000, "resumo grande demais: {}", summary.len());
+        // Pedir uma cena mais calma não deve aumentar uma camada quase silenciosa.
+        let mut calm = edl0.clone();
+        calm.tracks[0].role = TrackRole::SecondaryTexture;
+        for (before, expected) in [(-47.0, -48.0), (12.0, 10.0)] {
+            calm.tracks[0].gain_db = before;
+            apply_single_clause("mais calmo", &mut calm, &paths, &mut vec![], &mut None).unwrap();
+            assert_eq!(calm.tracks[0].gain_db, expected);
+        }
         let prompt = build_chat_prompt(&summary, "aumente o som da lareira");
         assert!(prompt.contains("trk_"));
 
@@ -6156,7 +6233,7 @@ mod tests {
         let edl1: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json")).unwrap()).unwrap();
         if let Some(b) = fire_before {
             let a = edl1.tracks.iter().find(|t| t.id == "trk_fire").unwrap().gain_db;
-            assert!((a - (b + 3.0).min(6.0)).abs() < 1e-6, "lareira {} -> {}", b, a);
+            assert!((a - (b + 3.0).min(edl::TRACK_GAIN_MAX_DB)).abs() < 1e-6, "lareira {} -> {}", b, a);
         }
         // Trovões viram eventos curtos dentro da janela pedida, nunca um clipe esticado.
         let th = edl1.tracks.iter().find(|t| t.id == "trk_thunder").expect("faixa de trovões");

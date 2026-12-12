@@ -1,7 +1,13 @@
-Bruma Studio v2.15.0 | Windows x64 com WebView2
+Bruma Studio v2.16.0 | Windows x64 com WebView2
 Abra Bruma Studio.exe numa pasta com permissão de escrita. Extraia todo o ZIP antes de usar.
 
-Carregamento e controles da v2.15.0
+Volume das faixas na v2.16.0
+
+Arraste a barra à esquerda do valor em dB ou clique no número, digite por exemplo +8,5 e pressione Enter. Esc cancela a digitação. As setas do controle deslizante ajustam 0,1 dB por vez. A timeline e o mixer aceitam de −48 a +12 dB. Durante a reprodução, o ajuste é ouvido ao arrastar. Soltar o controle grava uma alteração no histórico.
+
+Para ouvir a faixa sozinha, use S. Se estiver silenciosa, confira M e se outra faixa está em solo. A meta de LUFS da exportação ainda controla o volume geral da mixagem.
+
+Carregamento e controles
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

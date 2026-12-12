@@ -188,7 +188,7 @@ fn tool_definitions() -> Value {
                     "name": { "type": "string" },
                     "role": { "type": "string", "enum": ["base_ambience", "secondary_texture", "event_drama", "sub_room_tone"] },
                     "color_token": { "type": "string", "enum": ["rain_blue", "heavy_rain_indigo", "wind_teal", "thunder_amber", "nature_sage"] },
-                    "gain_db": { "type": "number", "minimum": -48, "maximum": 6 },
+                    "gain_db": { "type": "number", "minimum": edl::TRACK_GAIN_MIN_DB, "maximum": edl::TRACK_GAIN_MAX_DB },
                     "pan": { "type": "number", "minimum": -1, "maximum": 1 },
                     "mute": { "type": "boolean" },
                     "solo": { "type": "boolean" },

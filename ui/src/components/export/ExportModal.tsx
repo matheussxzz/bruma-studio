@@ -1,3 +1,4 @@
+import {useShallow} from "zustand/react/shallow";
 import {openEncoder} from "../../Encoder"
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -29,7 +30,11 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     setExportProgress,
     setExportDone,
     setExportError,
-  } = useStudio();
+  } = useStudio(useShallow(s => ({
+    project: s.project, exportOpen: s.exportOpen, exportProgress: s.exportProgress,
+    exportDone: s.exportDone, exportError: s.exportError, setExportOpen: s.setExportOpen,
+    setExportProgress: s.setExportProgress, setExportDone: s.setExportDone, setExportError: s.setExportError,
+  })));
 
   const [wav, setWav] = useState(true);
   const [mp3, setMp3] = useState(true);
@@ -47,8 +52,12 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
 
   const pickOutputDir = async () => {
     if (!isTauri()) return;
-    const dir = await open({ directory: true, multiple: false, defaultPath: estimate?.output_dir });
-    if (typeof dir === "string") setOutputDir(dir);
+    try {
+      const dir = await open({ directory: true, multiple: false, defaultPath: estimate?.output_dir });
+      if (typeof dir === "string") setOutputDir(dir);
+    } catch (cause) {
+      setExportError(String(cause));
+    }
   };
 
   useEffect(() => {
@@ -60,13 +69,17 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
   useEffect(() => {
     if (!exportOpen) {
       setCopiedChapters(false);
+      setOutputDir(null);
+      setEstimate(null);
       return;
     }
     let active=true
     setEstimate(null)
+    setExportError(null)
+    if (!wav && !mp3 && !m4a) return
     api.estimateExport(opts).then(v=>{if(active)setEstimate(v)}).catch(e=>{if(active)setExportError(String(e))})
     return ()=>{active=false}
-  }, [exportOpen, wav, mp3, m4a, bitDepth, sampleRate, outputDir]);
+  }, [exportOpen, wav, mp3, m4a, bitDepth, sampleRate, outputDir, project?.info.project_id, project?.edl?.total_duration_sec, setExportError]);
 
   useEffect(() => {
     if (exportDone || exportError) {
@@ -85,7 +98,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     [];
 
   const start = async () => {
-    if (!wav && !mp3 && !m4a) return;
+    if (rendering || !estimate?.ok || (!wav && !mp3 && !m4a)) return;
     stop();setExportDone(null);
     setExportError(null);
     setCopiedChapters(false);
@@ -94,7 +107,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
       percent: 1,
       speed_x: 0,
       eta_sec: 0,
-      message: "Iniciando renderização Dual-Sink...",
+      message: "Enviando à fila de exportação…",
     });
     setRendering(true);
     try {
@@ -102,6 +115,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
       setRendering(false);setExportProgress(null);setExportOpen(false);openEncoder();
     } catch (e) {
       setRendering(false);
+      setExportProgress(null);
       setExportError(String(e));
     }
   };
@@ -189,27 +203,30 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
             </div>
           </div>
 
-          {estimate && (
-            <div className="export-dir-row" style={{ color: estimate.ok ? "var(--text-secondary)" : "var(--status-danger)" }}>
-              <div style={{ minWidth: 0 }}>
-                <div className="field-hint">Salvar em {outputDir ? "" : "(pasta padrão)"}</div>
-                <div className="mono export-dir-path" title={estimate.output_dir}>
-                  {estimate.output_dir}
-                </div>
-                <div className="field-hint">Livre: {fmtBytes(estimate.free_bytes)}</div>
+          <div className="export-dir-row" style={{ color: !estimate || estimate.ok ? "var(--text-secondary)" : "var(--status-danger)" }}>
+            <div style={{ minWidth: 0 }}>
+              <div className="field-hint">Salvar em {outputDir ? "" : "(pasta padrão)"}</div>
+              <div className="mono export-dir-path" title={estimate?.output_dir ?? outputDir ?? undefined}>
+                {estimate?.output_dir ?? outputDir}
               </div>
-              <div className="btn-row">
-                {outputDir && (
-                  <button type="button" className="btn btn-quiet" onClick={() => setOutputDir(null)}>
-                    Usar a padrão
-                  </button>
-                )}
-                <button type="button" className="btn" disabled={rendering} onClick={pickOutputDir}>
-                  Escolher pasta…
-                </button>
+              <div className="field-hint" role="status">
+                {!wav && !mp3 && !m4a ? "Selecione pelo menos um formato."
+                  : estimate ? (estimate.ok ? "Livre: " + fmtBytes(estimate.free_bytes)
+                    : "Espaço insuficiente. Necessário: " + fmtBytes(estimate.required_bytes) + " · Livre: " + fmtBytes(estimate.free_bytes))
+                  : exportError ? "Escolha outra pasta para continuar." : "Verificando espaço disponível…"}
               </div>
             </div>
-          )}
+            <div className="btn-row">
+              {outputDir && (
+                <button type="button" className="btn btn-quiet" onClick={() => setOutputDir(null)}>
+                  Usar a padrão
+                </button>
+              )}
+              <button type="button" className="btn" disabled={rendering} onClick={pickOutputDir}>
+                Escolher pasta…
+              </button>
+            </div>
+          </div>
         </div>
 
         </fieldset></section></div>
@@ -229,7 +246,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
         )}
 
         {exportError && (
-          <div className="chat-card" style={{ borderColor: "var(--status-danger)", color: "var(--status-danger)", marginBottom: 12 }}>
+          <div className="chat-card" role="alert" style={{ overflowWrap:"anywhere", borderColor: "var(--status-danger)", color: "var(--status-danger)", marginBottom: 12 }}>
             {exportError}
           </div>
         )}
@@ -290,9 +307,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
           {rendering ? (
-            <button type="button" className="btn" onClick={() => api.cancelExport()}>
-              Cancelar
-            </button>
+            <span className="field-hint">Você pode cancelar a exportação na fila.</span>
           ) : (
             <>
               {project?.edl?.headphone_binaural && (
@@ -301,7 +316,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
                 </span>
               )}
               {estimate && (
-                <button type="button" className="btn" onClick={() => api.openPath(estimate.output_dir)}>
+                <button type="button" className="btn" onClick={() => api.openPath(estimate.output_dir).catch(e=>setExportError(String(e)))}>
                   Abrir pasta
                 </button>
               )}
@@ -311,7 +326,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
                 disabled={!estimate?.ok || (!wav && !mp3 && !m4a)}
                 onClick={start}
               >
-                Enviar à fila ({[wav && "WAV", mp3 && "MP3", m4a && "AAC"].filter(Boolean).join(" + ")})
+                Enviar à fila{(wav || mp3 || m4a) && " (" + [wav && "WAV", mp3 && "MP3", m4a && "AAC"].filter(Boolean).join(" + ") + ")"}
               </button>
             </>
           )}

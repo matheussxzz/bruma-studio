@@ -318,7 +318,7 @@ export function App() {
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
-      } else if (e.code === "Home") {
+      } else if (!isRange && e.code === "Home") {
         e.preventDefault();
         playFrom(0);
       } else if (e.ctrlKey && e.key.toLowerCase() === "e") {

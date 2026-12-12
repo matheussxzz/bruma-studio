@@ -25,17 +25,27 @@ export function Encoder(){
  const [error,setError]=useState('')
  const [copied,setCopied]=useState(-1)
  useEffect(()=>{
+   if(!open)return
+   const close=(event:KeyboardEvent)=>{
+     if(event.key!=='Escape'||event.defaultPrevented)return
+     event.preventDefault()
+     setOpen(false)
+   }
+   window.addEventListener('keydown',close)
+   return ()=>window.removeEventListener('keydown',close)
+ },[open])
+ useEffect(()=>{
    let live=true
    let timer=0
    async function poll(){
      try{
        const rows=await invoke<Job[]>('encoder_jobs')
        if(!live)return
-       setJobs(rows)
+       if(open)setJobs(rows)
        const active=rows.filter(waiting)
        const label=active.length?' · '+active.length+' · '+Math.floor(active[0].percent)+'%':''
        window.dispatchEvent(new CustomEvent('bruma-summary',{detail:label}))
-     }catch(e){setError(String(e))}
+     }catch(e){if(live&&open)setError(String(e))}
      finally{if(live)timer=window.setTimeout(poll,open?500:1100)}
    }
    const show=()=>setOpen(true)

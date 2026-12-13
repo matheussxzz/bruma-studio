@@ -1,3 +1,4 @@
+import {EncoderWindow} from "./Encoder"
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/studio.css";
@@ -12,6 +13,6 @@ applyTheme()
 observeWindow()
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {"__BRUMA_ENCODER__" in window ? <EncoderWindow/> : <App />}
   </StrictMode>
 );

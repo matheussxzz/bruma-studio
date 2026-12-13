@@ -220,6 +220,9 @@ pub fn record_export_measurement(bundle: &Path, edl: &Edl, done: &render::Export
         engine_version: crate::VERSION.to_string(),
         files: done.files.iter().map(|file| file.path.clone()).collect(),
     });
+    // A sessão pode ter sido editada enquanto o Encoder media a saída.
+    let latest: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json"))?)?;
+    if serde_json::to_value(latest)? != serde_json::to_value(edl)? { return Ok(false); }
     save_report(bundle, &report)?;
     Ok(true)
 }
@@ -1065,7 +1068,7 @@ pub fn create_project(
 
 // Depois de copiar Dados-v1, o manifesto pode apontar para outra instalação.
 // A pasta encontrada neste perfil é a referência para abrir e editar a sessão.
-fn project_info_at(bundle: &Path) -> Result<ProjectInfo> {
+pub fn project_info_at(bundle: &Path) -> Result<ProjectInfo> {
     let mut info: ProjectInfo = serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
     info.bundle_path = bundle.to_string_lossy().into_owned();
     if let Some(name) = bundle.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".audionproj")) {

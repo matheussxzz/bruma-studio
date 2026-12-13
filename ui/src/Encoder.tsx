@@ -1,10 +1,11 @@
+import './encoder.css'
 import {useEffect,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {api} from './ipc/api'
-type Job={id:number;title:string;folder:string;formats:string;percent:number;status:string;message:string;chapters?:string}
+type Job={speed:number;eta:number;id:string;title:string;folder:string;formats:string;percent:number;status:string;message:string;chapters?:string}
 const waiting=(j:Job)=>['Na fila','Exportando','Cancelando'].includes(j.status)
 export function openEncoder(){
-  window.dispatchEvent(new Event('bruma-encoder'))
+  void invoke('open_encoder').catch(e=>window.alert(String(e)))
 }
 export function EncoderButton({glass=false}={}){
  const [summary,setSummary]=useState('')
@@ -20,53 +21,64 @@ export function EncoderButton({glass=false}={}){
  return <button onClick={openEncoder}>Fila{summary&&<b className="q18">{summary}</b>}</button>
 }
 export function Encoder(){
- const [jobs,setJobs]=useState<Job[]>([])
- const [open,setOpen]=useState(false)
- const [error,setError]=useState('')
- const [copied,setCopied]=useState(-1)
  useEffect(()=>{
-   if(!open)return
-   const close=(event:KeyboardEvent)=>{
-     if(event.key!=='Escape'||event.defaultPrevented)return
-     event.preventDefault()
-     setOpen(false)
-   }
-   window.addEventListener('keydown',close)
-   return ()=>window.removeEventListener('keydown',close)
- },[open])
- useEffect(()=>{
-   let live=true
-   let timer=0
+   let live=true,timer=0
    async function poll(){
      try{
-       const rows=await invoke<Job[]>('encoder_jobs')
-       if(!live)return
-       if(open)setJobs(rows)
-       const active=rows.filter(waiting)
-       const label=active.length?' · '+active.length+' · '+Math.floor(active[0].percent)+'%':''
-       window.dispatchEvent(new CustomEvent('bruma-summary',{detail:label}))
-     }catch(e){if(live&&open)setError(String(e))}
-     finally{if(live)timer=window.setTimeout(poll,open?500:1100)}
+       const label=await invoke<string>('queue_summary')
+       if(live)window.dispatchEvent(new CustomEvent('bruma-summary',{detail:label}))
+     }finally{if(live)timer=window.setTimeout(poll,1800)}
    }
-   const show=()=>setOpen(true)
-   window.addEventListener('bruma-encoder',show)
    void poll()
-   return ()=>{live=false;clearTimeout(timer);window.removeEventListener('bruma-encoder',show)}
- },[open])
- if(!open)return null
- return <section className="encoder" aria-label="Fila de exportação">
- <header><img src="/bruma.png" width="42" alt=""/><h2>Bruma Encoder</h2><button onClick={()=>setOpen(false)}>Voltar</button></header>
- <main><h3>Fila de exportação</h3>
- {jobs.some(waiting)&&<p>Mantenha o Bruma aberto. Você pode voltar ao editor ou criar outro projeto.</p>}
- {!jobs.length&&<p>No editor, escolha Exportar e depois Enviar à fila.</p>}
- {error&&<p role="alert">{error}</p>}
- {jobs.map(j=><article key={j.id}>
- <header><strong>{j.title}</strong><span>{j.formats}</span><b>{j.status} {waiting(j)?Math.floor(j.percent)+'%':''}</b></header>
- <progress value={j.percent} max="100"/>
- <p>{j.message}</p>
- <small>{j.folder}</small>
- <footer>{waiting(j)&&<button disabled={j.status==='Cancelando'} onClick={()=>invoke('encoder_cancel',{id:j.id}).catch(e=>setError(String(e)))}>Cancelar</button>}
- {j.chapters&&<button onClick={()=>navigator.clipboard.writeText(j.chapters!).then(()=>setCopied(j.id)).catch(e=>setError(String(e)))}>{copied===j.id?'Copiado':'Copiar capítulos'}</button>}
- <button onClick={()=>api.openPath(j.folder).catch(e=>setError(String(e)))}>Abrir pasta</button></footer>
- </article>)}</main></section>
+   return ()=>{live=false;clearTimeout(timer)}
+ },[])
+ return null
+}
+
+function duration(value:number){
+ const sec=Math.ceil(value)
+ return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')
+}
+export function EncoderWindow(){
+ const [jobs,setJobs]=useState<Job[]>([])
+ const [error,setError]=useState('')
+ const [copied,setCopied]=useState('')
+ useEffect(()=>{
+   document.title='Bruma Encoder'
+   let live=true,timer=0
+   async function refresh(){
+     try{
+       const next=await invoke<Job[]>('encoder_jobs')
+       if(live)setJobs(next)
+     }catch(e){if(live)setError(String(e))}
+     finally{if(live)timer=window.setTimeout(refresh,500)}
+   }
+   void refresh()
+   return ()=>{live=false;clearTimeout(timer)}
+ },[])
+ const active=jobs.filter(waiting)
+ const prior=jobs.filter(j=>!waiting(j)).reverse()
+ const fail=(e:unknown)=>setError(String(e))
+ return <div className="encode17">
+   <header><img src="/bruma.png" width="46" height="46" alt=""/><div><h1>Bruma Encoder</h1><small>Fila de exportação</small></div>
+   <button onClick={()=>invoke('minimize_encoder').catch(fail)}>Minimizar</button></header>
+   <main>
+    {error&&<p role="alert">{error} <button onClick={()=>setError('')}>Fechar</button></p>}
+    <h2>{active.length?'Em andamento':'Fila livre'} <span>{active.length}</span></h2>
+    <p>{active.length?'Você pode fechar o Studio. Fechar esta janela durante a exportação minimiza o Encoder.':'No Bruma Studio, abra Exportar e escolha Enviar ao Encoder.'}</p>
+    {[active,prior].map((list,i)=><section key={i}>
+      {!!i&&!!list.length&&<h2>Histórico <span>{prior.length}</span></h2>}
+      {list.map(j=><article key={j.id} data-state={j.status}>
+       <div><b>{j.title}</b><small>{j.formats}</small></div>
+       <div><strong>{j.status}</strong>{waiting(j)&&<strong>{Math.floor(j.percent)}%</strong>}</div>
+       {waiting(j)&&<progress aria-label={j.title} value={j.percent} max={100}/>}
+       <div><p>{j.message}</p>{j.eta>0&&j.speed>0&&<small>Restam cerca de {duration(j.eta)}</small>}</div>
+       <footer><small title={j.folder}>{j.folder}</small>
+       {waiting(j)&&<button disabled={j.status==='Cancelando'} onClick={()=>invoke('encoder_cancel',{id:j.id}).catch(fail)}>Cancelar</button>}
+       {j.chapters&&<button onClick={()=>navigator.clipboard.writeText(j.chapters!).then(()=>setCopied(j.id)).catch(fail)}>{copied===j.id?'Copiado':'Copiar capítulos'}</button>}
+       <button onClick={()=>api.openPath(j.folder).catch(fail)}>Abrir pasta</button></footer>
+      </article>)}
+    </section>)}
+   </main>
+ </div>
 }

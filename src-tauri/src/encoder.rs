@@ -1,9 +1,25 @@
 use super::*;
-use std::sync::{mpsc, OnceLock};
+use std::{
+    fs,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
-#[derive(Clone, serde::Serialize)]
-pub struct Job {
-    id: usize,
+#[derive(Serialize, Deserialize)]
+pub struct Request {
+    pub title: String,
+    pub slug: String,
+    pub formats: String,
+    pub edl: Edl,
+    pub opts: ExportOptions,
+    pub roots: Vec<String>,
+    pub out_dir: PathBuf,
+    pub cover: Option<PathBuf>,
+    pub bundle: PathBuf,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Job {
+    id: String,
     title: String,
     folder: PathBuf,
     formats: String,
@@ -11,98 +27,376 @@ pub struct Job {
     percent: f64,
     message: String,
     chapters: Option<String>,
-    #[serde(skip)]
-    cancel: Arc<AtomicBool>,
+    speed: f64,
+    eta: f64,
 }
-static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
-type Work = Box<dyn FnOnce() + Send>;
-static PIPE: OnceLock<mpsc::Sender<Work>> = OnceLock::new();
-
-#[tauri::command]
-pub fn encoder_jobs() -> Vec<Job> {
-    JOBS.lock().unwrap().clone()
+struct Queue {
+    dir: PathBuf,
+    jobs: Mutex<Vec<Job>>,
+    cancel: Mutex<Option<(String, Arc<AtomicBool>)>>,
+}
+fn directory(paths: &AppPaths) -> PathBuf {
+    paths.data_dir.join("Encoder")
 }
 
+pub fn standalone() -> bool {
+    std::env::args().any(|v| v == "--encoder")
+        || std::env::current_exe()
+            .ok()
+            .and_then(|p| {
+                p.file_stem()
+                    .map(|v| v.to_string_lossy().eq_ignore_ascii_case("Bruma Encoder"))
+            })
+            .unwrap_or(false)
+}
+fn launch(paths: &AppPaths) -> anyhow::Result<()> {
+    let exe = std::env::current_exe()?;
+    let encoder = exe.with_file_name("Bruma Encoder.exe");
+    let dir = directory(paths);
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join("focus"), [])?;
+    if let Ok(lock) = fs::File::open(dir.join("instance.lock")) {
+        if lock.try_lock().is_err() {
+            return Ok(());
+        }
+    }
+    let mut cmd = Command::new(if encoder.is_file() { encoder } else { exe });
+    cmd.arg("--encoder").env("BRUMA_DATA_DIR", &paths.data_dir);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x00004000); // BELOW_NORMAL_PRIORITY_CLASS
+    }
+    cmd.spawn()?;
+    Ok(())
+}
 #[tauri::command]
-pub fn encoder_cancel(id: usize) {
-    if let Some(job) = JOBS.lock().unwrap().get_mut(id) {
-        if job.status == "Na fila" || job.status == "Exportando" {
-            job.cancel.store(true, Ordering::Relaxed);
-            job.status = if job.status == "Na fila" {
-                "Cancelado"
-            } else {
-                "Cancelando"
+pub fn open_encoder(state: State<AppState>) -> Result<(), String> {
+    launch(&state.paths).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn queue_summary(state: State<AppState>) -> String {
+    let dir = directory(&state.paths);
+    if let Ok(lock) = fs::File::open(dir.join("instance.lock")) {
+        if lock.try_lock().is_err() {
+            return fs::read_to_string(dir.join("summary")).unwrap_or_default();
+        }
+    }
+    String::new()
+}
+pub fn submit(paths: &AppPaths, request: Request) -> Result<(), String> {
+    let dir = directory(paths);
+    let id = format!(
+        "{}-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+        std::process::id()
+    );
+    let file = dir.join(format!("{id}.pending"));
+    let bytes = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+    util::atomic_write(&file, &bytes).map_err(|e| e.to_string())?;
+    if let Err(err) = launch(paths) {
+        let _ = fs::remove_file(file);
+        return Err(format!("Não foi possível abrir o Bruma Encoder: {err}"));
+    }
+    Ok(())
+}
+
+impl Queue {
+    fn save(&self, jobs: &[Job]) {
+        let active: Vec<_> = jobs
+            .iter()
+            .filter(|j| matches!(j.status.as_str(), "Na fila" | "Exportando" | "Cancelando"))
+            .collect();
+        let summary = active
+            .first()
+            .map(|j| format!(" · {} · {}%", active.len(), j.percent as u32))
+            .unwrap_or_default();
+        let _ = util::atomic_write(&self.dir.join("summary"), summary.as_bytes());
+        if let Ok(bytes) = serde_json::to_vec(jobs) {
+            let _ = util::atomic_write(&self.dir.join("history.json"), &bytes);
+        }
+    }
+    fn update(&self, id: &str, f: impl FnOnce(&mut Job)) {
+        let mut jobs = self.jobs.lock().unwrap();
+        if let Some(job) = jobs.iter_mut().find(|j| j.id == id) {
+            f(job);
+            self.save(&jobs)
+        }
+    }
+    fn scan(&self) {
+        let Ok(files) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        let mut jobs = self.jobs.lock().unwrap();
+        let len = jobs.len();
+        for entry in files.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|v| v.to_str()) != Some("pending") {
+                continue;
             }
-            .into();
-            job.message.clear();
+            let id = path.file_stem().unwrap().to_string_lossy().into_owned();
+            if jobs.iter().any(|j| j.id == id) {
+                continue;
+            }
+            if let Some(req) = read_request(&path) {
+                jobs.push(Job {
+                    id,
+                    title: req.title,
+                    folder: req.out_dir.join(req.slug),
+                    formats: req.formats,
+                    status: "Na fila".into(),
+                    percent: 0.,
+                    message: "Aguardando a vez".into(),
+                    chapters: None,
+                    speed: 0.,
+                    eta: 0.,
+                });
+            }
+        }
+        if len != jobs.len() {
+            jobs.sort_by(|a, b| a.id.cmp(&b.id));
+            self.save(&jobs)
+        }
+    }
+    fn work(&self, db: &Path) {
+        loop {
+            self.scan();
+            let flag = Arc::new(AtomicBool::new(false));
+            let id = {
+                let mut jobs = self.jobs.lock().unwrap();
+                let Some(job) = jobs.iter_mut().find(|j| j.status == "Na fila") else {
+                    drop(jobs);
+                    std::thread::sleep(Duration::from_millis(350));
+                    continue;
+                };
+                job.status = "Exportando".into();
+                job.message = "Preparando mixagem".into();
+                let id = job.id.clone();
+                *self.cancel.lock().unwrap() = Some((id.clone(), flag.clone()));
+                self.save(&jobs);
+                id
+            };
+            let file = self.dir.join(format!("{id}.pending"));
+            let result =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> anyhow::Result<_> {
+                    let req = read_request(&file)
+                        .ok_or_else(|| anyhow::anyhow!("Dados da tarefa indisponíveis"))?;
+                    let done = render::export_project(
+                        &req.edl,
+                        &req.title,
+                        &req.slug,
+                        req.cover.as_deref(),
+                        db,
+                        &req.roots,
+                        &req.out_dir,
+                        &req.opts,
+                        &flag,
+                        |p| {
+                            self.update(&id, |job| {
+                                if job.status == "Exportando" {
+                                    job.percent = p.percent.min(99.0);
+                                    job.message = if p.stage == "done" {
+                                        "Atualizando relatório…".into()
+                                    } else {
+                                        p.message
+                                    };
+                                    job.speed = p.speed_x;
+                                    job.eta = p.eta_sec;
+                                }
+                            })
+                        },
+                    )?;
+                    let _ = project::record_export_measurement(
+                        &req.bundle,
+                        &req.edl,
+                        &done,
+                        db,
+                        &req.roots,
+                    );
+                    Ok(done)
+                }))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("Falha no motor de exportação")));
+            self.update(&id, |job| {
+                job.speed = 0.;
+                job.eta = 0.;
+                match result {
+                    Ok(done) => {
+                        job.status = "Concluído".into();
+                        job.percent = 100.;
+                        job.chapters = done.chapters_text;
+                        job.message = format!(
+                            "{:.1} LUFS · {:.2} dBTP · {:.1} s",
+                            done.integrated_lufs, done.true_peak_dbtp, done.elapsed_sec
+                        );
+                    }
+                    Err(e) => {
+                        job.status = if flag.load(Ordering::Relaxed) {
+                            "Cancelado"
+                        } else {
+                            "Erro"
+                        }
+                        .into();
+                        job.message = e.to_string();
+                    }
+                }
+            });
+            *self.cancel.lock().unwrap() = None;
+            let _ = fs::remove_file(file);
         }
     }
 }
-fn update(id: usize, status: &str, percent: f64, message: String) {
-    let mut jobs = JOBS.lock().unwrap();
-    let job = &mut jobs[id];
-    if job.cancel.load(Ordering::Relaxed) && status == "Exportando" {
+fn read_request(path: &Path) -> Option<Request> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+#[tauri::command]
+fn encoder_jobs(q: State<Queue>) -> Vec<Job> {
+    q.jobs.lock().unwrap().clone()
+}
+#[tauri::command]
+fn encoder_cancel(id: String, q: State<Queue>) {
+    q.update(&id, |job| {
+        if job.status == "Na fila" {
+            job.status = "Cancelado".into();
+            job.message.clear();
+            let _ = fs::remove_file(q.dir.join(format!("{}.pending", job.id)));
+        } else if job.status == "Exportando" {
+            if let Some((current, flag)) = &*q.cancel.lock().unwrap() {
+                if *current == id {
+                    flag.store(true, Ordering::Relaxed);
+                    job.status = "Cancelando".into();
+                }
+            }
+        }
+    })
+}
+#[tauri::command]
+fn minimize_encoder(window: tauri::WebviewWindow) {
+    let _ = window.minimize();
+}
+pub fn run(paths: AppPaths) {
+    let dir = directory(&paths);
+    fs::create_dir_all(&dir).expect("Pasta da fila");
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.join("instance.lock"))
+        .expect("Fila");
+    if lock.try_lock().is_err() {
+        let _ = fs::write(dir.join("focus"), []);
         return;
     }
-    job.status = status.into();
-    job.percent = percent;
-    job.message = message;
-}
-pub fn enqueue(
-    title: String,
-    folder: PathBuf,
-    formats: String,
-    work: impl FnOnce(usize, Arc<AtomicBool>) + Send + 'static,
-) -> Result<(), String> {
-    let pipe = PIPE.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<Work>();
-        std::thread::spawn(move || {
-            for task in rx {
-                task()
-            }
-        });
-        tx
-    });
-    let mut jobs = JOBS.lock().unwrap();
-    let id = jobs.len();
-    let cancel = Arc::new(AtomicBool::new(false));
-    jobs.push(Job {
-        id,
-        title,
-        folder,
-        formats,
-        status: "Na fila".into(),
-        percent: 0.,
-        message: String::new(),
-        chapters: None,
-        cancel: cancel.clone(),
-    });
-    pipe.send(Box::new(move || {
-        if cancel.load(Ordering::Relaxed) {
-            return;
+    let mut jobs: Vec<Job> = fs::read(dir.join("history.json"))
+        .ok()
+        .and_then(|v| serde_json::from_slice(&v).ok())
+        .unwrap_or_default();
+    for job in &mut jobs {
+        if matches!(job.status.as_str(), "Exportando" | "Cancelando") {
+            job.status = "Interrompido".into();
+            job.message = "O Encoder foi encerrado. Exporte novamente pelo Studio.".into();
         }
-        update(id, "Exportando", 0., "Preparando mixagem".into());
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(id, cancel))).is_err() {
-            update(id, "Erro", 0., "Falha no motor de exportação".into());
-        }
-    }))
-    .map_err(|_| "Fila indisponível".to_string())
+    }
+    jobs.retain(|job| job.status != "Na fila" || dir.join(format!("{}.pending", job.id)).is_file());
+    let queue = Queue {
+        dir: dir.clone(),
+        jobs: Mutex::new(jobs),
+        cancel: Mutex::new(None),
+    };
+    queue.scan();
+    queue.save(&queue.jobs.lock().unwrap());
+    tauri::Builder::default()
+        .manage(queue)
+        .setup(move |app| {
+            let window =
+                tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                    .title("Bruma Encoder")
+                    .inner_size(940., 650.)
+                    .min_inner_size(610., 400.)
+                    .initialization_script("window.__BRUMA_ENCODER__=true")
+                    .data_directory(paths.data_dir.join("EncoderWebView"))
+                    .build()?;
+            #[cfg(windows)]
+            set_shell_icons(&window);
+            let w = window.clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    let q = w.state::<Queue>();
+                    q.scan();
+                    if q.jobs.lock().unwrap().iter().any(|j| {
+                        matches!(j.status.as_str(), "Na fila" | "Exportando" | "Cancelando")
+                    }) {
+                        api.prevent_close();
+                        let _ = w.minimize();
+                    }
+                }
+            });
+            let handle = app.handle().clone();
+            std::thread::spawn(move || handle.state::<Queue>().work(&paths.catalog_db));
+            std::thread::spawn(move || loop {
+                if fs::remove_file(dir.join("focus")).is_ok() {
+                    window.state::<Queue>().scan();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            encoder_jobs,
+            encoder_cancel,
+            minimize_encoder,
+            open_path
+        ])
+        .run(tauri::generate_context!())
+        .expect("Bruma Encoder");
 }
-pub fn progress(id: usize, p: render::ExportProgress) {
-    update(id, "Exportando", p.percent, p.message)
-}
-pub fn finish(id: usize, done: &render::ExportDone) {
-    JOBS.lock().unwrap()[id].chapters=done.chapters_text.clone();
-    update(
-        id,
-        "Concluído",
-        100.,
-        format!(
-            "{:.1} LUFS · {:.2} dBTP · {:.1} s",
-            done.integrated_lufs, done.true_peak_dbtp, done.elapsed_sec
-        ),
-    )
-}
-pub fn fail(id: usize, cancelled: bool, error: String) {
-    update(id, if cancelled { "Cancelado" } else { "Erro" }, 0., error)
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn summary_tracks_remaining_jobs_and_finishes_empty() {
+        let dir = std::env::temp_dir().join(format!("bruma-queue-{}", std::process::id()));
+        let queue = Queue {
+            dir: dir.clone(),
+            jobs: Mutex::new(vec![]),
+            cancel: Mutex::new(None),
+        };
+        let job = Job {
+            id: "1".into(),
+            title: "Teste".into(),
+            folder: dir.clone(),
+            formats: "MP3".into(),
+            status: "Exportando".into(),
+            percent: 37.5,
+            message: String::new(),
+            chapters: None,
+            speed: 10.,
+            eta: 200.,
+        };
+        queue.jobs.lock().unwrap().extend([
+            job.clone(),
+            Job {
+                id: "2".into(),
+                status: "Na fila".into(),
+                ..job
+            },
+        ]);
+        queue.update("2", |j| j.status = "Cancelado".into());
+        assert_eq!(
+            fs::read_to_string(dir.join("summary")).unwrap(),
+            " · 1 · 37%"
+        );
+        queue.update("1", |j| j.status = "Concluído".into());
+        assert_eq!(fs::read_to_string(dir.join("summary")).unwrap(), "");
+        let saved: Vec<Job> =
+            serde_json::from_slice(&fs::read(dir.join("history.json")).unwrap()).unwrap();
+        assert_eq!(saved[1].status, "Cancelado");
+        let _ = fs::remove_dir_all(dir);
+    }
 }

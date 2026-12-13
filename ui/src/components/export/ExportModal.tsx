@@ -1,5 +1,5 @@
 import {useShallow} from "zustand/react/shallow";
-import {openEncoder} from "../../Encoder"
+
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, isTauri } from "../../ipc/api";
@@ -112,7 +112,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     setRendering(true);
     try {
       await api.startExport(opts);
-      setRendering(false);setExportProgress(null);setExportOpen(false);openEncoder();
+      setRendering(false);setExportProgress(null);setExportOpen(false);
     } catch (e) {
       setRendering(false);
       setExportProgress(null);
@@ -307,7 +307,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
           {rendering ? (
-            <span className="field-hint">Você pode cancelar a exportação na fila.</span>
+            <span className="field-hint">Acompanhe o progresso no Bruma Encoder.</span>
           ) : (
             <>
               {project?.edl?.headphone_binaural && (
@@ -326,7 +326,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
                 disabled={!estimate?.ok || (!wav && !mp3 && !m4a)}
                 onClick={start}
               >
-                Enviar à fila{(wav || mp3 || m4a) && " (" + [wav && "WAV", mp3 && "MP3", m4a && "AAC"].filter(Boolean).join(" + ") + ")"}
+                Enviar ao Encoder{(wav || mp3 || m4a) && " (" + [wav && "WAV", mp3 && "MP3", m4a && "AAC"].filter(Boolean).join(" + ") + ")"}
               </button>
             </>
           )}

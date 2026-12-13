@@ -486,6 +486,11 @@ impl CompressedExport {
             ]);
             -0.2
         };
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
         let mut child = command.arg("-metadata").arg(format!("title={title}")).arg(&path)
             .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
         let stdin = child.stdin.take();
@@ -635,14 +640,14 @@ where
 
     let mut render_edl = edl.clone();
     render_edl.sample_rate = opts.sample_rate;
-    let mut mixer = ChunkedMixer::new(&render_edl, db_path, roots, None)?.for_offline_render();
+    let mut mixer = ChunkedMixer::export_mixer(&render_edl, db_path, roots)?;
     let cal_gain = estimate_calibration_gain(&render_edl, &mut mixer)?;
     let plan = opts.loop_tail_seconds.filter(|seconds| matches!(seconds, 180 | 300))
         .map(|seconds| LoopPlan::new(edl.total_duration_sec * u64::from(opts.sample_rate), opts.sample_rate, seconds));
     let mut loop_sources = if plan.is_some() {
         Some((
-            LoopMixInput::new(ChunkedMixer::new(&render_edl, db_path, roots, None)?.for_offline_render()),
-            LoopMixInput::new(ChunkedMixer::new(&render_edl, db_path, roots, None)?.for_offline_render()),
+            LoopMixInput::new(ChunkedMixer::export_mixer(&render_edl, db_path, roots)?),
+            LoopMixInput::new(ChunkedMixer::export_mixer(&render_edl, db_path, roots)?),
         ))
     } else { None };
     let loop_suffix = opts.loop_tail_seconds.filter(|_| plan.is_some())
@@ -689,24 +694,18 @@ where
     // FFmpeg vão para uma thread de gravação. Os blocos chegam na mesma ordem, então os
     // arquivos saem idênticos aos da exportação em uma thread só.
     let (wav_writer, encoders) = std::thread::scope(|scope| -> Result<_> {
-        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<[f32; 2]>>(6);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<[f32; 2]>>(3);
         let writer = scope.spawn(move || -> Result<_> {
             let mut wav_writer = wav_writer;
             let mut encoders = encoders;
             
-            let mut inter = Vec::new();
+
             for frames in rx {
-                inter.clear();
-                inter.reserve(frames.len() * 2);
-                for s in &frames {
-                    inter.extend_from_slice(s);
-                }
-                
                 if let Some(ref mut ww) = wav_writer {
                     ww.write_frames(&frames)?;
                 }
                 for encoder in &mut encoders {
-                    encoder.write(&inter)?;
+                    encoder.write(frames.as_flattened())?;
                 }
             }
             Ok((wav_writer, encoders))
@@ -764,7 +763,7 @@ where
 
     on_progress(ExportProgress {
         stage: "qa-verify".into(),
-        percent: 98.0,
+        percent: 97.0,
         speed_x: 0.0,
         eta_sec: 1.0,
         message: "Finalizando os arquivos e verificando o loudness…".into(),
@@ -786,7 +785,7 @@ where
 
     
     on_progress(ExportProgress {
-        stage:"measurement".into(), percent:96., speed_x:0., eta_sec:0.,
+        stage:"measurement".into(), percent:98., speed_x:0., eta_sec:0.,
         message:"Medindo os arquivos finais".into(),
     });
     let readings=std::thread::scope(|scope| {

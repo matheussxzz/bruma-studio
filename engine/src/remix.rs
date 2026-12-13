@@ -522,7 +522,8 @@ pub fn evaluate_automation_db(points: Option<&Vec<AutomationPoint>>, t_sec: f64)
     if t_sec <= pts[0].time_sec {
         return pts[0].gain_db;
     }
-    for w in pts.windows(2) {
+    let first = pts.partition_point(|p| p.time_sec < t_sec).saturating_sub(1);
+    if let Some(w) = pts[first..].get(..2) {
         if t_sec >= w[0].time_sec && t_sec <= w[1].time_sec {
             let span = (w[1].time_sec - w[0].time_sec).max(1e-6);
             let u = ((t_sec - w[0].time_sec) / span).clamp(0.0, 1.0);

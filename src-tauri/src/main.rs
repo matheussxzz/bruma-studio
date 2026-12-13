@@ -882,8 +882,8 @@ fn estimate_export(opts: ExportOptions, state: State<AppState>) -> Result<Export
         .unwrap()
         .clone()
         .ok_or_else(|| "nenhum projeto aberto".to_string())?;
-    let st = project::load_project_state(&state.paths, &bundle).map_err(|e| e.to_string())?;
-    let edl = st.edl.ok_or_else(|| "EDL ainda não gerada".to_string())?;
+    let edl: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json")).map_err(|e|e.to_string())?)
+        .map_err(|e|e.to_string())?;
     let out_dir = export_dir_for(&opts, &state);
     render::estimate_export(&edl, &opts, &out_dir).map_err(|e| e.to_string())
 }
@@ -891,7 +891,6 @@ fn estimate_export(opts: ExportOptions, state: State<AppState>) -> Result<Export
 #[tauri::command]
 async fn start_export(
     mut opts: ExportOptions,
-    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let bundle = state
@@ -900,17 +899,17 @@ async fn start_export(
         .unwrap()
         .clone()
         .ok_or_else(|| "nenhum projeto aberto".to_string())?;
-    let st = project::load_project_state(&state.paths, &bundle).map_err(|e| e.to_string())?;
-    opts.loop_tail_seconds = st.info.loop_tail_seconds;
-    let edl = st.edl.ok_or_else(|| "EDL ainda não gerada".to_string())?;
-    let db = state.paths.catalog_db.clone();
+    // Snapshot only the mix and metadata. Loading the editor here would regenerate
+    // missing waveform peaks for the entire library before the job could be queued.
+    let info = project::project_info_at(&bundle).map_err(|e|e.to_string())?;
+    opts.loop_tail_seconds = info.loop_tail_seconds;
+    let edl: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json")).map_err(|e|e.to_string())?)
+        .map_err(|e|e.to_string())?;
     let roots = state.settings.lock().unwrap().vault_roots.clone();
     let out_dir = export_dir_for(&opts, &state);
-    let gate=state.edl_gate.clone();
-
-    let title = st.info.title.clone();
-    let slug = st.info.slug.clone();
-    let cover = st.info.image_path.map(PathBuf::from);
+    let title = info.title;
+    let slug = info.slug;
+    let cover = info.image_path.map(PathBuf::from);
 
     let formats=[(opts.wav,"WAV"),(opts.mp3,"MP3"),(opts.m4a,"AAC")].into_iter().filter_map(|(on,name)|on.then_some(name)).collect::<Vec<_>>().join(" + ");
     if formats.is_empty(){return Err("Selecione um formato".into())}
@@ -924,32 +923,8 @@ async fn start_export(
             Err(e)=>return Err(e.to_string())
         }
     }
-    encoder::enqueue(title.clone(),out_dir.join(&slug),formats,move |id,cancel| {
-        let res = render::export_project(
-            &edl,
-            &title,
-            &slug,
-            cover.as_deref(),
-            &db,
-            &roots,
-            &out_dir,
-            &opts,
-            &cancel,
-            |prog| encoder::progress(id,prog),
-        );
-        match res {
-            Ok(done)=>{
-                let _guard=gate.lock().unwrap();
-                if let Ok(true)=project::record_export_measurement(&bundle,&edl,&done,&db,&roots){
-                    if app.state::<AppState>().active_bundle.lock().unwrap().as_ref()==Some(&bundle){
-                        let _=app.emit("project-updated",());
-                    }
-                }
-                encoder::finish(id,&done);
-            }
-            Err(err)=>encoder::fail(id,cancel.load(Ordering::Relaxed),err.to_string()),
-        }
-    })
+    encoder::submit(&state.paths, encoder::Request {title,slug,formats,edl,opts,roots,out_dir,cover,bundle})
+
 }
 
 /// Salvar como → Sessão do Adobe Audition (.sesx), em segundo plano com o mesmo progresso da exportação.
@@ -2173,6 +2148,10 @@ fn main() {
             executable.with_file_name("Dados-v1")
         });
     let paths = AppPaths::resolve(Some(data_dir)).expect("falha ao inicializar diretórios");
+    if encoder::standalone() {
+        encoder::run(paths);
+        return;
+    }
     let mut settings = Settings::load(&paths);
     // v5.1: pasta "acervo" ao lado do programa entra sozinha no acervo (somente leitura).
     if let Some(local) = bundled_library_dir().filter(|p| p.is_dir()) {
@@ -2293,8 +2272,8 @@ fn main() {
             native_position,
             estimate_export,
             start_export,
-            encoder::encoder_jobs,
-            encoder::encoder_cancel,
+            encoder::open_encoder,
+            encoder::queue_summary,
             cancel_export,
             export_audition_session,
             get_ai_status,

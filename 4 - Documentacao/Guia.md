@@ -1,4 +1,12 @@
-# Bruma Studio v2.16.0
+# Bruma Studio v2.17.0
+
+## Bruma Encoder · v2.17.0
+
+Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
+
+Assim que a tarefa aparecer na fila, você pode editar outro projeto ou fechar o Studio. A fila guarda a mixagem do momento do envio. Mantenha o computador ligado e os arquivos de origem disponíveis. Com tarefas ativas, fechar a janela do Encoder a minimiza. Se o processo for interrompido à força, reenvie a tarefa interrompida. As tarefas que estavam aguardando continuam na fila ao abrir o Encoder.
+
+Os projetos são exportados um de cada vez. Dentro de cada projeto, o motor processa faixas em paralelo e preserva a ordem da soma. A verificação final mede o arquivo entregue. A exportação de sessão do Audition e a renderização do módulo Chuva continuam nos fluxos próprios do Studio.
 
 ## Ganho da faixa
 

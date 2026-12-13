@@ -1,0 +1,24 @@
+.encode17{position:fixed;inset:0;overflow:auto;color:#edf6ff;background:radial-gradient(ellipse at top left,#16445b,transparent 62%),#091729;font:14px/1.5 "Segoe UI",sans-serif}
+.encode17>header,.encode17 article>div,.encode17 footer{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.encode17>header{padding:19px 5%;background:#09172980;border-bottom:1px solid #ffffff1c}
+.encode17>header div,.encode17 footer small{flex:1}
+.encode17 main{margin:auto;width:min(90%,980px);padding:25px 0}
+.encode17 :is(h1,h2,p){margin:0;color:inherit}
+.encode17 h1{font-size:21px;letter-spacing:-.6px}
+.encode17 h2{font-size:17px;margin-bottom:4px}
+.encode17 h2 span{font:600 12px "Segoe UI";border-radius:20px;background:#ffffff1a;padding:3px 9px}
+.encode17 p,.encode17 small{color:#bcd1e1;font-size:13px}
+.encode17 small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.encode17 section{margin:18px 0 26px}
+.encode17 article{border-radius:20px;background:linear-gradient(125deg,#ffffff10,#ffffff06);border:1px solid #ffffff22;padding:19px 22px;margin:12px 0}
+.encode17 article[data-state=Exportando]{border-color:#51dedc77;background:linear-gradient(120deg,#164357,#10283f)}
+.encode17 article b{font-size:16px;overflow-wrap:anywhere}
+.encode17 strong{font-size:13px;color:#65e9dc}
+.encode17 [data-state=Erro] strong,.encode17 [role=alert]{color:#ffbba4}
+.encode17 article>div+div{margin-top:9px}
+.encode17 button{border:1px solid #ffffff21;color:white;background:#ffffff10;font:600 13px "Segoe UI";border-radius:30px;padding:7px 15px;white-space:nowrap;cursor:pointer}
+.encode17 button:hover{background:#ffffff24}
+.encode17 progress{appearance:none;width:100%;height:8px;margin:8px 0;border:0}
+.encode17 progress::-webkit-progress-bar{background:#ffffff18;border-radius:8px}
+.encode17 progress::-webkit-progress-value{background:linear-gradient(90deg,#16c0ef,#69f5cf);border-radius:8px;transition:width .45s linear}
+.encode17 footer{margin-top:16px;border-top:1px solid #ffffff16;padding-top:12px}

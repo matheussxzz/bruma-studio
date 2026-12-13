@@ -1,7 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !ifndef VER
-!define VER "2.16.0"
+!define VER "2.17.0"
 !endif
 Name "Bruma Studio v${VER}"
 OutFile "out\1 - Instalador\Bruma-Studio-v${VER}-x64.exe"
@@ -45,7 +45,7 @@ Function UpgradePage
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 3u 100% 30u "Feche o Bruma e o servidor MCP. A atualização usa a mesma pasta e preserva Dados-v1, os projetos e o acervo."
+  ${NSD_CreateLabel} 0 3u 100% 30u "Feche o Studio, o Encoder e o servidor MCP. A atualização usa a mesma pasta e preserva Dados-v1, os projetos e o acervo."
   Pop $0
   ${NSD_CreateCheckbox} 0 42u 100% 20u "Desinstalar a versão v$PriorVersion antes de instalar a v${VER}"
   Pop $RemoveBox
@@ -75,6 +75,7 @@ Page custom UpgradePage UpgradeLeave
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 Section
 SetOutPath "$TEMP"
+!insertmacro CheckClosed "Bruma Encoder.exe"
 ${If} $RemoveOld == 1
   !insertmacro CheckClosed "Bruma Studio.exe"
   !insertmacro CheckClosed "Bruma-MCP.exe"
@@ -89,6 +90,7 @@ ${If} $RemoveOld == 1
 ${EndIf}
 SetOutPath "$INSTDIR"
 File "out\2 - Programa portatil\Bruma Studio.exe"
+File "out\2 - Programa portatil\Bruma Encoder.exe"
 File "out\2 - Programa portatil\Bruma-MCP.exe"
 File "out\2 - Programa portatil\Bruma-Chuva.exe"
 File "out\2 - Programa portatil\Leia-me.txt"
@@ -120,12 +122,16 @@ ${EndIf}
 WriteRegStr HKCU "${KEY}" "ShortcutVersion" "${VER}"
 CreateShortcut "$DESKTOP\Bruma Studio v${VER}.lnk" "$INSTDIR\Bruma Studio.exe"
 CreateShortcut "$SMPROGRAMS\Bruma Studio v${VER}.lnk" "$INSTDIR\Bruma Studio.exe"
+CreateShortcut "$SMPROGRAMS\Bruma Encoder.lnk" "$INSTDIR\Bruma Encoder.exe"
 WriteRegStr HKCU "${KEY}" "DisplayName" "Bruma Studio v${VER}"
 WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VER}"
 WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Bruma Studio.exe"
 WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
 SectionEnd
 Section "Uninstall"
+!insertmacro CheckClosed "Bruma Encoder.exe"
+Delete "$SMPROGRAMS\Bruma Encoder.lnk"
+Delete "$INSTDIR\Bruma Encoder.exe"
 Delete "$DESKTOP\Bruma Studio v${VER}.lnk"
 Delete "$SMPROGRAMS\Bruma Studio v${VER}.lnk"
 DeleteRegKey HKCU "${KEY}"

@@ -1,3 +1,30 @@
+# Bruma Studio v2.17.0 · 12 de dezembro de 2026
+
+## Resultado
+
+155 testes aprovados, incluindo 119 do motor, 13 do aplicativo, 4 do MCP, 17 de scripts e interface e 2 opcionais com dados locais. Sete testes de IA externa não foram executados. Os oito arquivos do portátil foram comparados por SHA-256 com os extraídos do ZIP e do instalador. O MCP informou a versão 2.17.0.
+
+## Bruma Encoder
+
+O teste abriu o Studio com perfil isolado e enviou um MP3 com o Encoder inicialmente fechado. O Windows criou um segundo processo. Durante a exportação, alteramos o ganho no mixer, restauramos o valor e usamos Fila. Conferimos que havia uma única instância do Encoder. Após a saída do Studio, o Encoder terminou a exportação de um minuto a 320 kbps, estéreo e 48 kHz.
+
+Em outro teste, enviamos duas tarefas e cancelamos a que estava aguardando. A primeira foi concluída. O histórico diferencia tarefas concluídas, canceladas, interrompidas e com erro. A recuperação de uma tarefa interrompida exige novo envio. O Studio grava uma cópia da mixagem, mas o Encoder ainda precisa de acesso às gravações originais e à capa.
+
+## Desempenho
+
+Na cópia de um projeto de dez horas com sete faixas e loop de três minutos, medimos a partir do envio até o mesmo ponto de progresso, com cache local de áudio disponível. Em ambos os casos, o MP3 estava configurado para 320 kbps. Os tempos incluem a calibração inicial.
+
+| Áudio processado | v2.16.0 | v2.17.0 |
+|---|---:|---:|
+| 2 segundos | 4,17 s | 5,14 s |
+| 2 min 22 s | 14,02 s | 8,82 s |
+
+A redução de 37% se refere ao segundo ponto de medição. Interrompemos as exportações após cerca de três minutos de áudio. A duração total de uma exportação de dez horas não foi medida. Os tempos variam com o acervo, o processador e as outras tarefas em andamento.
+
+Num teste separado de um minuto, os MP3s das duas versões tiveram o mesmo SHA-256 após decodificação em PCM pelo FFmpeg. A medição final passou de loudnorm para ebur128 com pico verdadeiro e usa loudnorm como alternativa. O novo medidor informa décimos e pode exibir pequenas diferenças mesmo com áudio idêntico. Nesse exemplo, a leitura passou de −20,1 LUFS e −1,45 dBTP para −19,9 LUFS e −1,4 dBTP.
+
+---
+
 # Bruma Studio v2.16.0 · 12 de dezembro de 2026
 
 ## Resultado final

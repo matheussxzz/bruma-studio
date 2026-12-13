@@ -313,6 +313,9 @@ fn read_sample(audio: &[[f32; 2]], position: f64, pitch: f64) -> Option<[f64; 2]
 }
 
 pub struct ChunkedMixer {
+    channels: Vec<ChunkedMixer>,
+    pool: Option<rayon::ThreadPool>,
+    page_limit: usize,
     guard: BedGuard,
     sample_rate: u32,
     allowed_roots: Vec<String>,
@@ -353,6 +356,7 @@ impl ChunkedMixer {
             .or_else(|| db_path.parent().map(Path::to_path_buf));
         let sr_f = edl.sample_rate as f64;
         let mut mixer = Self {
+            channels: vec![], pool: None, page_limit: 72 * 1024 * 1024,
             sample_rate: edl.sample_rate,
             allowed_roots: allowed_roots.to_vec(),
             cache_dir: resolved_cache,
@@ -463,10 +467,10 @@ impl ChunkedMixer {
         };
         let arc = Arc::new(decoded);
 
-        const CACHE_LIMIT: usize = 72 * 1024 * 1024;
+        let page_limit = self.page_limit;
         let bytes = arc.capacity() * std::mem::size_of::<[f32; 2]>();
-        if bytes <= CACHE_LIMIT {
-            while self.cached_audio_bytes + bytes > CACHE_LIMIT || self.lru_order.len() >= 128 {
+        if bytes <= page_limit {
+            while self.cached_audio_bytes + bytes > page_limit || self.lru_order.len() >= 128 {
                 let Some(old_key) = self.lru_order.pop_front() else { break };
                 if let Some(old) = self.cache.remove(&old_key) {
                     self.cached_audio_bytes -= old.capacity() * std::mem::size_of::<[f32; 2]>();
@@ -765,6 +769,70 @@ impl ChunkedMixer {
         TruePeakLimiter::new(edl.sample_rate as f64, edl.true_peak_max_dbtp - TRUE_PEAK_MARGIN_DB)
     }
 
+    fn mix_channel(&mut self, edl: &Edl, channel: usize, start_sec: f64, total_frames: usize, is_contiguous: bool) -> Result<Vec<[f64;2]>> {
+        let track = &edl.tracks[channel];
+        let sr_f = self.sample_rate as f64;
+        let mut track_buf = self.render_track_clips(edl, track, start_sec, total_frames, None)?;
+        let gain = util::db_to_lin(track.gain_db);
+        let angle = (track.pan.clamp(-1.0, 1.0) + 1.0) * std::f64::consts::FRAC_PI_4;
+        let (pan_r, pan_l) = angle.sin_cos();
+        let level = [gain * pan_l, gain * pan_r];
+        let dsp = self.processors.entry(track.id.clone()).or_insert_with(|| TrackRenderDsp {
+            processor: TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref()),
+            chain: track.dsp_chain.clone(),
+            level: Fader::new(level),
+        });
+        let transition_frames = (sr_f * LIVE_DSP_TRANSITION_SEC).round() as usize;
+        let prefix_len = track_buf.len().min(transition_frames);
+        if !is_contiguous {
+            dsp.level = Fader::new(level);
+        }
+        dsp.level.apply(&mut track_buf, level, transition_frames);
+        let previous = if dsp.chain != track.dsp_chain {
+            let old_output = (is_contiguous && prefix_len > 1).then(|| {
+                let mut previous = track_buf[..prefix_len].to_vec();
+                dsp.processor.process_buffer_at(&mut previous, sr_f, start_sec);
+                previous
+            });
+            dsp.chain = track.dsp_chain.clone();
+            dsp.processor = TrackProcessor::from_chain(sr_f, dsp.chain.as_ref());
+            old_output
+        } else {
+            None
+        };
+        dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
+        if let Some(previous) = previous {
+            blend_dsp_transition(&mut track_buf, &previous, prefix_len);
+        }
+        if self.realtime && channel<PEAKS.len(){
+            let mut peaks=[0.0f32;2];
+            for sample in &track_buf{for c in 0..2{peaks[c]=peaks[c].max(sample[c].abs() as f32);}}
+            for c in 0..2{PEAKS[channel][c].fetch_max(peaks[c].to_bits(),std::sync::atomic::Ordering::Relaxed);}
+        }
+        Ok(track_buf)
+    }
+
+    // A fixed export snapshot gives each track its own decoder and DSP state.
+    // Never split a filter's history across time windows.
+    pub(crate) fn export_mixer(edl:&Edl, db:&Path, roots:&[String]) -> Result<Self> {
+        let mut mixer = Self::new(edl,db,roots,None)?.for_offline_render();
+        let count = edl.tracks.len();
+        let threads = std::thread::available_parallelism().map_or(1,usize::from).saturating_sub(2).min(8).min(count);
+        if threads >= 2 && count <= 32 {
+            mixer.pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok();
+            if mixer.pool.is_some() {
+                let mut single = edl.clone();
+                for track in &edl.tracks {
+                    single.tracks = vec![track.clone()];
+                    let mut worker = Self::new(&single,db,roots,None)?.for_offline_render();
+                    worker.page_limit = (144 / count).clamp(12,72) * 1024 * 1024;
+                    mixer.channels.push(worker);
+                }
+            }
+        }
+        Ok(mixer)
+    }
+
     fn mix_window(
         &mut self,
         edl: &Edl,
@@ -808,52 +876,37 @@ impl ChunkedMixer {
 
         self.timelines.retain(|id, _| edl.tracks.iter().any(|track| &track.id == id));
         let mut master = vec![[0.0f64; 2]; total_frames];
+        if let Some(pool) = &self.pool {
+            use rayon::prelude::*;
+            let buffers = pool.install(|| self.channels.par_iter_mut().enumerate().map(|(index,worker)| {
+                let track = &edl.tracks[index];
+                if track.mute.unwrap_or(false) || (any_solo && !track.solo.unwrap_or(false)) {
+                    return Ok(Vec::new());
+                }
+                if !is_contiguous {
+                    for proc in worker.processors.values_mut() { proc.processor.reset(); }
+                }
+                worker.mix_channel(edl,index,start_sec,total_frames,is_contiguous)
+            }).collect::<Result<Vec<_>>>())?;
+            // Recombine in timeline order so floating point sums stay reproducible.
+            for buffer in buffers {
+                for (mixed,sample) in master.iter_mut().zip(buffer) {
+                    mixed[0] += sample[0];
+                    mixed[1] += sample[1];
+                }
+            }
+        } else {
         for (channel,track) in edl.tracks.iter().enumerate() {
             crate::composition::poll()?;
             if track.mute.unwrap_or(false) || (any_solo && !track.solo.unwrap_or(false)) {
                 continue;
             }
-            let mut track_buf = self.render_track_clips(edl, track, start_sec, total_frames, None)?;
-            let gain = util::db_to_lin(track.gain_db);
-            let angle = (track.pan.clamp(-1.0, 1.0) + 1.0) * std::f64::consts::FRAC_PI_4;
-            let (pan_r, pan_l) = angle.sin_cos();
-            let level = [gain * pan_l, gain * pan_r];
-            let dsp = self.processors.entry(track.id.clone()).or_insert_with(|| TrackRenderDsp {
-                processor: TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref()),
-                chain: track.dsp_chain.clone(),
-                level: Fader::new(level),
-            });
-            let transition_frames = (sr_f * LIVE_DSP_TRANSITION_SEC).round() as usize;
-            let prefix_len = track_buf.len().min(transition_frames);
-            if !is_contiguous {
-                dsp.level = Fader::new(level);
-            }
-            dsp.level.apply(&mut track_buf, level, transition_frames);
-            let previous = if dsp.chain != track.dsp_chain {
-                let old_output = (is_contiguous && prefix_len > 1).then(|| {
-                    let mut previous = track_buf[..prefix_len].to_vec();
-                    dsp.processor.process_buffer_at(&mut previous, sr_f, start_sec);
-                    previous
-                });
-                dsp.chain = track.dsp_chain.clone();
-                dsp.processor = TrackProcessor::from_chain(sr_f, dsp.chain.as_ref());
-                old_output
-            } else {
-                None
-            };
-            dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
-            if let Some(previous) = previous {
-                blend_dsp_transition(&mut track_buf, &previous, prefix_len);
-            }
-            if self.realtime && channel<PEAKS.len(){
-                let mut peaks=[0.0f32;2];
-                for sample in &track_buf{for c in 0..2{peaks[c]=peaks[c].max(sample[c].abs() as f32);}}
-                for c in 0..2{PEAKS[channel][c].fetch_max(peaks[c].to_bits(),std::sync::atomic::Ordering::Relaxed);}
-            }
+            let track_buf = self.mix_channel(edl, channel, start_sec, total_frames, is_contiguous)?;
             for (mixed, sample) in master.iter_mut().zip(track_buf) {
                 mixed[0] += sample[0];
                 mixed[1] += sample[1];
             }
+        }
         }
         if (master_gain_lin - 1.0).abs() > 1e-4 {
             for m in &mut master {
@@ -1143,6 +1196,14 @@ mod tests {
         };
 
         let mut mixer = ChunkedMixer::new(&edl, &db_path, &roots, None).unwrap();
+
+        let mut parallel = ChunkedMixer::export_mixer(&edl,&db_path,&roots).unwrap();
+        let mut reference = ChunkedMixer::new(&edl,&db_path,&roots,None).unwrap().for_offline_render();
+        for start in [0.,0.25,0.5,4.,4.25] {
+            assert_eq!(parallel.render_window(&edl,start,0.25,0.9).unwrap(),
+                       reference.render_window(&edl,start,0.25,0.9).unwrap());
+        }
+        drop((parallel,reference));
 
         // 1. Mute na faixa A -> apenas energia Side (L + R ~ 0, |L - R| > 0)
         edl.tracks[0].mute = Some(true);

@@ -24,6 +24,7 @@ $dest='out/2 - Programa portatil'
 New-Item -ItemType Directory -Force "$dest/ffmpeg",'out/1 - Instalador'|Out-Null
 Copy-Item "$bin/audion-studio-ai.exe" "$dest/Bruma Studio.exe" -Force
 Copy-Item "$bin/audion-studio-mcp.exe" "$dest/Bruma-MCP.exe" -Force
+Copy-Item "$bin/audion-studio-ai.exe" "$dest/Bruma Encoder.exe" -Force
 Copy-Item "$bin/audion-rain.exe" "$dest/Bruma-Chuva.exe" -Force
 Copy-Item Leia-me.txt $dest -Force
 Copy-Item $ffexe,"$Ffmpeg/LICENSE","$Ffmpeg/README.txt" "$dest/ffmpeg" -Force
@@ -31,8 +32,8 @@ $nsis="$env:LOCALAPPDATA\tauri\NSIS\makensis.exe"
 if(!(Test-Path $nsis)){$nsis='makensis.exe'}
 & $nsis /V2 "/DVER=$versao" installer.nsi
 if($LASTEXITCODE){throw 'Instalador'}
-$files=@("$dest/Bruma Studio.exe","$dest/Bruma-MCP.exe","$dest/Bruma-Chuva.exe","$dest/Leia-me.txt","$dest/ffmpeg")
+$files=@("$dest/Bruma Studio.exe","$dest/Bruma-MCP.exe","$dest/Bruma-Chuva.exe","$dest/Bruma Encoder.exe","$dest/Leia-me.txt","$dest/ffmpeg")
 $extras=Get-ChildItem -LiteralPath "$dest/ffmpeg" -Force | Where-Object Name -NotIn @('ffmpeg.exe','LICENSE','README.txt')
 if($extras){throw 'Há arquivos extras em out/2 - Programa portatil/ffmpeg. Use uma pasta de saída limpa.'}
 Compress-Archive -LiteralPath $files -DestinationPath "out/Bruma-Studio-v$versao-portatil.zip" -CompressionLevel Fastest -Force
-Get-FileHash -LiteralPath @("out/1 - Instalador/Bruma-Studio-v$versao-x64.exe","out/Bruma-Studio-v$versao-portatil.zip","$dest/Bruma Studio.exe","$dest/Bruma-MCP.exe","$dest/Bruma-Chuva.exe","$dest/ffmpeg/ffmpeg.exe")|ForEach-Object {$_.Hash+'  '+(Split-Path $_.Path -Leaf)}|Set-Content out/SHA256.txt
+Get-FileHash -LiteralPath @("out/1 - Instalador/Bruma-Studio-v$versao-x64.exe","out/Bruma-Studio-v$versao-portatil.zip","$dest/Bruma Studio.exe","$dest/Bruma-MCP.exe","$dest/Bruma-Chuva.exe","$dest/Bruma Encoder.exe","$dest/ffmpeg/ffmpeg.exe")|ForEach-Object {$_.Hash+'  '+(Split-Path $_.Path -Leaf)}|Set-Content out/SHA256.txt

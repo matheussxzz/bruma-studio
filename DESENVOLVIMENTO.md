@@ -1,4 +1,12 @@
-# Bruma Studio v2.16.0
+# Bruma Studio v2.17.0
+
+## Bruma Encoder · v2.17.0
+
+Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
+
+Assim que a tarefa aparecer na fila, você pode editar outro projeto ou fechar o Studio. A fila guarda a mixagem do momento do envio. Mantenha o computador ligado e os arquivos de origem disponíveis. Com tarefas ativas, fechar a janela do Encoder a minimiza. Se o processo for interrompido à força, reenvie a tarefa interrompida. As tarefas que estavam aguardando continuam na fila ao abrir o Encoder.
+
+Os projetos são exportados um de cada vez. Dentro de cada projeto, o motor processa faixas em paralelo e preserva a ordem da soma. A verificação final mede o arquivo entregue. A exportação de sessão do Audition e a renderização do módulo Chuva continuam nos fluxos próprios do Studio.
 
 ## Ganho manual e teste de regressão
 
@@ -10,7 +18,7 @@ Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace -
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v2.16.0
+## Carregamento e controles da v2.17.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 
@@ -85,7 +93,7 @@ Execute na raiz desta pasta. O script instala as dependências pelo lockfile, co
 - ui/src/components/timeline usa TimelineStage e clipEdits. As formas de onda e o mapa de navegação compartilham a seleção com o painel RightDock. ui/src/stores/studioStore.ts persiste versões e coordena o áudio. Há componentes legados de referência fora do fluxo de produção em ambient, home e intake. Não reative a antiga ponte web sem revisar suas dependências.
 - src-tauri/src/main.rs conecta a interface ao motor e aos provedores opcionais. A janela usa com.bruma.studio.v1. O nome do serviço de credenciais é bruma-studio-v1.
 - engine/src mantém análise e catálogo SQLite, seleção por perfil, histórico, remix com semente, processamento por blocos, reprodução e exportação. render.rs produz WAV RF64, integra o FFmpeg e escreve capítulos. sesx.rs produz a sessão do Audition.
-- mcp-bridge/src/main.rs implementa JSON-RPC em stdio. Os binários internos audion-studio-ai, audion-studio-mcp e audion-rain são empacotados como Bruma Studio, Bruma-MCP e Bruma-Chuva.
+- mcp-bridge/src/main.rs implementa JSON-RPC em stdio. Os binários internos audion-studio-ai, audion-studio-mcp e audion-rain são empacotados como Bruma Studio, Bruma-MCP e Bruma-Chuva. O Build.ps1 também cria Bruma Encoder.exe a partir do mesmo binário do Studio. O nome do executável ou o argumento --encoder inicia a fila independente, sem carregar o editor.
 - installer.nsi é a receita de instalação usada por Build.ps1. Os arquivos antigos em scripts e src-tauri/windows não fazem parte da distribuição.
 
 ## Validar uma atualização

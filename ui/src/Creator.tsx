@@ -12,6 +12,7 @@ import './components/intake/rainStudio.css'
 import './creator.css'
 import './liquid/create.css'
 export default function Creator({preset,close}:{preset:string[],close:()=>void}){
+ useEffect(()=>{if(!useStudio.getState().timelineComposition)useStudio.setState({timelineCompositionError:null})},[])
  const [autoName,setAutoName]=useState('')
  const [name,N]=useState<string>(),[location,L]=useState(''),[files,F]=useState<LibraryFile[]>([])
  const scan=useStudio(s=>s.scanning)

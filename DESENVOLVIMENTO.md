@@ -1,6 +1,6 @@
-# Bruma Studio v2.17.0
+# Bruma Studio v2.18.0
 
-## Bruma Encoder · v2.17.0
+## Bruma Encoder · v2.18.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 
@@ -18,7 +18,7 @@ Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace -
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v2.17.0
+## Carregamento e controles da v2.18.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

@@ -501,6 +501,9 @@ export const useStudio = create<StudioStore>((set, get) => ({
 
   openProjectBySlug: async (slug) => {
     const state = await api.openProject(slug);
+    const last = state.chat.at(-1);
+    const failure = !state.edl && last?.stage === "error" ? last.message : null;
+    const running = !state.edl && !failure && await api.getAiStatus().then(status => status.session_running, () => false);
     const dur = state.edl?.total_duration_sec ?? state.info.duration_sec;
     const overviews = state.edl ? await api.getTrackOverviews(900) : [];
     const firstTrack = state.edl?.tracks[0] ?? null;
@@ -517,7 +520,8 @@ export const useStudio = create<StudioStore>((set, get) => ({
       playheadSec: 0,
       selectedTrackId: firstTrack?.id ?? null,
       selectedSegmentId: firstTrack?.segments[0]?.segment_id ?? null,
-      composing: !state.edl,
+      composing: running,
+      timelineCompositionError: failure,
     });
   },
 
@@ -546,7 +550,8 @@ export const useStudio = create<StudioStore>((set, get) => ({
     set({
       project: state,
       overviews,
-      composing: !state.edl && !failure,
+      composing: !state.edl && !failure && (!!pending || cur.composing),
+      ...(state.edl && !failure ? {timelineCompositionError:null} : {}),
       viewStartSec: resetView ? 0 : cur.viewStartSec,
       viewEndSec: resetView ? dur : cur.viewEndSec,
       playheadSec: resetView ? 0 : cur.playheadSec,
@@ -630,7 +635,11 @@ export const useStudio = create<StudioStore>((set, get) => ({
 
   composeWithInternalEngine: async () => {
     const pending = get().timelineComposition;
+    const current = get().project;
     await api.composeInternal();
+    if (current && get().project === current && !current.edl) {
+      set({ composing: true, timelineCompositionError: null });
+    }
     if (pending && get().timelineComposition === pending) {
       set({ timelineComposition: { ...pending, waitingForMcp: false } });
     }

@@ -182,6 +182,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   const createAndCompose = useStudio(state => state.createAndCompose);
   const composeWithInternalEngine = useStudio(state => state.composeWithInternalEngine);
   const composition = useStudio(state => state.timelineComposition);
+  const [failedStart,setFailedStart] = useState(false);
   const compositionError = useStudio(state => state.timelineCompositionError);
   const hasCatalog = useStudio(state => state.categories.some(category => category.count > 0));
   const [loadingCover,setLoadingCover]=useState(false)
@@ -411,11 +412,13 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
     return [narrative.trim(), intention ? "Pedidos extras: " + intention : "", visualSurface && !vehicle.test(recordingWords([title,narrative,intention].join(" "))) ? "Sem sons de carro." : ""].filter(Boolean).join("\n\n");
   }
 
-  async function generateAudio() {
+  async function generateAudio(withoutMap = false) {
+    const map = withoutMap ? undefined : layerMap;
     if (locked || !(title.trim()||projectName?.trim()) || !hasCatalog) return;
-    if(layerMap && image && analyzedPriorities.current && signature!==analyzedPriorities.current){setError('As opções mudaram. Reanalise a imagem antes de gerar.');return}
+    if(map && image && analyzedPriorities.current && signature!==analyzedPriorities.current){setError('As opções mudaram. Reanalise a imagem antes de gerar.');return}
     setError("");
     setBusy(true);
+    setFailedStart(false);
     setStartingComposition(true);
     const controller = new AbortController()
     let started!:()=>void
@@ -439,13 +442,13 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
     try {
       const description = [projectName&&title.trim()?title.trim():"",compositionDescription()].filter(Boolean).join("\n");
       const imagePath = image?.path ?? project.meta.sourceImagePath;
-      const eligible = layerMap ? await eligibleRecordings(title, description, imagePath) : undefined;
+      const eligible = map ? await eligibleRecordings(title, description, imagePath) : undefined;
       if(controller.signal.aborted)return
-      const applied = layerMap && !appliedVisual.current ? applyVisual(eligible) : undefined;
+      const applied = map && !appliedVisual.current ? applyVisual(eligible) : undefined;
       const compositionScene = applied?.scene ?? scene;
       const compositionProject = applied?.project ?? project;
       const closeFile = compositionScene.selected_assets?.close_surface?.file;
-      if (layerMap && visualSurface && !basePin && (!closeFile || surfaceRank(closeFile, visualSurface) === 0 || (eligible && !eligible.has(closeFile)))) {
+      if (map && visualSurface && !basePin && (!closeFile || surfaceRank(closeFile, visualSurface) === 0 || (eligible && !eligible.has(closeFile)))) {
         throw new Error("A gravação da superfície está incompatível com a imagem ou as exclusões. Confira a proteção da gravação Close.");
       }
       const strongestAct = Math.max(...compositionScene.automation_keyframes.map(act => act.rainfall.intensity));
@@ -455,17 +458,17 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
         durationSec: Math.round(compositionScene.duration_seconds),
         loopTailSeconds: compositionProject.meta.loopTailSeconds ?? null,
         location: location || null,
-        designerPlan: !layerMap&&!hasPriorities ? undefined : {
+        designerPlan: !map&&!hasPriorities ? undefined : {
           scene: { ...compositionScene, project_title: title.trim() },
           act_names: compositionProject.timeline.enabled ? compositionProject.timeline.acts.map((act, i) => sceneActName(act.name, i)) : [],
           locked_paths: compositionProject.locks.lockedPaths,
           // Cada camada do mapa da narrativa vira uma faixa com os tempos e níveis pedidos.
-          ...(layerMap ? { layer_map: layerMap } : {}),
+          ...(map ? { layer_map: map } : {}),
           // Sons obrigatórios e pastas preferidas, só quando o usuário marcou algum.
           ...(hasPriorities ? { priorities } : {}),
         },
       }, { openWhenReady: true, signal:controller.signal });
-    } catch (cause) { showDirector(prev=>prev && {...prev,error:String(cause)}); setError(String(cause)); }
+    } catch (cause) { setFailedStart(true); showDirector(prev=>prev && {...prev,error:String(cause)}); setError(String(cause)); }
     finally { setBusy(false); setStartingComposition(false); started(); }
   }
 
@@ -608,6 +611,12 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       </ol> : image && <button type="button" className="rain-reanalyze" disabled={locked} onClick={() => void analyze(image.path)}>{analyzedPriorities.current?"Reanalisar imagem":"Analisar imagem"}</button>}
       {image&&<div className="scene-actions"><span className="scene-status" role="status">{status}{!busy&&!!layerMap&&!!analyzedPriorities.current&&signature!==analyzedPriorities.current?' · Reanalise para atualizar as escolhas.':''}</span>
       <button type="button" onClick={()=>{analysisRun.current++;setBusy(false);setImage(undefined);setLayerMap(undefined);setActPlan(undefined);setQuickPreview(false);analyzedPriorities.current='';report('');setError('');onChange({...scene,project_title:title},{sourceImagePath:undefined,soundNarrative:narrative})}}>Remover imagem</button></div>}
+      {!locked && (compositionError || (failedStart && error)) && <div className="retry-composition" role="alert">
+        <strong>Revise a cena e tente novamente</strong>
+        <div>{error || compositionError}</div>
+        {layerMap && <><p>Você pode manter a imagem, o texto e as prioridades e deixar o motor escolher as camadas novamente.</p>
+          <button type="button" disabled={!hasCatalog || !(title.trim() || projectName?.trim())} onClick={()=>void generateAudio(true)}>Gerar sem o mapa da IA</button></>}
+      </div>}
       <div className="scene-options">
       <RainPriorities files={files} value={priorities} disabled={locked} onChange={setPriorities}
         stale={!!layerMap && analyzedPriorities.current !== "" && analyzedPriorities.current !== signature} />
@@ -630,8 +639,8 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
         <button type="button" disabled={locked || (!title && !narrative)} onClick={() => void applyCurrentVisual()}>Aplicar à cena</button>
       </div>
       </div>{placeActions(footer, <div className="rain-generate">
-        <button type="button" className="rain-primary" aria-label="Gerar áudio" title="Gerar áudio" disabled={locked || !(title.trim()||projectName) || !hasCatalog} onClick={() => void generateAudio()}>
-          Gerar áudio
+        <button type="button" className="rain-primary" aria-label={compositionError ? "Tentar novamente" : "Gerar áudio"} title="Gerar áudio" disabled={locked || !(title.trim()||projectName) || !hasCatalog} onClick={() => void generateAudio()}>
+          {compositionError ? "Tentar novamente" : "Gerar áudio"}
         </button>
         {onCancel && <button type="button" className="np-cancel" onClick={onCancel}>Cancelar</button>}
         <button className="try-scene" type="button" disabled={locked} popoverTarget="sample-scenes">✧  Testar cena</button>

@@ -75,7 +75,7 @@ export function mountDirector(frame){
     if(model.notice||model.error)submitting=false
     cancel.hidden=!model.canCancel&&!model.error&&!model.cancelling
     cancel.disabled=!!(submitting||model.cancelling)
-    cancel.textContent=model.error?'Voltar ao projeto':model.cancelling?'Cancelando…':'Cancelar'
+    cancel.textContent=model.error?'Voltar e corrigir':model.cancelling?'Cancelando…':'Cancelar'
     if(!model.canCancel&&!sheet.inert)prompt(false)
   }
   function schedule(){

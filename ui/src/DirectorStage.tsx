@@ -113,6 +113,9 @@ function DirectorStage({request,toggle,stopAudio,close,finished}:{request:Reques
     document.dispatchEvent(new Event('bruma-director'))
     el.focus({preventScroll:true})
     const guard=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'&&el.dataset.state==='error'){
+        e.preventDefault();e.stopImmediatePropagation();dismiss(null);return
+      }
       if(e.key==='Escape'&&el.dataset.state==='done'){
         e.preventDefault();e.stopImmediatePropagation();openRef.current();return
       }

@@ -273,6 +273,15 @@ impl Prepared {
     /// Prioridades cumpridas e as que não puderam ser (para o chat e o relatório).
     pub(super) fn priority_notes(&self) -> Vec<String> { self.narrative.priority_notes.clone() }
 
+    // A mesma gravação pode aparecer em faixas diferentes. Só a faixa fixada
+    // pelo usuário é obrigatória. A base é protegida pelo próprio papel.
+    pub(super) fn pinned_tracks(&self) -> Vec<String> {
+        self.narrative.layers.iter().enumerate()
+            .filter(|(_, layer)| layer.pinned)
+            .map(|(i, _)| format!("trk_narr_{i}"))
+            .collect()
+    }
+
     /// Gravações que as camadas da narrativa vão usar (para a base não repeti-las).
     pub(super) fn narrative_clip_ids(&self) -> impl Iterator<Item = &str> {
         self.narrative.layers.iter().map(|layer| layer.clip.clip_id.as_str())

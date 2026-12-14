@@ -1,7 +1,7 @@
-Bruma Studio v2.18.0 | Windows x64 com WebView2
+Bruma Studio v2.19.0 | Windows x64 com WebView2
 Abra Bruma Studio.exe numa pasta com permissão de escrita. Extraia todo o ZIP antes de usar.
 
-Bruma Encoder · v2.18.0
+Bruma Encoder · v2.19.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 

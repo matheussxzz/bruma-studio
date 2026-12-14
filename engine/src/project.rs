@@ -3041,13 +3041,13 @@ where
     let micro_labels: Vec<String> = micro.as_ref().map(|(_, l)| l.clone()).unwrap_or_default();
     let micro_count = micro.as_ref().map(|(t, _)| t.segments.len()).unwrap_or(0);
     studio::upsert_micro_track(&mut edl, micro.map(|(t, _)| t));
-    let required = designer.as_ref().map(|d| d.pinned_tracks()).unwrap_or_default();
-    let before = edl.tracks.len();
-    constrain_layers(&mut edl, &analyses, &required)?;
-    if before > edl.tracks.len() {
+    let fixed = designer.as_ref().map(|d| d.fixed_tracks()).unwrap_or_default();
+    let changes = rotation::arrange(&mut edl, &fixed);
+    limit_events(&mut edl, &analyses);
+    if changes.rotated > 0 || changes.peak > 6 {
         emit("microeventos", "events", format!(
-            "Removi {} faixa(s) opcionais para respeitar o limite de seis sons simultâneos. Mantive a base e as prioridades.",
-            before - edl.tracks.len()), 48.0);
+            "Distribuição por janela narrativa · {} faixas alternadas · pico de {} simultâneas. Base, prioridades e eventos preservados.",
+            changes.rotated, changes.peak), 48.0);
     }
     crate::composition::check()?;
     emit(
@@ -6351,32 +6351,9 @@ mod tests {
     }
 }
 
-// Apply only to newly composed sessions. Never prune an existing user's edit.
-fn constrain_layers(edl:&mut Edl, analyses:&HashMap<String,ClipDetailedAnalysis>, required:&[String])->anyhow::Result<()> {
-    let mut order:Vec<_>=(0..edl.tracks.len()).collect();
-    let essential=|t:&Track| t.role==TrackRole::BaseAmbience || required.contains(&t.id);
-    order.sort_by_key(|&i|{let t=&edl.tracks[i];(!essential(t),!t.id.starts_with("trk_narr_"),t.role!=TrackRole::EventDrama)});
-    let mut accepted=vec![false;order.len()];
-    let mut edges=Vec::new();
-    for i in order {
-        let t=&edl.tracks[i];
-        let mut times:Vec<_>=t.segments.iter().filter(|s|s.timeline_end_sec>s.timeline_start_sec)
-            .map(|s|(s.timeline_start_sec,s.timeline_end_sec)).collect();
-        times.sort_by(|a,b|a.0.total_cmp(&b.0));
-        let mut spans:Vec<(f64,f64)>=Vec::new();
-        for (a,b) in times {
-            if let Some(last)=spans.last_mut().filter(|x|x.1>=a){last.1=last.1.max(b)}else{spans.push((a,b))}
-        }
-        let mut test=edges.clone();
-        for (a,b) in spans {test.extend([(a,1i32),(b,-1)])}
-        test.sort_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut count=0;
-        if test.iter().any(|(_,d)|{count+=d;count>6}){
-            anyhow::ensure!(!essential(t),"Mais de seis camadas obrigatórias ao mesmo tempo. Em Prioridades, remova um som fixado. A base já ocupa uma das seis vagas.");
-        }else{edges=test;accepted[i]=true}
-    }
-    let mut keep=accepted.into_iter();
-    edl.tracks.retain(|_|keep.next().unwrap_or(false));
+mod rotation;
+
+fn limit_events(edl: &mut Edl, analyses: &HashMap<String, ClipDetailedAnalysis>) {
     let level=|s:&Segment|analyses.get(&s.source_clip_id).map_or(-23.,|a|a.integrated_lufs);
     let mut limit=0f64;
     for t in &edl.tracks {
@@ -6393,31 +6370,4 @@ fn constrain_layers(edl:&mut Edl, analyses:&HashMap<String,ClipDetailedAnalysis>
         }
     }
     for t in edl.tracks.iter_mut().filter(|t|t.role==TrackRole::EventDrama){t.gain_db+=limit}
-    Ok(())
-}
-
-
-#[cfg(test)]
-#[test]
-fn layer_limit_respects_pins_and_time_windows() {
-    let mut mix = crate::edl::tests::sample_edl();
-    mix.tracks.truncate(1);
-    mix.tracks[0].segments.truncate(1);
-    for i in 0..6 {
-        let mut t = mix.tracks[0].clone();
-        t.id = format!("trk_narr_{i}");
-        t.role = TrackRole::SecondaryTexture;
-        mix.tracks.push(t);
-    }
-    let pins: Vec<_> = mix.tracks.iter().skip(1).map(|t| t.id.clone()).collect();
-    let mut auto = mix.clone();
-    constrain_layers(&mut auto, &HashMap::new(), &pins[5..]).unwrap();
-    assert_eq!(auto.tracks.len(), 6);
-    assert_eq!(auto.tracks.last().unwrap().id, pins[5]);
-    assert!(constrain_layers(&mut mix, &HashMap::new(), &pins).is_err());
-    let mid = mix.tracks[0].segments[0].timeline_end_sec / 2.;
-    mix.tracks[1].segments[0].timeline_end_sec = mid;
-    mix.tracks[2].segments[0].timeline_start_sec = mid;
-    constrain_layers(&mut mix, &HashMap::new(), &pins).unwrap();
-    assert_eq!(mix.tracks.len(), 7);
 }

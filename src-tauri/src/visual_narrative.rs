@@ -331,15 +331,12 @@ fn parse_with(
         return Err("O plano precisa cobrir a cena inteira e conter um mapa de camadas.".into());
     }
     let mut map = response.mapa;
-    let mut boundaries = Vec::with_capacity(map.camadas.len() * 2);
     for layer in &mut map.camadas {
         let start = seconds(&layer.inicio).ok_or("Horário inválido no mapa sonoro.")?;
         let end = seconds(&layer.fim).ok_or("Horário inválido no mapa sonoro.")?;
         if end <= start || end > duration || !(-1.0..=1.0).contains(&layer.pan) {
             return Err("Confira os intervalos e o pan das camadas no mapa sonoro.".into());
         }
-        boundaries.push((start, 1));
-        boundaries.push((end, -1));
         layer.arquivo = layer
             .asset_id
             .as_deref()
@@ -353,14 +350,6 @@ fn parse_with(
             || audion_engine::decode::is_supported_audio(Path::new(layer.som.trim()))
         {
             return Err("Descreva o som de cada camada em linguagem natural. Separe o ID do acervo no campo asset_id.".into());
-        }
-    }
-    boundaries.sort_unstable();
-    let mut active = 0;
-    for (_, change) in boundaries {
-        active += change;
-        if active > 6 {
-            return Err("Use no máximo seis camadas ao mesmo tempo.".into());
         }
     }
     let mapa = serde_json::to_value(map).map_err(|err| err.to_string())?;
@@ -482,7 +471,7 @@ Devolva somente JSON com os cinco blocos do sistema e um título adicional:
 "lugar":"...", "ideia":"...", "narrativa":[{{"inicio":0,"fim":60,"nome":"...","texto":"...", "chuva":{{"density":0.3,"intensity":0.25,"wetness":0.4,"distance":0.5}}}}],
 "mapa":{{"posicao_ouvinte":"...", "camadas":[{{"id":"cama_1","tipo":"cama","som":"descrição física precisa do som","asset_id":null,"inicio":"00:00:00","fim":"HH:MM:SS","volume_db":-12,"pan":0,"distancia":"perto","automacao":[{{"tempo":"HH:MM:SS","volume_db":-10,"fade_min":5}}]}}]}}, "notas_mixagem":"..."}}
 
-{title_rules} Cada bloco narrativo tem início e fim em segundos inteiros. Crie entre 3 e 12 blocos, usando durações variadas conforme a cena. Dê a cada bloco um nome de 2 a 4 palavras tirado do que se ouve naquele trecho desta cena (por exemplo, "Calha transbordando" ou "Lona encharcada"); não use nomes de fases do sono nem nomes genéricos como "Chegada", "Núcleo" ou "Ato 2". Defina valores de chuva entre 0 e 1 em cada bloco que traduzam a ação acústica daquele trecho. Preserve variações discretas quando o pedido for de chuva constante. Os valores do exemplo só ilustram o formato. Crie sobreposição e pausas a partir da imagem e do pedido, sem seguir uma ordem padrão de atos. Cubra toda a duração solicitada, sem lacunas. Escreva o horário de início e fim de cada camada em HH:MM:SS dentro da duração real da sessão. O mapa tem até 24 camadas no total e no máximo seis ativas simultaneamente, pan entre -1 e 1, frequência de eventos irregulares quando houver, e sempre descreve som em linguagem natural. Use asset_id somente para indicar um ID literal mostrado no catálogo (por exemplo, "sfx_1", sem texto adicional). Se nenhum for adequado, use null em asset_id; jamais complete, combine ou adivinhe IDs.
+{title_rules} Cada bloco narrativo tem início e fim em segundos inteiros. Crie entre 3 e 12 blocos, usando durações variadas conforme a cena. Dê a cada bloco um nome de 2 a 4 palavras tirado do que se ouve naquele trecho desta cena (por exemplo, "Calha transbordando" ou "Lona encharcada"); não use nomes de fases do sono nem nomes genéricos como "Chegada", "Núcleo" ou "Ato 2". Defina valores de chuva entre 0 e 1 em cada bloco que traduzam a ação acústica daquele trecho. Preserve variações discretas quando o pedido for de chuva constante. Os valores do exemplo só ilustram o formato. Crie sobreposição e pausas a partir da imagem e do pedido, sem seguir uma ordem padrão de atos. Cubra toda a duração solicitada, sem lacunas. Escreva o horário de início e fim de cada camada em HH:MM:SS dentro da duração real da sessão. O mapa tem até 24 camadas no total e preferencialmente até seis ativas simultaneamente incluindo a base. Alterne texturas no tempo sem excluir sons importantes. Use, pan entre -1 e 1, frequência de eventos irregulares quando houver, e sempre descreve som em linguagem natural. Use asset_id somente para indicar um ID literal mostrado no catálogo (por exemplo, "sfx_1", sem texto adicional). Se nenhum for adequado, use null em asset_id; jamais complete, combine ou adivinhe IDs.
 
 Dados do pedido: {context}"#
     );

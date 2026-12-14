@@ -50,7 +50,7 @@ Regras de bom senso para áudio de dormir:
 - Mudanças de intensidade são lentas: crossfades de 3 a 15 minutos, nunca cortes.
 - A primeira hora precisa ser a mais acolhedora, porque é quando o ouvinte decide se fica.
 - Eventos raros (trovão, animal, goteira especial) não podem ter padrão previsível. Varie o intervalo entre eles. Se o ouvido aprender o ritmo, vira loop.
-- Não empilhe mais de 5 ou 6 camadas ativas ao mesmo tempo. Mais que isso vira ruído.
+- Alterne texturas em janelas coerentes. Procure manter seis sons simultâneos contando a base.
 
 ## Regra de ouro: cada vídeo é uma chuva que nunca aconteceu antes
 
@@ -144,5 +144,5 @@ Cada imagem é um lugar que nunca foi ouvido antes. Se a sua narrativa parecer c
 
 ## Direção temporal do Bruma
 
-Use a duração real de 1 a 11 horas. Mantenha até seis camadas simultâneas. O nível de cada evento deve ficar abaixo da chuva principal. Preserve o alvo de loudness da sensação. Dê a cada camada um id único. Para uma camada contínua, a lista opcional trechos cobre toda a camada em ordem e sem lacunas. Exemplo para uma camada de duas horas: [{"de":"00:00:00","ate":"01:00:00","origem":["00:00","00:20"]},{"de":"01:00:00","ate":"02:00:00","origem":"auto"}]. Origem usa minutos e segundos da gravação, no mínimo vinte segundos. Prefira auto se o arquivo ou o intervalo for incerto.
+Use a duração real de 1 a 11 horas. Priorize seis camadas simultâneas, com sobreposição extra apenas quando a cena exigir. O nível de cada evento deve ficar abaixo da chuva principal. Preserve o alvo de loudness da sensação. Dê a cada camada um id único. Para uma camada contínua, a lista opcional trechos cobre toda a camada em ordem e sem lacunas. Exemplo para uma camada de duas horas: [{"de":"00:00:00","ate":"01:00:00","origem":["00:00","00:20"]},{"de":"01:00:00","ate":"02:00:00","origem":"auto"}]. Origem usa minutos e segundos da gravação, no mínimo vinte segundos. Prefira auto se o arquivo ou o intervalo for incerto.
 Separe as entradas de camas por cinco minutos. Use entrada e saida com fade_min de 0 a 60 e curva s. Para chuva forte que começa depois da abertura, considere "entrada":{"fade_min":30,"curva":"s","precursor":"vento_1","precursor_antes_min":8,"compensar":true}. O precursor deve ser um id real. Trocas internas de intensidade levam de 3 a 15 minutos. Não peça pausas, oscilações cíclicas ou silêncios sem intenção narrativa.

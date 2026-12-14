@@ -257,6 +257,9 @@ impl TrackPlayback {
             let edge_end = ends[last[i]];
             let (entry, exit) = if seg.remix_mode == crate::edl::RemixMode::OneShotEvent {
                 (0.35_f64, 2.0_f64)
+            } else if seg.segment_id.starts_with("seg_rot_") {
+                // Reentradas das texturas alternadas: não gastar 15 minutos em cada ataque.
+                (12.0_f64, 12.0_f64)
             } else if edge_end - edge_start >= 900.0 {
                 (900.0_f64, 5.0_f64)
             } else {

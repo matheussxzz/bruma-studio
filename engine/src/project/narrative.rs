@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 /// Teto de faixas da narrativa (o EDL aceita 16 no total).
-const MAX_LAYERS: usize = 12;
+const MAX_LAYERS: usize = 15;
 /// Um evento é um som curto e isolado: gravação de até 60 s.
 const EVENT_MAX_SEC: f64 = 60.0;
 /// Camada contínua achada pela busca: gravação de pelo menos 20 s. A remontagem
@@ -43,7 +43,7 @@ fn source_pair(value:&serde_json::Value)->Option<[f64;2]>{
     Some([parse(pair[0].as_str()?)?,parse(pair[1].as_str()?)?])
 }
 pub(super) fn validate_direction(map:&serde_json::Value,duration:f64)->anyhow::Result<()>{
-    let mut edges=Vec::new();
+    anyhow::ensure!(map["camadas"].as_array().is_none_or(|a| a.len() <= 24), "Use até 24 camadas no mapa.");
     for raw in map["camadas"].as_array().into_iter().flatten(){
         let d:Direction=serde_json::from_value(raw.clone())?;
         for motion in d.entrada.iter().chain(d.saida.iter()){
@@ -51,7 +51,6 @@ pub(super) fn validate_direction(map:&serde_json::Value,duration:f64)->anyhow::R
         }
         let start=raw["inicio"].as_str().and_then(clock).unwrap_or(0.);
         let end=raw["fim"].as_str().and_then(clock).unwrap_or(duration);
-        if end>start{edges.extend([(start,1i32),(end,-1)])}
         if d.trechos.is_empty(){continue}
         anyhow::ensure!(d.trechos.len()<=128,"Use até 128 trechos por camada.");
         let mut cursor=start;
@@ -66,9 +65,6 @@ pub(super) fn validate_direction(map:&serde_json::Value,duration:f64)->anyhow::R
         }
         anyhow::ensure!(cursor==end,"Os trechos precisam chegar ao fim da camada.");
     }
-    edges.sort_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut count=0;
-    for (_,delta) in edges {count+=delta;anyhow::ensure!(count<=6,"O mapa excede seis camadas simultâneas.");}
     Ok(())
 }
 fn schedule(n:&mut Narrative) {
@@ -77,7 +73,7 @@ fn schedule(n:&mut Narrative) {
     let mut next=0.0f64;
     for i in order {
         let l=&mut n.layers[i];
-        if l.start<next && l.end-next>=30. && l.direction.trechos.is_empty(){
+        if !l.pinned && l.start<next && l.end-next>=30. && l.direction.trechos.is_empty(){
             n.priority_notes.push(format!("{} começa em {} para espaçar as entradas.",l.som,crate::util::fmt_hms(next)));
             l.start=next;
         }
@@ -180,6 +176,12 @@ pub(super) struct Layer {
     pub missed: Vec<(String, bool)>,
     /// Som obrigatório do usuário: nunca sai por falta de espaço.
     pub pinned: bool,
+}
+
+impl Layer {
+    pub(super) fn fixed_time(&self) -> bool {
+        self.pinned || self.direction.trechos.iter().any(|p| source_pair(&p.origem).is_some())
+    }
 }
 
 /// O que o usuário pediu para este projeto (opcional) e o histórico do canal.
@@ -1211,7 +1213,7 @@ fn custom_windows_and_layer_limit(){
     let mut layer=serde_json::json!({"inicio":"00:00:00","fim":"10:00:00","trechos":[{"de":"00:00:00","ate":"10:00:00","origem":["0:00","0:20"]}]});
     let valid=|n,l:&serde_json::Value|validate_direction(&serde_json::json!({"camadas":vec![l;n]}),36000.).is_ok();
     assert!(valid(6,&layer));
-    assert!(!valid(7,&layer));
+    assert!(valid(7,&layer));
     layer["trechos"][0]["origem"][1]=serde_json::json!("0:19");
     assert!(!valid(1,&layer));
 }

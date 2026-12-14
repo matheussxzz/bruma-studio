@@ -273,11 +273,11 @@ impl Prepared {
     /// Prioridades cumpridas e as que não puderam ser (para o chat e o relatório).
     pub(super) fn priority_notes(&self) -> Vec<String> { self.narrative.priority_notes.clone() }
 
-    // A mesma gravação pode aparecer em faixas diferentes. Só a faixa fixada
-    // pelo usuário é obrigatória. A base é protegida pelo próprio papel.
-    pub(super) fn pinned_tracks(&self) -> Vec<String> {
+    // A mesma gravação pode aparecer em faixas diferentes. Protegemos a faixa fixada
+    // pelo usuário e as janelas com origem manual. A base é protegida pelo próprio papel.
+    pub(super) fn fixed_tracks(&self) -> Vec<String> {
         self.narrative.layers.iter().enumerate()
-            .filter(|(_, layer)| layer.pinned)
+            .filter(|(_, layer)| layer.fixed_time())
             .map(|(i, _)| format!("trk_narr_{i}"))
             .collect()
     }
@@ -465,8 +465,8 @@ impl Prepared {
                 }
             }
         }
-        // 15 no máximo: o chat precisa de espaço para acrescentar uma camada.
-        let room = 15usize.saturating_sub(edl.tracks.len());
+        // Aproveite as vagas da timeline antes de alternar as texturas.
+        let room = 16usize.saturating_sub(edl.tracks.len());
         for index in super::narrative::select(&layers, room) {
             if let Some(track) = super::narrative::track(indices[index], &layers[index], reference, offset, analyses, rng) {
                 edl.tracks.push(track);

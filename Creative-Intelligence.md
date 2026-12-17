@@ -1,8 +1,23 @@
-# Bruma Studio 3.2.0 • Creative Intelligence
+# Bruma Studio 3.4.0 • Creative Intelligence
+
+## Canais e identidade sonora
+
+Em Novo projeto, escolha o canal no seletor ao lado de Canais ou use + para criar um. Em Inteligência → Canais, busque pelo nome ou grupo, escolha uma cor e defina a assinatura, o idioma e os sons a evitar. Salvar e usar torna o perfil ativo. O nome de cada canal deve ser único.
+
+Em Projetos e vínculos, procure pelo título e escolha o canal de destino. O vínculo é atualizado imediatamente. As exportações já registradas conservam o canal de origem. Reiniciar o aprendizado só passa a valer ao salvar e preserva o histórico de originalidade. Depois de trocar de perfil, analise a imagem novamente para usar as novas preferências.
+
+
+## Direção Criativa Multi-IA
+
+Em Novo projeto, use Individual para um único descritor. Para combinar propostas, selecione Multi-IA antes de carregar a foto. O modo equipe é opcional por cena e requer Claude Code e Codex instalados e autenticados. Escolha o redator e o revisor. A pré-análise Qwen 4B é opcional. Se o Ollama não estiver disponível, desmarque essa opção.
+
+Para incluir Antigravity, abra a seção correspondente, copie o pedido, envie a mesma foto com o texto no chat e cole a resposta JSON. O Bruma valida a estrutura, mas não autentica o autor nem a foto da resposta importada. Renove a contribuição ao mudar o pedido ou a imagem. Clique em Analisar imagem. A análise em equipe é sempre manual. As etapas externas recebem imagem, pedido e propostas. O planejamento também pode enviar nomes das gravações elegíveis e referências recentes. Para permanecer no computador, use Individual com Qwen e motor interno.
+
+O roteiro comum pede três títulos e cinco atos. Os pesos de duração determinam os horários. Consulte Propostas e títulos para ler os rascunhos e escolher um título. O revisor pode ajustar a divisão e o título no mapa final para respeitar a cena e o acervo. A direção do som na criação continua disponível separadamente. Interromper descarta a resposta pendente e evita as etapas seguintes, mas uma chamada já enviada pode terminar no provedor. Se uma etapa falhar, a última proposta disponível fica para edição. O relatório de originalidade continua local. A exportação é feita pelo Encoder.
 
 ## Escolher as IAs no Novo projeto
 
-Em **IA da imagem**, escolha Qwen3-VL 4B ou 2B para processar no computador. A análise local agora usa a intenção, a duração e os detalhes da imagem para criar um título e três parágrafos sonoros. Para atualizar uma sugestão antiga, guarde o texto que deseja manter e clique em Analisar imagem. As edições salvas não são reescritas automaticamente.
+Em **IA da imagem**, escolha Qwen3-VL 4B ou 2B para processar no computador. A análise local agora usa a intenção, a duração e os detalhes da imagem para criar três sugestões de título e cinco atos sonoros. Para atualizar uma sugestão antiga, guarde o texto que deseja manter e clique em Analisar imagem. As edições salvas não são reescritas automaticamente.
 
 Em **IA da direção do som**, escolha o motor interno ou um provedor. Os dois seletores permanecem acessíveis em modo local. A seleção fica salva para os próximos projetos. Qwen automático também ativa a direção local. Para combinar Qwen com um diretor externo, selecione o modelo 4B ou 2B e depois o diretor desejado.
 
@@ -33,4 +48,3 @@ Use o Ollama na porta local 11434 ou um servidor portátil preparado na porta 19
 
 ## Dados
 O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo reconstruível permanece em vault-cache. Escolha uma pasta local e opcionalmente outra do Google Drive. Crie uma senha de pelo menos dez caracteres, guarde-a separadamente e clique em Salvar e copiar. A senha é necessária para recuperar os dados. Backups usam PBKDF2-SHA256 com 600 mil iterações e AES-256-GCM. A cópia automática exige o cofre do Windows e pode levar alguns segundos após uma exportação. Verifique a última cópia e a sincronização no Drive. A restauração verifica a senha e insere registros ausentes sem substituir as obras existentes. As cópias de memória não incluem mídias, modelos, pastas de projeto nem credenciais.
-

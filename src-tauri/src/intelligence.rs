@@ -120,26 +120,10 @@ fn local(op: &str, v: &Value) -> anyhow::Result<Value> {
     }
     let data = load_image_preview(strv(v, "path").into()).map_err(anyhow::Error::msg)?;
     let image = data.split_once(',').context("Imagem inválida")?.1;
-    let prompt=format!(r#"Você é diretor de som de gravações de chuva para vídeos longos. Observe a imagem e escreva em português brasileiro, usando para o título o idioma solicitado. Duração de {} minutos. Respeite a sensação e as exclusões do pedido.
-pistas: apenas três nomes curtos de objetos ou materiais visíveis (1 a 4 palavras por pista). Nunca deduza a espessura ou o tipo do vidro. Mantenha a perspectiva da câmera.
-titulo: um convite direto de 65 a 98 caracteres. Comece com uma frase de acolhimento com 6 a 9 palavras sobre o objetivo de quem escuta (ex.: Desligue a mente depois de um dia longo), seguido de "com", intensidade da chuva, superfície e local específicos da foto e hora do dia se visível. Exemplo de formato para OUTRA cena: "Relaxe a mente depois de um dia cansativo com chuva constante na lona da barraca à noite". Não use promessas de tempo. Evite repetir o título anterior.
-Escreva a narrativa como notas de escuta para quem vai combinar gravações reais. Use linguagem simples e literal. SOMENTE sons de chuva, gotas e escoamento nas superfícies visíveis, além de sons pedidos explicitamente. Luzes, sombras e névoa não produzem som. Sem metáforas, comparações, emoções abstratas, poesia ou personificação. Sem música, vozes, veículos ou aparelhos. Cada campo abaixo tem duas ou três frases concretas. Não inclua rótulos.
-abertura: onde está o ouvinte? Descreva a proximidade, o material e a textura do som predominante. Exemplo de estilo: "Do lado de dentro da barraca, a chuva bate bem acima da cabeça. Na lona esticada, cada gota produz um toque curto e seco."
-desenvolvimento: o que se distingue mais longe? Detalhe um segundo ritmo que aparece aos poucos, sua origem e como varia a intensidade na parte central. Mantenha o ponto de escuta.
-desfecho: como muda a relação entre esses dois sons na parte final? Especifique o detalhe que diminui e a chuva que continua por baixo. Sem corte ou silêncio. Use palavras próprias, sem copiar o início do exemplo. 
-Exemplo de desenvolvimento em outra cena: "Por trás das batidas na lona, ouve-se a chuva fina nas folhas. Aos poucos, a água se junta nas pontas dos galhos e cai em gotas mais pesadas, com intervalos irregulares. Por alguns minutos esses pingos se destacam, depois voltam a se misturar à chuva."
-Exemplo de desfecho: "Os pingos mais pesados ficam cada vez mais espaçados. A chuva miúda na lona volta ao primeiro plano e mantém um volume baixo e uniforme até o fim."
-Adapte tudo à foto. Não use ecos, comparações ou suposições sobre materiais. Estilo obrigatório: escreva entre 110 e 160 palavras no total da narrativa, em português natural e fluido. Use verbos específicos e varie o início das frases. Evite a expressão "como se". Não invente materiais ocultos. Descreva somente o som da água. Pedido: {}"#,v["minutes"],strv(v,"notes"));
-    let schema = json!({"type":"object","properties":{"pistas":{"type":"array","items":{"type":"string"},"minItems":3,"maxItems":3},"titulo":{"type":"string"},"abertura":{"type":"string"},"desenvolvimento":{"type":"string"},"desfecho":{"type":"string"}},"required":["pistas","titulo","abertura","desenvolvimento","desfecho"],"additionalProperties":false});
-    let response=client.post(format!("{url}/chat")).json(&json!({"model":model,"stream":false,"keep_alive":"6m","messages":[{"role":"user","content":prompt,"images":[image]}],"format":schema,"options":{"num_ctx":4096,"num_predict":1100,"temperature":0.22,"repeat_penalty":1.08,"seed":42}})).send()?.error_for_status()?.json::<Value>()?;
-    let mut result: Value = serde_json::from_str(strv(&response["message"], "content"))
-        .context("Resposta incompleta. Revise a cena.")?;
-    let parts = ["abertura","desenvolvimento","desfecho"].map(|k| strv(&result,k).trim());
-    ensure!(!strv(&result,"titulo").trim().is_empty() && parts.iter().all(|part| !part.is_empty()),
-        "A análise veio incompleta. Tente analisar a cena outra vez.");
-    result["narrativa"] = json!(parts.join("\n\n"));
-    result["model"] = json!(model);
-    Ok(result)
+    let prompt=direction::prompt(v)?;
+    let schema=direction::schema();
+    let response=client.post(format!("{url}/chat")).json(&json!({"model":model,"stream":false,"keep_alive":"6m","messages":[{"role":"user","content":prompt,"images":[image]}],"format":schema,"options":{"num_ctx":4096,"num_predict":2500,"temperature":0.26,"repeat_penalty":1.12,"seed":123}})).send()?.error_for_status()?.json::<Value>()?;
+    direction::parse(strv(&response["message"],"content"),v,model)
 }
 #[tauri::command]
 pub async fn creative_action(
@@ -153,12 +137,14 @@ pub async fn creative_action(
 let p=&paths;let v=&data;let id=strv(v,"project");
 match op.as_str(){
 "mode"=>memory::prefs(p),
+"direction_prompt"=>Ok(json!(direction::prompt(v)?)),
+"direction_draft"=>direction::draft(p,v),
 "read"=>{let mut a=memory::control(p,"read",Value::Null)?;if !id.is_empty(){a["assigned"]=json!(memory::channel(p,id)?)}Ok(a)},
 "select"|"channel"|"post"|"protect"|"prefs"=>{
 let res=memory::control(p,&op,data)?;
 if op!="select"&&op!="prefs"{after_change(paths)}Ok(res)},
 "bind"=>{ensure!(project::list_projects(p)?.iter().any(|x|x.project_id==id),"Projeto indisponível");memory::bind(p,id,strv(v,"channel"))?;after_change(paths);Ok(Value::Null)},
-"projects"=>{let mut list=vec![];for x in project::list_projects(p)?{list.push(json!({"title":x.title,"id":x.project_id,"channel":memory::channel(p,&x.project_id)?}))}Ok(json!(list))},
+"projects"=>{let links=memory::assignments(p)?;let mut list=vec![];for x in project::list_projects(p)?{list.push(json!({"title":x.title,"id":x.project_id,"channel":links.get(&x.project_id).map(String::as_str).unwrap_or("main")}))}Ok(json!(list))},
 "report"|"propose"=>{
 let bundle=active.context("Abra um projeto com áudio.")?;let info=project::project_info_at(&bundle)?;
 let edl:Edl=serde_json::from_value(v["edl"].clone())?;

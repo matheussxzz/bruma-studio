@@ -58,6 +58,16 @@ pub fn channel(p: &AppPaths, id: &str) -> Result<String> {
         .unwrap_or("main")
         .into())
 }
+pub fn assignments(p: &AppPaths) -> Result<HashMap<String, String>> {
+    let c = db(p)?;
+    let mut q = c.prepare("SELECT k,v FROM docs WHERE kind='project'")?;
+    let mut result = HashMap::new();
+    for row in q.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))? {
+        let (key, raw) = row?;
+        result.insert(key, serde_json::from_str(&raw)?);
+    }
+    Ok(result)
+}
 pub fn bind(p: &AppPaths, id: &str, ch: &str) -> Result<()> {
     let c = db(p)?;
     ensure!(!get(&c, "channel", ch)?.is_null(), "Canal indisponível");
@@ -76,10 +86,12 @@ pub fn enrich(p: &AppPaths, id: &str, usage: &mut HashMap<String, u32>) -> Resul
     let c = db(p)?;
     let ch = channel(p, id)?;
     let profile = get(&c, "channel", &ch)?;
+    let groups: HashMap<_,_> = list(&c, "channel")?.into_iter()
+        .map(|v| (s(&v,"id").to_owned(),s(&v,"group").to_owned())).collect();
     let mut counts = HashMap::new();
     for (n, r) in list(&c, "mix")?.iter().enumerate() {
         let family = !s(&profile, "group").is_empty()
-            && s(&profile, "group") == s(&get(&c, "channel", s(r, "channel"))?, "group");
+            && groups.get(s(r,"channel")).is_some_and(|g| g == s(&profile, "group"));
         let weight = if s(r, "channel") == ch {
             6
         } else if family {
@@ -356,7 +368,19 @@ pub fn control(p: &AppPaths, op: &str, v: V) -> Result<V> {
             };
             let mut a = v;
             a["id"] = json!(k);
-            let tx = c.transaction()?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if op == "channel" {
+                let name = s(&a,"name").split_whitespace().collect::<Vec<_>>().join(" ");
+                let normalized = name.to_lowercase();
+                let old = get(&tx,"channel",&k)?;
+                if s(&old,"name") != name {
+                    ensure!(!list(&tx,"channel")?.iter().any(|x| s(x,"id") != k &&
+                        s(x,"name").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase() == normalized),
+                        "Já existe um canal com esse nome. Escolha outro nome ou selecione o canal existente.");
+                }
+                a["name"] = json!(name);
+                if a["group"].is_string() {a["group"]=json!(s(&a,"group").trim());}
+            }
             put(&tx, op, &k, &a)?;
             if op == "channel" {
                 put(&tx, "setting", "selected", &json!(k))?;
@@ -605,6 +629,22 @@ mod tests {
     }
     fn root() -> AppPaths {
         AppPaths::resolve(Some(std::env::temp_dir().join(format!("bruma3-{}", id())))).unwrap()
+    }
+    #[test]
+    fn channel_identity_and_bindings() {
+        let p = root();
+        control(&p,"channel",json!({"name":"  Chuva   à noite  "})).unwrap();
+        let id = selected(&p).unwrap();
+        bind(&p,"casa",&id).unwrap();
+        assert!(control(&p,"channel",json!({"name":"CHUVA À NOITE"})).is_err());
+        assert!(control(&p,"channel",json!({"name":"  "})).is_err());
+        assert!(bind(&p,"casa","ausente").is_err());
+        assert_eq!(selected(&p).unwrap(),id);
+        control(&p,"channel",json!({"name":"Noite","id":id})).unwrap();
+        control(&p,"select",json!({"id":"main"})).unwrap();
+        assert_eq!(assignments(&p).unwrap()["casa"],id);
+        assert_eq!(channel(&p,"antigo").unwrap(),"main");
+        assert_eq!(list(&db(&p).unwrap(),"channel").unwrap().len(),2);
     }
     fn sample(ch: &str, k: &str) -> V {
         json!({"id":k,"job":id(),"channel":ch,"title":"Cabana","text":"chuva constante","clips":[{"src":"orig","file":"hash","a":0,"b":40,"at":0,"end":40,"seg":"x"}]})

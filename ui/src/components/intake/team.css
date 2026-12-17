@@ -1,0 +1,22 @@
+.rain-director .direction-team{display:grid;gap:10px;padding:12px 14px;border:1px solid #88bce737;background:#548abc0e;border-radius:16px;min-width:0;font-size:13px;line-height:1.48;color:inherit}
+.direction-team .direction-head,.direction-team .direction-check{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.direction-head{justify-content:space-between}
+.direction-head>div{display:flex;padding:3px;border-radius:20px;background:#728bad24}
+.rain-director .direction-team button{border:0;background:transparent;color:inherit;border-radius:14px;padding:6px 12px;font-size:12px;cursor:pointer;white-space:normal;height:auto}
+.rain-director .direction-team button[aria-pressed=true]{background:#086acc;color:#fff;box-shadow:0 2px 8px #0961b945}
+.direction-team p,.direction-team span{margin:5px 0;white-space:pre-wrap;color:inherit;opacity:.85;font-size:12px}
+.direction-team summary{cursor:pointer;font-weight:600}
+.direction-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+.direction-roles label{display:grid;gap:4px;min-width:0}
+.direction-team .direction-roles select,.direction-team textarea{width:100%;min-width:0;box-sizing:border-box;font:inherit;color:inherit;background:#7489a425;padding:7px;border:1px solid #8eaecc4d;border-radius:10px}
+.direction-roles option{background:Canvas;color:CanvasText}
+.direction-team .direction-results>div{padding:10px 0;display:grid;gap:6px}
+.rain-director .direction-team details button{background:#758fb82b;text-align:left;margin:5px 0}
+.direction-team input[type=checkbox]{width:15px;height:15px;accent-color:#1680ec}
+.direction-team button:disabled{cursor:default;opacity:.65}
+#create2 .rain-director .direction-team button[aria-pressed=true]{background:#086acc;color:white}
+#create2 .direction-team .direction-results p{max-height:250px;overflow:auto}
+#create2 .direction-team textarea{height:90px;resize:vertical}
+#create2 .direction-team .direction-check{display:flex;align-items:center}
+#create2 .direction-team .direction-roles select{width:100%;font-size:13px}
+#create2 .composer-box>label:last-of-type textarea:not(:placeholder-shown){height:clamp(132px,22vh,275px);resize:vertical}

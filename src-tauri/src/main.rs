@@ -5,6 +5,7 @@ mod ambient_bridge;
 mod visual_narrative;
 mod keys;
 mod intelligence;
+mod direction;
 use audion_engine::memory;
 mod rain_ui;
 
@@ -1572,11 +1573,12 @@ async fn describe_image_sound(
     title: Option<String>,
     notes: Option<String>,
     visual: Option<visual_narrative::VisualRequest>,
+    planner: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<SoundDescription, String> {
     let s = state.settings.lock().unwrap().clone();
     let models = ai_models::load_models(&state.paths.data_dir);
-    let model_id = ai_models::model_for("descritor_imagem", s.ai_models.as_ref(), &models);
+    let model_id = planner.unwrap_or_else(||ai_models::model_for("descritor_imagem", s.ai_models.as_ref(), &models));
     let runs_here = |m: &AiModel| m.runtime != "mcp_host" && m.vision && ai::runtime_available(m);
     let model = models.into_iter().find(|m| m.id == model_id);
     let title = title.unwrap_or_default();

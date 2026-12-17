@@ -128,6 +128,13 @@ fn run_process(exe: &Path, args: &[String], stdin_text: &str, cwd: &Path, timeou
                     return Err("Criação cancelada".into());
                 }
                 if start.elapsed() > timeout {
+                    // Encerrar apenas a árvore da CLI iniciada para esta composição.
+                    #[cfg(windows)]
+                    if let Some(root)=std::env::var_os("SystemRoot"){
+                        let _=Command::new(PathBuf::from(root).join("System32/taskkill.exe"))
+                            .args(["/PID",&child.id().to_string(),"/T","/F"])
+                            .creation_flags(CREATE_NO_WINDOW).output();
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(format!(
@@ -239,7 +246,7 @@ pub(crate) fn run_model_with_system(model: &AiModel, prompt: &str, image: Option
                 out.to_string_lossy().into_owned(),
             ];
             if let Some(img) = image {
-                a.extend(["-i".into(), img.to_string_lossy().into_owned()]);
+                a.extend(["-c".into(), "model_reasoning_effort=\"medium\"".into(), "-i".into(), img.to_string_lossy().into_owned()]);
             }
             a.push("-".into());
             (exe, a, prompt.to_string(), Some(out))

@@ -263,13 +263,14 @@ export const api = {
   describeImageQuick: (args: { imagePath: string; notes?: string; previousTitle?: string }): Promise<{ title: string; text: string }> =>
     isTauri() ? invoke("describe_image_quick", args) : Promise.reject(new Error("Prévia só no app.")),
 
-  describeImageSound: (args: { imagePath: string; title?: string; notes?: string; visual?: { durationSec: number; previousTitle: string; recordings: string[]; priorities?: import("../components/intake/rainScoreModel").Priorities } }): Promise<SoundDescription> =>
+  describeImageSound: (args: { planner?:string; imagePath: string; title?: string; notes?: string; visual?: { durationSec: number; previousTitle: string; recordings: string[]; priorities?: import("../components/intake/rainScoreModel").Priorities } }): Promise<SoundDescription> =>
     isTauri()
       ? invoke("describe_image_sound", {
           imagePath: args.imagePath,
           title: args.title ?? null,
           notes: args.notes ?? null,
           visual: args.visual ?? null,
+          planner: args.planner ?? null,
         })
       : mockApi.describe_image_sound(args),
 

@@ -1,7 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !ifndef VER
-!define VER "3.2.0"
+!define VER "3.4.0"
 !endif
 Name "Bruma Studio v${VER}"
 OutFile "out\1 - Instalador\Bruma-Studio-v${VER}-x64.exe"

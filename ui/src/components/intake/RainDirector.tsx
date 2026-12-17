@@ -238,7 +238,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   const timing=useRef(0)
   const [estimate,eta]=useState(15)
   const layerMap = retimeLayers(originalMap,actPlan?.duration,scene.duration_seconds)
-  const signature=JSON.stringify([priorities,project.meta.extraNotes,sensation?.id,modelId])
+  const signature=JSON.stringify([priorities,project.meta.extraNotes,sensation?.id,modelId,ciMode.label,ciMode.vision])
   useEffect(()=>()=>{analysisRun.current++},[])
   async function analyze(path: string) {
     setBusy(true);
@@ -247,7 +247,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
     let fullDone = false
     setQuickPreview(false); report("");setLayerMap(undefined);setActPlan(undefined)
     timing.current=Date.now()
-    const key='bruma.eta.'+modelId
+    const key='bruma.eta.'+(ciMode.vision?ciMode.label:modelId)
     eta(modelId==='studio-builtin'?2:Number(localStorage.getItem(key))||15)
     let gotQuick=false, gotLocal=false
     function measured(){const elapsed=Math.ceil((Date.now()-timing.current)/1000);localStorage.setItem(key,String(Math.max(1,Math.min(90,elapsed))))}
@@ -277,9 +277,9 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       if(['Local','Híbrido','Automático'].includes(creative?.prefs?.mode)){
         report('Preparando a IA local · você pode cancelar')
         try{
-          const result=await localScene(creative,path,Math.round(scene.duration_seconds/60),quickNotes)
+          const result=await localScene(creative,path,Math.round(scene.duration_seconds/60),[quickNotes,previousSuggestion.current&&'Evite repetir o título anterior: '+previousSuggestion.current,hasPriorities&&'Prioridades sonoras: '+JSON.stringify(priorities.folders.concat(priorities.pinned.map(p=>p.file))).slice(0,400)].filter(Boolean).join('\n'))
           if(run!==analysisRun.current)return
-          fullDone=true; measured(); setTitle(result.title);setNarrative(result.text);report(result.label);analyzedPriorities.current=signature
+          fullDone=true; measured(); previousSuggestion.current=result.title;setTitle(result.title);setNarrative(result.text);report(result.label);analyzedPriorities.current=signature
         }catch(error){await backup;if(run!==analysisRun.current)return;setError(String(error)+(gotLocal?' Mantive a sugestão integrada.':''))}
         return
       }
@@ -288,6 +288,11 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
         if(run!==analysisRun.current)return
         if(!gotLocal)throw Error('Falha na análise local. Tente outra imagem ou escreva a cena.')
         analyzedPriorities.current=signature
+        return
+      }
+      if(modelId.startsWith('mcp-')){
+        await backup
+        if(run===analysisRun.current)report('MCP · peça a análise no chat externo e cole o título e a narrativa aqui.')
         return
       }
       void api.describeImageQuick({ imagePath: path, notes: quickNotes, previousTitle: previousSuggestion.current })
@@ -341,7 +346,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       await backup
       if(run!==analysisRun.current)return
       fullDone=true;setQuickPreview(false)
-      if(gotQuick||gotLocal){analyzedPriorities.current=signature;report((gotQuick?'Prévia da IA':'Sugestão local')+' · mapa automático indisponível. O motor local pode montar as camadas.')}
+      if(gotQuick||gotLocal){setError(String(cause));analyzedPriorities.current=signature;report((gotQuick?'Prévia da IA':'Sugestão local')+' · mapa automático indisponível. O motor local pode montar as camadas.')}
       else setError(String(cause))
     } finally { if(run===analysisRun.current)setBusy(false) }
   }
@@ -638,7 +643,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       <div className="composer-box"><label className="rain-title-field"><span>Título do vídeo <small>{Array.from(title).length}/100</small></span>
         <textarea disabled={locked} rows={3} value={title} placeholder="Digite o título ou clique em Analisar imagem."
           onChange={event => setTitle(Array.from(event.target.value.replace(/\n/g, " ")).slice(0, 100).join(""))} /></label>
-      <label>Narrativa sonora<textarea placeholder="Descreva onde o ouvinte está, o que se ouve e como a chuva evolui." disabled={locked} rows={3} value={narrative} onChange={event => setNarrative(event.target.value)} /></label>
+      <label>Narrativa sonora<textarea placeholder="Descreva onde o ouvinte está, o que se ouve e como a chuva evolui." disabled={locked} rows={7} value={narrative} onChange={event => setNarrative(event.target.value)} /></label>
       {layerMap && <details><summary>Mapa de camadas</summary>
         {layerMap.camadas.map((layer,i)=>layer.tipo==="evento"?null:<PeriodEditor key={[i,layer.som,layer.arquivo,scene.duration_seconds].join("|")} layer={layer} save={trechos=>{
           setLayerMap({...layerMap,camadas:layerMap.camadas.map((l,j)=>i===j?{...l,trechos}:l)})

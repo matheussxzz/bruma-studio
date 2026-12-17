@@ -19,6 +19,7 @@ fn db(p: &AppPaths) -> Result<Connection> {
     let c = Connection::open(dir(p).join("memory.sqlite"))?;
     c.busy_timeout(std::time::Duration::from_secs(8))?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS docs(kind TEXT NOT NULL,k TEXT NOT NULL,v TEXT NOT NULL,stamp INTEGER DEFAULT(unixepoch()),PRIMARY KEY(kind,k));
+CREATE TABLE IF NOT EXISTS report_acoustics_v1(file_id TEXT PRIMARY KEY,hz REAL,lu REAL,tr REAL);
 CREATE INDEX IF NOT EXISTS bytime ON docs(kind,stamp);
 INSERT OR IGNORE INTO docs(kind,k,v) VALUES('channel','main','{\"id\":\"main\",\"name\":\"Meu canal\",\"language\":\"Português\",\"learn\":true}'),('setting','selected','\"main\"');")?;
     Ok(c)
@@ -104,8 +105,47 @@ pub fn enrich(p: &AppPaths, id: &str, usage: &mut HashMap<String, u32>) -> Resul
 fn catalog(p: &AppPaths) -> rusqlite::Result<Connection> {
     Connection::open_with_flags(&p.catalog_db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
 }
+// The WebView represents integers as doubles. Normalize the *identity only*;
+// never quantize the playback EDL or its seeds.
+fn normalize(v:&mut V) {
+    match v {
+        V::Number(n)=>{if let Some(x)=n.as_f64(){*v=V::String(format!("{:.12e}",if x==0.{0.}else{x}))}},
+        V::Array(a)=>a.iter_mut().for_each(normalize),
+        V::Object(m)=>m.values_mut().for_each(normalize),
+        _=>{}
+    }
+}
+fn identity(e:&Edl,ch:&str,legacy:bool)->Result<String>{
+    let mut mix=serde_json::to_value(e)?;
+    for k in ["cached_calibration_gain","chapters","created_at"]{mix.as_object_mut().unwrap().remove(k);}
+    if legacy {mix.as_object_mut().unwrap().remove("project_id");} else {normalize(&mut mix)}
+    Ok(blake3::hash(&serde_json::to_vec(&(ch,mix))?).to_hex().to_string())
+}
+fn resolve_id(p:&AppPaths,e:&Edl,ch:&str)->Result<String>{
+    let stable=identity(e,ch,false)?;
+    let c=db(p)?;
+    if !get(&c,"mix",&stable)?.is_null(){return Ok(stable)}
+    // Reproduce 3.0's exact on-disk -> queue -> Encoder serialization.
+    // Require the same project, channel and unmodified acoustic revision.
+    if let Some(info)=crate::project::list_projects(p)?.into_iter().find(|i|i.project_id==e.project_id){
+        let file=Path::new(&info.bundle_path).join("edl.json");
+        if let Some(saved)=fs::read(file).ok().and_then(|b|serde_json::from_slice::<Edl>(&b).ok()){
+            if identity(&saved,ch,false)?==stable {
+                let queued:Edl=serde_json::from_slice(&serde_json::to_vec(&saved)?)?;
+                for old in [&queued,&saved]{
+                    let key=identity(old,ch,true)?;
+                    let row=get(&c,"mix",&key)?;
+                    if row["project"]==e.project_id && row["channel"]==ch{return Ok(key)}
+                }
+            }
+        }
+    }
+    Ok(stable)
+}
 pub fn snapshot(p: &AppPaths, e: &Edl, title: &str, text: &str, ch: &str) -> Result<V> {
     let cat = catalog(p).ok();
+    let roots=crate::paths::Settings::load(p).vault_roots;
+    let extra=db(p)?;
     let mut sources = HashMap::new();
     let mut items = vec![];
     let solo = e.tracks.iter().any(|t| t.solo == Some(true));
@@ -115,22 +155,29 @@ pub fn snapshot(p: &AppPaths, e: &Edl, title: &str, text: &str, ch: &str) -> Res
         }
         for x in &t.segments {
             let src = &x.source_clip_id;
-            let data=sources.entry(src).or_insert_with(||cat.as_ref().and_then(|c|c.query_row("SELECT blake3_hash,category,spectral_centroid_hz,integrated_lufs,transient_density,duration_sec,analyzed FROM vfx_files WHERE clip_id=?",[src],|r|Ok(json!({"hash":r.get::<_,String>(0)?,"category":r.get::<_,String>(1)?,"hz":r.get::<_,f64>(2)?,"lu":r.get::<_,f64>(3)?,"tr":r.get::<_,f64>(4)?,"duration":r.get::<_,f64>(5)?,"ready":r.get::<_,i64>(6)?}))).ok()).unwrap_or(V::Null));
+            let data=sources.entry(src).or_insert_with(||{
+            let mut ac=cat.as_ref().and_then(|c|c.query_row("SELECT blake3_hash,category,spectral_centroid_hz,integrated_lufs,transient_density,duration_sec,analyzed FROM vfx_files WHERE clip_id=?",[src],|r|Ok(json!({"hash":r.get::<_,String>(0)?,"category":r.get::<_,String>(1)?,"hz":r.get::<_,f64>(2)?,"lu":r.get::<_,f64>(3)?,"tr":r.get::<_,f64>(4)?,"duration":r.get::<_,f64>(5)?,"ready":r.get::<_,i64>(6)?}))).ok()).unwrap_or(V::Null);
+            // Report-only analysis must never affect the mixer's gain profiles.
+            if ac["ready"]==0 {
+                let key=if s(&ac,"hash").is_empty(){src.as_str()}else{s(&ac,"hash")};
+                let hit=extra.query_row("SELECT hz,lu,tr FROM report_acoustics_v1 WHERE file_id=?",[key],|r|Ok((r.get::<_,f64>(0)?,r.get::<_,f64>(1)?,r.get::<_,f64>(2)?))).ok();
+                if let Some((hz,lu,tr))=hit.or_else(||{
+                    let d=crate::analysis::analyze_impl(&p.catalog_db,&roots,src,false).ok()?;
+                    let tuple=(d.spectral_centroid_hz as f64,d.integrated_lufs as f64,d.transient_density as f64);
+                    let _=extra.execute("INSERT OR REPLACE INTO report_acoustics_v1 VALUES (?,?,?,?)",params![key,tuple.0,tuple.1,tuple.2]);
+                    Some(tuple)
+                }){
+                    ac["ready"]=json!(1);
+                    ac["hz"]=json!(hz);
+                    ac["lu"]=json!(lu);
+                    ac["tr"]=json!(tr);
+                }
+            }
+            ac});
             items.push(json!({"src":src,"file":if s(data,"hash").is_empty(){src.as_str()}else{s(data,"hash")},"ac":data,"track":t.id,"name":t.name,"gain":t.gain_db,"seg":x.segment_id,"a":x.source_start_sec,"b":x.source_end_sec,"at":x.timeline_start_sec,"end":x.timeline_end_sec}));
         }
     }
-    let mut mix = serde_json::to_value(e)?;
-    for key in [
-        "project_id",
-        "cached_calibration_gain",
-        "chapters",
-        "created_at",
-    ] {
-        mix.as_object_mut().unwrap().remove(key);
-    }
-    let hash = blake3::hash(&serde_json::to_vec(&(ch, mix))?)
-        .to_hex()
-        .to_string();
+    let hash=resolve_id(p,e,ch)?;
     Ok(
         json!({"id":hash,"project":e.project_id,"title":title,"text":text,"channel":ch,"date":chrono::Local::now().to_rfc3339(),"duration":e.total_duration_sec,"clips":items}),
     )
@@ -222,7 +269,11 @@ pub fn record(p: &AppPaths, v: &V) -> Result<()> {
         !s(v, "id").is_empty() && !s(v, "channel").is_empty(),
         "Obra sem identificação"
     );
-    if get(&tx, "mix", s(v, "id"))?.is_null() {
+    let old=get(&tx,"mix",s(v,"id"))?;
+    let mut updated=v.clone();
+    if !old.is_null(){updated["date"]=old["date"].clone();}
+    let v=&updated;
+    {
         put(&tx, "mix", s(v, "id"), v)?;
         let mut summary = v.clone();
         let mut gains = HashMap::new();
@@ -544,6 +595,14 @@ pub fn retain(folder: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_roundoff_and_distinct_revisions(){
+        let mut a=json!({"seed":18446744073709551321u64,"gain":-2.0000000000000004});
+        let mut b=json!({"seed":18446744073709552000f64,"gain":-2});
+        let mut d=json!({"seed":18446744073709552000f64,"gain":-2.1});
+        normalize(&mut a);normalize(&mut b);normalize(&mut d);
+        assert_eq!(a,b);assert_ne!(a,d);
+    }
     fn root() -> AppPaths {
         AppPaths::resolve(Some(std::env::temp_dir().join(format!("bruma3-{}", id())))).unwrap()
     }

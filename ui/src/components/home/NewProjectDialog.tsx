@@ -26,20 +26,52 @@ function RoleModel({ role, label }: { role: string; label: string }) {
   const [error, setError] = useState("");
   const entry = models?.roles.find(item => item.role === role);
   const ciMode=useCreativeMode()
-  if(role==='descritor_imagem'?ciMode.vision:ciMode.internal)return <label className="np-field np-ai">{label}<input className="np-input" readOnly value={role==='descritor_imagem'?ciMode.label:'Motor local'}/></label>
+  const [saving,setSaving]=useState(false)
+  const image=role==='descritor_imagem'
+  async function change(value:string){
+    setSaving(true)
+    setError('')
+    try{
+      const prefs=await ci('mode')||{}
+      const local=['Local','Automático'].includes(prefs.mode)
+      const vision=local||prefs.mode==='Híbrido'
+      const next={...prefs}
+      if(image && value.startsWith('qwen-')){
+        const model=value.slice(5)
+        const internal=local||prefs.mode==='Direção local'||models?.roles.find(r=>r.role==='diretor')?.model==='studio-builtin'
+        next.mode=model==='auto'?'Automático':internal?'Local':'Híbrido'
+        if(model!=='auto')next.model=model
+      }else{
+        await setAgentModel(role,value)
+        if(image && vision){
+          next.mode=local?'Direção local':'Integrado'
+        }else if(!image && prefs.mode==='Direção local'){
+          next.mode='Integrado'
+        }else if(!image && vision){
+          next.mode=value==='studio-builtin'?'Local':'Híbrido'
+        }
+      }
+      if(next.mode!==prefs.mode||next.model!==prefs.model)await ci('prefs',next)
+      window.dispatchEvent(new Event('ci-update'))
+    }catch(cause){setError(String(cause))}finally{setSaving(false)}
+  }
   if (!models || !entry) return null;
   const providers = (models.providers ?? []).filter(item => role === "diretor" || item.id !== "interno");
   const usable = (model: (typeof models.models)[number]) => role !== "descritor_imagem" || model.vision || model.runtime === "mcp_host";
+  const value=image&&ciMode.vision?(ciMode.mode==='Automático'?'qwen-auto':'qwen-'+ciMode.model):!image&&ciMode.internal?'studio-builtin':entry.model
   return <label className="np-field np-ai">{label}
-    <Choice className="np-select" value={entry.model} title={error || undefined}
-      onChange={event => { setError(""); void setAgentModel(role, event.target.value).catch(cause => setError(String(cause))); }}>
+    <Choice className="np-select" value={value} disabled={saving} title={error || undefined}
+      onChange={event => void change(event.target.value)}>
+      {image&&<optgroup label="Neste computador"><option value="qwen-4B">Qwen3-VL 4B · local</option><option value="qwen-2B">Qwen3-VL 2B · local</option><option value="qwen-auto">Qwen automático · direção local</option></optgroup>}
       {role==="descritor_imagem"&&<option value="studio-builtin">Local · sem envio</option>}{providers.map(provider => {
         const list = models.models.filter(model => (model.provider ?? "claude") === provider.id && usable(model));
         return list.length ? <optgroup key={provider.id} label={provider.label + (provider.available ? "" : " (não instalado)")}>
-          {list.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
+          {list.map(model => <option key={model.id} value={model.id}>{model.runtime==='mcp_host'?model.label+' · MCP':(provider.id==='claude'||provider.id==='codex'?provider.label+' · ':'')+model.label}</option>)}
         </optgroup> : null;
       })}
     </Choice>
+    {error&&<small role="alert">{error}</small>}
+    {models.models.find(m=>m.id===value)?.runtime==='mcp_host'&&<small>Use o chat externo via MCP.{image?' Cole o título e a narrativa aqui.':''}</small>}
   </label>;
 }
 
@@ -175,4 +207,4 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
     {mode==="manual"&&<button onClick={()=>close(onCreate)}>{spark}Criar</button>}
     </div></div><div className="project-footer" ref={setFooter}/></section></div>
 }
-import {Creative,useCreativeMode} from '../../Creative'
+import {Creative,useCreativeMode,ci} from '../../Creative'

@@ -836,13 +836,47 @@ impl ChunkedMixer {
         Ok(mixer)
     }
 
-    fn mix_window(
+    // Bounded, independent FIFOs retain all filter state and the exact summation order.
+    pub(crate) fn pipeline<'a,'env:'a>(&mut self, scope:&'a std::thread::Scope<'a,'env>,edl:&'a Edl,step:f64,cancel:&'a std::sync::atomic::AtomicBool)->Vec<std::sync::mpsc::Receiver<Result<Vec<[f64;2]>>>> {
+        if self.pool.is_none()||self.channels.len()>8||self.channels.len()+2>std::thread::available_parallelism().map_or(1,usize::from){return vec![]}
+        let solo=edl.tracks.iter().any(|t|t.solo==Some(true));
+        let contiguous=self.last_end_sec.is_some_and(|t|t.abs()<=0.05);
+        self.pool.take();
+        std::mem::take(&mut self.channels).into_iter().enumerate().filter_map(|(i,mut w)|{
+            let t=&edl.tracks[i];
+            if t.mute==Some(true)||solo&&t.solo!=Some(true){return None}
+            let (tx,rx)=std::sync::mpsc::sync_channel(2);
+            scope.spawn(move||{
+                if !contiguous{for p in w.processors.values_mut(){p.processor.reset();}}
+                let mut start=0.;
+                while start<edl.total_duration_sec as f64&&!cancel.load(std::sync::atomic::Ordering::Relaxed){
+                    let win=(edl.total_duration_sec as f64-start).min(step);
+                    let n=(win*w.sample_rate as f64).round() as usize;
+                    let r=w.mix_channel(edl,i,start,n,start>0.||contiguous);
+                    let failed=r.is_err();
+                    if tx.send(r).is_err()||failed{break}
+                    start+=win;
+                }
+            });
+            Some(rx)
+        }).collect()
+    }
+    pub(crate) fn streamed(&mut self,e:&Edl,t:f64,d:f64,g:f64,inputs:&[std::sync::mpsc::Receiver<Result<Vec<[f64;2]>>>])->Result<Vec<[f32;2]>>{
+        let mut master=self.mix_inner(e,t,d,g,true,inputs)?;
+        self.limiter.process(&mut master);
+        Ok(master.into_iter().map(|f|[f[0] as f32,f[1] as f32]).collect())
+    }
+    fn mix_window(&mut self,e:&Edl,t:f64,d:f64,g:f64,fade:bool)->Result<Vec<[f64;2]>>{
+        self.mix_inner(e,t,d,g,fade,&[])
+    }
+    fn mix_inner(
         &mut self,
         edl: &Edl,
         start_sec: f64,
         duration_sec: f64,
         master_gain_lin: f64,
         fade_master_edges: bool,
+        inputs:&[std::sync::mpsc::Receiver<Result<Vec<[f64;2]>>>],
     ) -> Result<Vec<[f64; 2]>> {
         crate::composition::check()?;
         let _ = &self.allowed_roots;
@@ -879,7 +913,13 @@ impl ChunkedMixer {
 
         self.timelines.retain(|id, _| edl.tracks.iter().any(|track| &track.id == id));
         let mut master = vec![[0.0f64; 2]; total_frames];
-        if let Some(pool) = &self.pool {
+        if !inputs.is_empty(){
+            for rx in inputs{
+                let buffer=rx.recv().map_err(|_|anyhow::anyhow!("Processamento da faixa interrompido"))??;
+                anyhow::ensure!(buffer.len()==total_frames,"Bloco incompleto");
+                for (m,x) in master.iter_mut().zip(buffer){m[0]+=x[0];m[1]+=x[1];}
+            }
+        }else if let Some(pool) = &self.pool {
             use rayon::prelude::*;
             let buffers = pool.install(|| self.channels.par_iter_mut().enumerate().map(|(index,worker)| {
                 let track = &edl.tracks[index];
@@ -1207,6 +1247,16 @@ mod tests {
                        reference.render_window(&edl,start,0.25,0.9).unwrap());
         }
         drop((parallel,reference));
+        let mut piped=ChunkedMixer::export_mixer(&edl,&db_path,&roots).unwrap();
+        let mut baseline=ChunkedMixer::new(&edl,&db_path,&roots,None).unwrap().for_offline_render();
+        let cancel=std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope|{
+            let inputs=piped.pipeline(scope,&edl,0.25,&cancel);
+            for i in 0..8{
+                let start=i as f64*0.25;
+                assert_eq!(piped.streamed(&edl,start,0.25,0.9,&inputs).unwrap(),baseline.render_window(&edl,start,0.25,0.9).unwrap());
+            }
+        });
 
         // 1. Mute na faixa A -> apenas energia Side (L + R ~ 0, |L - R| > 0)
         edl.tracks[0].mute = Some(true);

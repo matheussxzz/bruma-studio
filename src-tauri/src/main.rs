@@ -982,7 +982,7 @@ fn register_antigravity_mcp(state: State<AppState>) -> Result<AiStatus, String> 
 
 /// Cérebro da criação escolhido em Ajustes (Motor interno, IA pelo app ou host MCP).
 fn director_model(paths: &AppPaths, settings: &Settings) -> Option<AiModel> {
-    if memory::prefs(paths).is_ok_and(|v|v["mode"]=="Local"||v["mode"]=="Automático"){return None}
+    if memory::prefs(paths).is_ok_and(|v|v["mode"]=="Local"||v["mode"]=="Automático"||v["mode"]=="Direção local"){return None}
     let models = ai_models::load_models(&paths.data_dir);
     let id = ai_models::model_for("diretor", settings.ai_models.as_ref(), &models);
     models.into_iter().find(|m| m.id == id)
@@ -1560,7 +1560,6 @@ async fn describe_image_quick(
     let model_id = ai_models::model_for("descritor_imagem", s.ai_models.as_ref(), &models);
     let runs_here = |m: &AiModel| m.runtime != "mcp_host" && m.vision && ai::runtime_available(m);
     let model = models.iter().find(|m| m.id == model_id).filter(|m| runs_here(m)).cloned()
-        .or_else(|| models.iter().filter(|m| runs_here(m)).min_by_key(|m| if m.id == "claude-sonnet-5-5" { 0 } else { 1 }).cloned())
         .ok_or("Nenhum modelo com visão disponível para a prévia.")?;
     tokio::task::spawn_blocking(move || visual_narrative::describe_quick(&model, Path::new(&image_path),
         &notes.unwrap_or_default(), &previous_title.unwrap_or_default()))
@@ -1578,13 +1577,7 @@ async fn describe_image_sound(
     let s = state.settings.lock().unwrap().clone();
     let models = ai_models::load_models(&state.paths.data_dir);
     let model_id = ai_models::model_for("descritor_imagem", s.ai_models.as_ref(), &models);
-    // Um descritor que não roda dentro do Bruma (só MCP, ou CLI ausente) não pode
-    // analisar a imagem do Designer Visual: usa o primeiro modelo com visão que roda aqui.
     let runs_here = |m: &AiModel| m.runtime != "mcp_host" && m.vision && ai::runtime_available(m);
-    let visual_fallback = models.iter().find(|m| m.id == model_id).filter(|m| !runs_here(m))
-        .and_then(|chosen| models.iter().filter(|m| runs_here(m))
-            .min_by_key(|m| if m.id == "claude-sonnet-5-5" { 0 } else { 1 })
-            .map(|m| (chosen.label.clone(), m.clone())));
     let model = models.into_iter().find(|m| m.id == model_id);
     let title = title.unwrap_or_default();
     let notes = notes.unwrap_or_default();
@@ -1595,14 +1588,9 @@ async fn describe_image_sound(
             // Rodízio: a IA vê quais sons tocaram nos últimos 40 vídeos (peso maior para os recentes).
             let request = request.with_recent_scenes(history).with_recent_files(visual_narrative::recent_sounds(&catalog))
                 .with_durations(visual_narrative::sound_durations(&catalog));
-            let (m, warning) = match model.as_ref().filter(|m| runs_here(m)) {
-                Some(m) => (m, None),
-                None => {
-                    let (chosen, m) = visual_fallback.as_ref()
-                        .ok_or("Escolha em Ajustes um descritor de imagem com visão que possa rodar dentro do Bruma.")?;
-                    (m, Some(format!("{chosen} não analisa imagens dentro do Bruma; usei {}.", m.label)))
-                }
-            };
+            let m = model.as_ref().filter(|m| runs_here(m))
+                .ok_or("O modelo escolhido não está disponível para analisar a imagem. Escolha outro em Novo projeto.")?;
+            let warning = None;
             let brief = visual_narrative::describe(m, Path::new(&image_path), &notes, request)?;
             return Ok(SoundDescription { text: brief.description, title: brief.title, source: m.provider.clone(),
                 model: Some(m.id.clone()), warning, layer_map: brief.layer_map, act_starts: brief.act_starts });

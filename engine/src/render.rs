@@ -711,6 +711,7 @@ where
             Ok((wav_writer, encoders))
         });
 
+        let inputs=if plan.is_none(){mixer.pipeline(scope,&render_edl,chunk_sec,cancel)}else{vec![]};
         let rendered = (|| -> Result<()> {
             while cur < total_sec {
                 if cancel.load(Ordering::Relaxed) {
@@ -725,7 +726,7 @@ where
                         |first, frames| tail.read(&render_edl, cal_gain, first, frames),
                         |first, frames| head.read(&render_edl, cal_gain, first, frames))?
                 } else {
-                    mixer.render_window(&render_edl, cur, win, cal_gain)?
+                    mixer.streamed(&render_edl, cur, win, cal_gain,&inputs)?
                 };
                 // A thread de gravação só fecha o canal se falhou; o erro dela vem abaixo.
                 if tx.send(frames).is_err() {
@@ -737,7 +738,7 @@ where
                     let elapsed = t0.elapsed().as_secs_f64().max(0.01);
                     let pct = ((cur / total_sec) * 96.0).clamp(1.0, 96.0);
                     let speed_x = cur / elapsed;
-                    let eta_sec = (total_sec - cur) / speed_x.max(0.1);
+                    let eta_sec = (total_sec - cur) / speed_x.max(0.1) + total_sec / 285.;
                     on_progress(ExportProgress {
                         stage: "dual-sink".into(),
                         percent: pct,
@@ -765,7 +766,7 @@ where
         stage: "qa-verify".into(),
         percent: 97.0,
         speed_x: 0.0,
-        eta_sec: 1.0,
+        eta_sec: total_sec / 285.,
         message: "Finalizando os arquivos e verificando o loudness…".into(),
     });
 
@@ -785,11 +786,18 @@ where
 
     
     on_progress(ExportProgress {
-        stage:"measurement".into(), percent:98., speed_x:0., eta_sec:0.,
+        stage:"measurement".into(), percent:98., speed_x:0., eta_sec:total_sec/285.,
         message:"Medindo os arquivos finais".into(),
     });
     let readings=std::thread::scope(|scope| {
         let workers:Vec<_>=files.iter().map(|file|scope.spawn(move || meter::measure(file,cancel))).collect();
+        let clock=std::time::Instant::now();
+        while workers.iter().any(|w|!w.is_finished()){
+            let elapsed=clock.elapsed().as_secs_f64();
+            let remaining=(total_sec/285.-elapsed).max(0.);
+            if elapsed>=1. { on_progress(ExportProgress{stage:"measurement".into(),percent:98.+(elapsed*285./total_sec).min(1.),speed_x:0.,eta_sec:remaining,message:format!("Medindo volume e picos · {} decorridos",util::fmt_hms(elapsed))}); }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
         workers.into_iter().map(|worker|worker.join().map_err(|_|anyhow!("Falha no medidor"))?).collect::<Result<Vec<_>>>()
     })?;
     let reference=readings.iter().max_by(|a,b|a.true_peak_dbtp.total_cmp(&b.true_peak_dbtp)).ok_or_else(||anyhow!("Nenhum arquivo para medir"))?;

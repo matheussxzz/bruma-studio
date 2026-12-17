@@ -1,4 +1,20 @@
-# Bruma Studio 3.0.0 • Creative Intelligence
+# Bruma Studio 3.2.0 • Creative Intelligence
+
+## Escolher as IAs no Novo projeto
+
+Em **IA da imagem**, escolha Qwen3-VL 4B ou 2B para processar no computador. A análise local agora usa a intenção, a duração e os detalhes da imagem para criar um título e três parágrafos sonoros. Para atualizar uma sugestão antiga, guarde o texto que deseja manter e clique em Analisar imagem. As edições salvas não são reescritas automaticamente.
+
+Em **IA da direção do som**, escolha o motor interno ou um provedor. Os dois seletores permanecem acessíveis em modo local. A seleção fica salva para os próximos projetos. Qwen automático também ativa a direção local. Para combinar Qwen com um diretor externo, selecione o modelo 4B ou 2B e depois o diretor desejado.
+
+Claude Code e Codex dependem das respectivas instalações e contas. Antigravity e outras opções com a marca MCP exigem o chat do assistente. Para uma imagem via MCP, abra a imagem no assistente e cole a resposta nos campos do Bruma. A análise pelo aplicativo não redireciona a imagem para outra IA quando o modelo escolhido está indisponível. Um provedor externo pode receber a imagem, o texto e dados do acervo conforme a etapa.
+
+
+## Revisão 3.1
+O editor e a fila usam a mesma identidade de revisão, com compatibilidade para o arquivo de edição salvo na versão 3.0. A auditoria tenta completar o perfil de cada gravação utilizada que ainda não tenha análise. Se a origem estiver indisponível, confira o indicador de cobertura.
+
+Na exportação contínua, computadores com núcleos suficientes podem preparar blocos das faixas simultaneamente ao processamento do master. A fila de cada faixa conserva a sequência temporal dos efeitos. O limitador usa um limite matemático para evitar interpolações desnecessárias. Continua ativo em todo o áudio.
+
+O tempo restante inclui uma estimativa da leitura final baseada em uma medição de referência de 285 vezes a duração por segundo. A velocidade varia conforme a máquina e os formatos. O tempo decorrido continua visível durante a conferência.
 
 ## Atualização no Windows
 Feche o Studio, o Encoder e os servidores MCP que estiverem usando a instalação. Guarde uma cópia de Dados-v1, das pastas de projeto externas e do acervo. Execute o instalador x64 mantendo a opção de desinstalação desmarcada. Não apague Dados-v1. Em uso portátil, leve a pasta de dados para junto dos executáveis e mantenha o FFmpeg.

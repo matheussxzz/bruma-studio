@@ -72,7 +72,7 @@ export function EncoderWindow(){
        <div><b>{j.title}</b><small>{j.formats}</small></div>
        <div><strong>{j.status}</strong>{waiting(j)&&<strong>{Math.floor(j.percent)}%</strong>}</div>
        {waiting(j)&&<progress aria-label={j.title} value={j.percent} max={100}/>}
-       <div><p>{j.message}</p>{j.eta>0&&j.speed>0&&<small>Restam cerca de {duration(j.eta)}</small>}</div>
+       <div><p>{j.message}</p>{j.eta>0&&<small>Restam cerca de {duration(j.eta)}</small>}</div>
        <footer><small title={j.folder}>{j.folder}</small>
        {waiting(j)&&<button disabled={j.status==='Cancelando'} onClick={()=>invoke('encoder_cancel',{id:j.id}).catch(fail)}>Cancelar</button>}
        {j.chapters&&<button onClick={()=>navigator.clipboard.writeText(j.chapters!).then(()=>setCopied(j.id)).catch(fail)}>{copied===j.id?'Copiado':'Copiar capítulos'}</button>}

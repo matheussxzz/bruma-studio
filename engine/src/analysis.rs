@@ -500,12 +500,15 @@ pub fn analyze_clip_detailed(
     allowed_roots: &[String],
     clip_id: &str,
 ) -> Result<ClipDetailedAnalysis> {
+    analyze_impl(db_path,allowed_roots,clip_id,true)
+}
+
+pub(crate) fn analyze_impl(db_path:&Path,allowed_roots:&[String],clip_id:&str,persist:bool)->Result<ClipDetailedAnalysis>{
     let rec = catalog::get_clip_by_id(db_path, clip_id)?;
-    let full_path =
-        security::resolve_vault_file(&rec.root_folder, &rec.rel_path, allowed_roots)?;
+    let full_path = security::resolve_vault_file(&rec.root_folder, &rec.rel_path, allowed_roots)?;
     let dur = rec.entry.duration_sec;
     let cache = Connection::open(db_path)?;
-    cache.execute_batch("CREATE TABLE IF NOT EXISTS acoustic_v11 (clip_id TEXT PRIMARY KEY, data TEXT NOT NULL)")?;
+    if persist { cache.execute_batch("CREATE TABLE IF NOT EXISTS acoustic_v11 (clip_id TEXT PRIMARY KEY, data TEXT NOT NULL)")?; }
     if let Ok(json) = cache.query_row("SELECT data FROM acoustic_v11 WHERE clip_id=?1",[clip_id], |row|row.get::<_,String>(0)) { if let Ok(mut parsed)=serde_json::from_str::<ClipDetailedAnalysis>(&json){parsed.filename=rec.entry.filename.clone();parsed.category=rec.entry.category.clone();return Ok(parsed)} }
 
 
@@ -667,6 +670,7 @@ pub fn analyze_clip_detailed(
     };
 
     let recommended_slices = build_recommended_slices(&clean_zones, actual_dur);
+    if persist {
     let clean_zones_json = serde_json::to_string(&clean_zones)?;
 
     let conn = Connection::open(db_path)?;
@@ -695,6 +699,7 @@ pub fn analyze_clip_detailed(
         ],
     )?;
 
+    }
     let details=ClipDetailedAnalysis {
         clip_id: rec.entry.clip_id,
         filename: rec.entry.filename,
@@ -719,7 +724,7 @@ pub fn analyze_clip_detailed(
         has_clicks,
         sections,
     };
-    cache.execute("INSERT OR REPLACE INTO acoustic_v11 VALUES (?1,?2)",rusqlite::params![clip_id,serde_json::to_string(&details)?])?;
+    if persist {cache.execute("INSERT OR REPLACE INTO acoustic_v11 VALUES (?1,?2)",rusqlite::params![clip_id,serde_json::to_string(&details)?])?;}
     Ok(details)
 }
 

@@ -7,7 +7,7 @@ import './creative.css'
 type Row=Record<string,any>
 export const ci=(op:string,data:Row={}):Promise<any>=>invoke('creative_action',{op,data})
 const tabs=['Canais','Originalidade','Memória','Calendário','IA local','Backup']
-const modes=['Integrado','Local','Híbrido','Externo','Automático']
+const modes=['Integrado','Local','Híbrido','Direção local','Externo','Automático']
 const fmt=(n:number)=>new Date(n*1000).toISOString().slice(11,19)
 const field=(label:string,obj:Row,key:string,set:(x:Row)=>void,type='text')=><label>{label}<input type={type} value={obj[key]||''} onChange={e=>set({...obj,[key]:e.target.value})}/></label>
 const choices=(values:string[],value:string,on:(s:string)=>void)=><select value={value} onChange={e=>on(e.target.value)}>{values.map(x=><option key={x}>{x}</option>)}</select>
@@ -25,11 +25,10 @@ export async function localScene(db:Row,path:string,minutes:number,notes:string)
  const pref=db.prefs||defaults
  const model=pref.mode==='Automático'&&await invoke<string>('queue_summary').catch(()=>'')?'2B':pref.model
  const lang=db.channels.find((x:Row)=>x.id===db.selected)?.language||'Português'
- const v=await ci('vision',{path,minutes,notes:notes+' . Idioma do título: '+lang,model})
- const desc=(v.pistas.join(' ')+' '+v.narrativa).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
- const sounds:Record<string,[RegExp,string]>={B:[/arvor|folha|mata|florest/,'gotas nas folhas'],C:[/caban|casa|telhad|calha|beiral/,'gotas na calha'],D:[/asfalt|rua|estrada|calcada/,'água no asfalto'],E:[/lago|lagoa/,'chuva no lago'],F:[/riacho|rio\b|cachoeir|pedra/,'riacho entre pedras'],G:[/serra|montanha|vento|rajada/,'vento distante'],I:[/vidro|janela/,'chuva na janela']}
- const keep=[...new Set<string>(v.sons)].filter(k=>sounds[k]?.[0].test(desc)).map(k=>sounds[k][1])
- return {title:v.titulo.slice(0,100),text:[v.narrativa,keep.length?'Detalhes sugeridos para a cena — '+keep.join(' e ')+'.':''].join(' '),label:v.model+' · '+keep.length+' sugestões coerentes com o texto'}
+ const v=await ci('vision',{path,minutes,notes:[notes,'Idioma do título: '+lang].filter(Boolean).join('\n'),model})
+ const title=String(v.titulo).trim().replace(/\s+/g,' ')
+ const trimmed=title.length>100?title.slice(0,101).replace(/\s+\S*$/,'').slice(0,100).replace(/[,;:–— -]+$/,''):title
+ return {title:trimmed,text:v.narrativa.trim(),label:v.model+' · narrativa em três etapas'}
 }
 export function Creative({compact=false,seek}:{compact?:boolean,seek?:(n:number)=>void}){
  const project=useStudio(s=>s.project),pid=seek?project?.info.project_id:undefined
@@ -84,7 +83,7 @@ export function Creative({compact=false,seek}:{compact?:boolean,seek?:(n:number)
  {(db.posts||[]).filter((x:Row)=>x.channel===current).sort((a:Row,b:Row)=>a.date.localeCompare(b.date)).map((x:Row)=><div key={x.id} className="ci-line"><b>{x.date}</b><span>{x.title} · {x.status}</span><button onClick={()=>H(x)}>Editar</button></div>)}</>}
  {tab===4&&<><h2>Direção e imagem</h2>
  <section className="ci-grid"><label>Modo{choices(modes,prefs.mode,mode=>P({...prefs,mode}))}</label><label>Qwen3-VL Instruct{choices(['4B','2B'],prefs.model,model=>{confirmRemoval(false);P({...prefs,model})})}</label></section>
- <p>Integrado preserva os provedores da v2. Local usa Ollama e o motor interno. Automático prefere o 2B durante uma exportação. Híbrido combina visão local e a direção dos Ajustes. Externo usa os provedores configurados nos Ajustes. Assistentes MCP podem exigir uma etapa manual.</p>
+ <p>Integrado preserva os provedores da v2. Local usa Ollama e o motor interno. Automático prefere o 2B durante uma exportação. Híbrido combina visão local e a direção dos Ajustes. Direção local combina o descritor dos Ajustes com o motor interno. Externo usa os provedores configurados nos Ajustes. Assistentes MCP podem exigir uma etapa manual.</p>
  <p>Nos modos Híbrido e Externo, o provedor escolhido pode receber a cena, a narrativa e dados do acervo. Verifique suas configurações antes de usar.</p>
  <label><input type="checkbox" checked={!!prefs.warm} onChange={e=>P({...prefs,warm:e.target.checked})}/> Preparar o modelo ao abrir Novo projeto</label>
  <div className="ci-line"><button className="ci-on" disabled={pending} onClick={()=>run(save,'Modo salvo.')}>Salvar modo</button><button onClick={()=>{close();useStudio.getState().setSettingsOpen(true)}}>Ajustes dos provedores</button></div>
@@ -101,12 +100,12 @@ export function Creative({compact=false,seek}:{compact?:boolean,seek?:(n:number)
  <button disabled={pending||pw.length<10} onClick={()=>run(async()=>{const path=await open({filters:[{name:'Bruma',extensions:['brumamemory']}]});if(path)U({path,count:await ci('restore',{password:pw,path})})})}>Verificar backup</button></div>
  {restore&&<section>{restore.count} registros novos em {restore.path} <button disabled={pending} onClick={()=>run(async()=>{await ci('restore',{path:restore.path,password:pw,apply:true});U(undefined);W('');refresh()},'Restauração concluída.')}>Confirmar restauração</button></section>}
  {db.last&&<p>{new Date(db.last.when).toLocaleString('pt-BR')} · {db.last.error||db.last.files?.join(' · ')}</p>}</>}
- </div><footer role="status">{pending?'Processando…':msg||'Bruma Studio 3.0　·　Creative Memory'}</footer>
+ </div><footer role="status">{pending?'Processando…':msg||'Bruma Studio 3.2　·　Creative Memory'}</footer>
  </dialog>,document.body)}</>
 }
 
 export function useCreativeMode(){
  const [v,set]=useState<Row>(defaults)
  useEffect(()=>{let alive=true;const load=()=>{void ci('mode').then(a=>{if(alive)set({...defaults,...a})}).catch(()=>{})};load();window.addEventListener('ci-update',load);return()=>{alive=false;window.removeEventListener('ci-update',load)}},[])
- return {vision:['Local','Automático','Híbrido'].includes(v.mode),internal:['Local','Automático'].includes(v.mode),label:v.mode==='Automático'?'Qwen · automático':'Qwen3-VL '+v.model}
+ return {mode:v.mode,model:v.model,vision:['Local','Automático','Híbrido'].includes(v.mode),internal:['Local','Automático','Direção local'].includes(v.mode),label:v.mode==='Automático'?'Qwen · automático':'Qwen3-VL '+v.model}
 }

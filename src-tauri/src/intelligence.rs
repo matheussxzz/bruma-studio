@@ -120,15 +120,24 @@ fn local(op: &str, v: &Value) -> anyhow::Result<Value> {
     }
     let data = load_image_preview(strv(v, "path").into()).map_err(anyhow::Error::msg)?;
     let image = data.split_once(',').context("Imagem inválida")?.1;
-    let prompt=format!("Examine a foto e responda em português brasileiro. Dê três pistas visuais curtas, um título de até 100 caracteres e uma narrativa de duas frases sobre a posição do ouvinte e a evolução ao longo de {} minutos. O programa já inclui chuva contínua. Escolha exatamente dois sons diferentes, o mais visível primeiro. B gotas nas folhas, C calha de telhado, D água no asfalto, E chuva em lago, F riacho em pedras, G vento nas montanhas, I vidro de janela. Sem vozes, carros ou música. Não invente elementos. Pedidos: {}",v["minutes"],strv(v,"notes"));
-    let schema = json!({"type":"object","properties":{"pistas":{"type":"array","items":{"type":"string"},"minItems":3,"maxItems":3},"titulo":{"type":"string"},"narrativa":{"type":"string"},"sons":{"type":"array","items":{"type":"string","enum":["B","C","D","E","F","G","I"]},"minItems":2,"maxItems":2}},"required":["pistas","titulo","narrativa","sons"],"additionalProperties":false});
-    let response=client.post(format!("{url}/chat")).json(&json!({"model":model,"stream":false,"keep_alive":"6m","messages":[{"role":"user","content":prompt,"images":[image]}],"format":schema,"options":{"num_ctx":4096,"num_predict":512,"temperature":0.2,"repeat_penalty":1.12,"seed":42}})).send()?.error_for_status()?.json::<Value>()?;
+    let prompt=format!(r#"Você é diretor de som de gravações de chuva para vídeos longos. Observe a imagem e escreva em português brasileiro, usando para o título o idioma solicitado. Duração de {} minutos. Respeite a sensação e as exclusões do pedido.
+pistas: apenas três nomes curtos de objetos ou materiais visíveis (1 a 4 palavras por pista). Nunca deduza a espessura ou o tipo do vidro. Mantenha a perspectiva da câmera.
+titulo: um convite direto de 65 a 98 caracteres. Comece com uma frase de acolhimento com 6 a 9 palavras sobre o objetivo de quem escuta (ex.: Desligue a mente depois de um dia longo), seguido de "com", intensidade da chuva, superfície e local específicos da foto e hora do dia se visível. Exemplo de formato para OUTRA cena: "Relaxe a mente depois de um dia cansativo com chuva constante na lona da barraca à noite". Não use promessas de tempo. Evite repetir o título anterior.
+Escreva a narrativa como notas de escuta para quem vai combinar gravações reais. Use linguagem simples e literal. SOMENTE sons de chuva, gotas e escoamento nas superfícies visíveis, além de sons pedidos explicitamente. Luzes, sombras e névoa não produzem som. Sem metáforas, comparações, emoções abstratas, poesia ou personificação. Sem música, vozes, veículos ou aparelhos. Cada campo abaixo tem duas ou três frases concretas. Não inclua rótulos.
+abertura: onde está o ouvinte? Descreva a proximidade, o material e a textura do som predominante. Exemplo de estilo: "Do lado de dentro da barraca, a chuva bate bem acima da cabeça. Na lona esticada, cada gota produz um toque curto e seco."
+desenvolvimento: o que se distingue mais longe? Detalhe um segundo ritmo que aparece aos poucos, sua origem e como varia a intensidade na parte central. Mantenha o ponto de escuta.
+desfecho: como muda a relação entre esses dois sons na parte final? Especifique o detalhe que diminui e a chuva que continua por baixo. Sem corte ou silêncio. Use palavras próprias, sem copiar o início do exemplo. 
+Exemplo de desenvolvimento em outra cena: "Por trás das batidas na lona, ouve-se a chuva fina nas folhas. Aos poucos, a água se junta nas pontas dos galhos e cai em gotas mais pesadas, com intervalos irregulares. Por alguns minutos esses pingos se destacam, depois voltam a se misturar à chuva."
+Exemplo de desfecho: "Os pingos mais pesados ficam cada vez mais espaçados. A chuva miúda na lona volta ao primeiro plano e mantém um volume baixo e uniforme até o fim."
+Adapte tudo à foto. Não use ecos, comparações ou suposições sobre materiais. Estilo obrigatório: escreva entre 110 e 160 palavras no total da narrativa, em português natural e fluido. Use verbos específicos e varie o início das frases. Evite a expressão "como se". Não invente materiais ocultos. Descreva somente o som da água. Pedido: {}"#,v["minutes"],strv(v,"notes"));
+    let schema = json!({"type":"object","properties":{"pistas":{"type":"array","items":{"type":"string"},"minItems":3,"maxItems":3},"titulo":{"type":"string"},"abertura":{"type":"string"},"desenvolvimento":{"type":"string"},"desfecho":{"type":"string"}},"required":["pistas","titulo","abertura","desenvolvimento","desfecho"],"additionalProperties":false});
+    let response=client.post(format!("{url}/chat")).json(&json!({"model":model,"stream":false,"keep_alive":"6m","messages":[{"role":"user","content":prompt,"images":[image]}],"format":schema,"options":{"num_ctx":4096,"num_predict":1100,"temperature":0.22,"repeat_penalty":1.08,"seed":42}})).send()?.error_for_status()?.json::<Value>()?;
     let mut result: Value = serde_json::from_str(strv(&response["message"], "content"))
         .context("Resposta incompleta. Revise a cena.")?;
-    ensure!(
-        !strv(&result, "titulo").is_empty() && !strv(&result, "narrativa").is_empty(),
-        "A IA não retornou uma narrativa"
-    );
+    let parts = ["abertura","desenvolvimento","desfecho"].map(|k| strv(&result,k).trim());
+    ensure!(!strv(&result,"titulo").trim().is_empty() && parts.iter().all(|part| !part.is_empty()),
+        "A análise veio incompleta. Tente analisar a cena outra vez.");
+    result["narrativa"] = json!(parts.join("\n\n"));
     result["model"] = json!(model);
     Ok(result)
 }

@@ -1226,12 +1226,17 @@ impl TruePeakLimiter {
         let len = self.delay_buf.len();
         let act_coeff = (-1.0 / (0.150 * self.sr)).exp();
 
-        for s in buf.iter_mut() {
+        // Hermite absolute coefficient sum <= 1.25. Only bypass peak calculation
+        // when the entire block plus the previous history is provably below ceiling.
+        let limit=self.ceil/self.lanczos_weights.iter().map(|w|w.iter().map(|x|x.abs()).sum::<f64>()).fold(1.26,f64::max)*0.999;
+        for block in buf.chunks_mut(128){
+        let quiet=self.in_hist.iter().chain(block.iter()).all(|s|s[0].abs()<limit && s[1].abs()<limit);
+        for s in block.iter_mut() {
             self.in_hist.copy_within(1..8, 0);
             self.in_hist[7] = *s;
 
             let s_enter = self.in_hist[3];
-            let peak_4x = self.intersample_peak_4x(&self.in_hist);
+            let peak_4x = if quiet{0.}else{self.intersample_peak_4x(&self.in_hist)};
             let req_g = if peak_4x > self.ceil {
                 (self.ceil / peak_4x.max(1e-12)).clamp(0.0, 1.0)
             } else {
@@ -1284,6 +1289,7 @@ impl TruePeakLimiter {
             if self.idx >= len {
                 self.idx = 0;
             }
+        }
         }
     }
 }

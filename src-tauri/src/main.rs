@@ -4,6 +4,8 @@ mod ai;
 mod ambient_bridge;
 mod visual_narrative;
 mod keys;
+mod intelligence;
+use audion_engine::memory;
 mod rain_ui;
 
 #[cfg(test)]
@@ -438,6 +440,7 @@ fn create_project(
             .map_err(|e| e.to_string())?;
     }
     *state.last_edl_bytes.lock().unwrap() = None;
+    memory::selected(&state.paths).and_then(|ch|memory::bind(&state.paths,&info.project_id,&ch)).map_err(|e|e.to_string())?;
     let draft = if director_session == Some(true) {
         audion_engine::composition::prepare(Path::new(&info.bundle_path), &info.project_id).map_err(|e|e.to_string())?;
         Some(audion_engine::director_draft::Draft::capture(&state.paths,&info).map_err(|e|e.to_string())?)
@@ -923,7 +926,7 @@ async fn start_export(
             Err(e)=>return Err(e.to_string())
         }
     }
-    encoder::submit(&state.paths, encoder::Request {title,slug,formats,edl,opts,roots,out_dir,cover,bundle})
+    encoder::submit(&state.paths, encoder::Request {channel:memory::channel(&state.paths,&edl.project_id).map_err(|e|e.to_string())?,narrative:project::project_info_at(&bundle).ok().and_then(|i|i.description).unwrap_or_default(),title,slug,formats,edl,opts,roots,out_dir,cover,bundle})
 
 }
 
@@ -979,6 +982,7 @@ fn register_antigravity_mcp(state: State<AppState>) -> Result<AiStatus, String> 
 
 /// Cérebro da criação escolhido em Ajustes (Motor interno, IA pelo app ou host MCP).
 fn director_model(paths: &AppPaths, settings: &Settings) -> Option<AiModel> {
+    if memory::prefs(paths).is_ok_and(|v|v["mode"]=="Local"||v["mode"]=="Automático"){return None}
     let models = ai_models::load_models(&paths.data_dir);
     let id = ai_models::model_for("diretor", settings.ai_models.as_ref(), &models);
     models.into_iter().find(|m| m.id == id)
@@ -1696,6 +1700,7 @@ async fn new_variation(app: AppHandle, state: State<'_, AppState>) -> Result<Pro
     let progress = state.variation_target.clone();
     let task = tokio::task::spawn_blocking(move || -> anyhow::Result<ProjectInfo> {
         let variant = project::create_variation_bundle(&paths, &bundle)?;
+        memory::bind(&paths,&variant.project_id,&memory::channel(&paths,&project::project_info_at(&bundle)?.project_id)?)?;
         let target = PathBuf::from(&variant.bundle_path);
         let draft = audion_engine::director_draft::Draft::capture(&paths, &variant)?;
         audion_engine::composition::prepare(&target, &variant.project_id)?;
@@ -2217,7 +2222,7 @@ fn main() {
             spawn_bundle_watcher(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![channel_peaks,label_session,session_snapshot,import_recording,
+        .invoke_handler(tauri::generate_handler![intelligence::creative_action,channel_peaks,label_session,session_snapshot,import_recording,
             translate_clip_names,
             ambient_bridge::import_ambient_wav_to_layer,
             ambient_bridge::export_project_tracks_for_ambient,

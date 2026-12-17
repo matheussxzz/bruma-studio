@@ -47,3 +47,4 @@ pub mod composition;
 
 mod director_cache;
 pub mod director_draft;
+pub mod memory;

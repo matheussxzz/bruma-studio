@@ -1,6 +1,28 @@
-# Bruma Studio v2.19.0
+# Bruma Studio 3.0.0 • Creative Intelligence
 
-## Diretor de som · v2.19.0
+## Atualização no Windows
+Feche o Studio, o Encoder e os servidores MCP que estiverem usando a instalação. Guarde uma cópia de Dados-v1, das pastas de projeto externas e do acervo. Execute o instalador x64 mantendo a opção de desinstalação desmarcada. Não apague Dados-v1. Em uso portátil, leve a pasta de dados para junto dos executáveis e mantenha o FFmpeg.
+
+## Criar e revisar
+Em Novo projeto, escolha o canal ou use +. Nomeie o perfil e, se desejar, preencha o grupo, idioma dos títulos locais, cor, assinatura sonora e restrições. Em Inteligência → Canais você pode atribuir os projetos da v2 sem regravar as timelines. Os que não receberam uma associação aparecem no canal padrão. A criação de variações herda a associação. Exportações antigas sem um comprovante v3 não viram publicações automaticamente.
+
+O motor mantém a análise existente do catálogo e a busca por gravações compatíveis. Acrescenta pressão de uso maior para exportações recentes do mesmo canal, intermediária para o grupo e menor para outros canais. O aprendizado identifica categorias frequentes nas dez últimas obras e orienta variações. Reiniciar as preferências preserva o histórico. O histórico permanente usa a mistura entregue pelo Encoder e registra a mesma revisão uma vez por canal, mesmo se o usuário solicitar WAV e MP3. A fila guarda o canal no momento do envio. O módulo Chuva e a sessão do Audition usam fluxos independentes.
+
+Na timeline, abra Revisar. O índice interno compara a revisão a cada exportação anterior. Os componentes são arquivo (40%), posição de origem (30%), alinhamento temporal (12%), vocabulário da narrativa (10%) e proximidade acústica de fontes diferentes (8%). A aproximação acústica usa categoria, duração, centroide espectral, densidade de transientes e intensidade. As barras mostram semelhança e o índice principal mostra diversidade. O índice é heurístico e não certifica autoria nem aprovação do YouTube. Use os marcadores para ouvir o contexto. Sugestões de troca exigem sua confirmação. Confira o resultado e use Desfazer no editor se necessário.
+
+## Modelos
+Integrado mantém os provedores configurados na v2. Em IA local escolha Local, Híbrido, Externo ou Automático e salve. A primeira carga pode ultrapassar um minuto. Local usa a visão Qwen e o motor de composição interno. No Automático a visão prefere 2B durante a exportação. Híbrido permite direção pelo provedor configurado nos Ajustes. O modo Externo usa as funções existentes e depende da configuração de um provedor compatível. Confira as permissões antes de enviar contexto. Assistentes MCP podem precisar de interação no aplicativo correspondente. O chat e as ferramentas separadas mantêm ajustes próprios.
+
+Use o Ollama na porta local 11434 ou um servidor portátil preparado na porta 19473. Os modelos opcionais Qwen3-VL Instruct não estão incluídos no instalador. Abra o serviço, escolha 4B ou 2B, clique em Listar modelos e, se necessário, Baixar modelo. Baixar e atualizar requer internet. Remover do disco afeta o modelo compartilhado pelo Ollama. O script scripts/Iniciar-IA-local.ps1 aceita -Pasta apontando para a pasta que contém runtime/ollama.exe e models.
+
+## Dados
+O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo reconstruível permanece em vault-cache. Escolha uma pasta local e opcionalmente outra do Google Drive. Crie uma senha de pelo menos dez caracteres, guarde-a separadamente e clique em Salvar e copiar. A senha é necessária para recuperar os dados. Backups usam PBKDF2-SHA256 com 600 mil iterações e AES-256-GCM. A cópia automática exige o cofre do Windows e pode levar alguns segundos após uma exportação. Verifique a última cópia e a sincronização no Drive. A restauração verifica a senha e insere registros ausentes sem substituir as obras existentes. As cópias de memória não incluem mídias, modelos, pastas de projeto nem credenciais.
+
+
+
+# Bruma Studio v3.0.0
+
+## Diretor de som · v3.0.0
 
 O Diretor alterna texturas dentro das janelas da narrativa, com alvo de seis sons simultâneos. Preserva a base, prioridades, eventos e origens manuais. Pode passar de seis quando necessário para manter os trechos. A timeline comporta até 16 faixas.
 
@@ -38,7 +60,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v2.19.0
+## Carregamento e controles da v3.0.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 
@@ -129,7 +151,7 @@ Clique no título do LCD para renomear a sessão. Em Arquivo, salve uma cópia d
 
 Use Importar áudio para inserir uma gravação local na agulha. O mixer aplica ganho, panorama e EQ de três bandas à sessão. Prévia sintética oferece uma audição alternativa em Web Audio, separada da exportação. Consulte as [novidades](4%20-%20Documentacao/Novidades.md) para detalhes.
 
-## Multipista e instalação na versão 2.19.0
+## Multipista e instalação na versão 3.0.0
 
 As faixas mostram ganho, pan, M para silenciar, S para ouvir em solo e a quantidade de clipes. A seleção intensifica a cor da própria faixa. Use o botão direito sobre a forma de onda ou o nome da faixa para estender, editar a narrativa pelo Diretor ou excluir. A camada base continua protegida. O controle Mixagem altera apenas a monitoração nativa.
 
@@ -156,8 +178,8 @@ Arraste uma imagem para o Diretor de som. Ajuste título, narrativa, duração e
 
 ## Instalar ou usar o portátil
 
-- **Instalador.** Baixe e execute `Bruma-Studio-v2.19.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
-- **Portátil.** Baixe `Bruma-Studio-v2.19.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
+- **Instalador.** Baixe e execute `Bruma-Studio-v3.0.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
+- **Portátil.** Baixe `Bruma-Studio-v3.0.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
 - Os dois pacotes incluem Bruma Studio, Bruma-MCP, Bruma-Chuva e FFmpeg. O Windows precisa do **Microsoft Edge WebView2 Runtime**. O arquivo `SHA256.txt` da release permite verificar os downloads com `Get-FileHash`.
 - O ZIP **Source code** gerado pelo GitHub é destinado à compilação. Para abrir o aplicativo diretamente, use o instalador ou o ZIP portátil da release.
 
@@ -219,3 +241,4 @@ cargo test --release --workspace --no-fail-fast
 ```
 
 O script instala as dependências de interface pelo lockfile, compila os binários e gera o instalador, ZIP e hashes em `out/`. Você também pode indicar em `-Ffmpeg` a pasta `ffmpeg` extraída do portátil. Para lançar uma atualização, trabalhe em uma branch nova, sincronize as versões do Cargo, Tauri, npm e instalador e teste com uma cópia de `Dados-v1`. [Instruções técnicas de compilação](DESENVOLVIMENTO.md)
+

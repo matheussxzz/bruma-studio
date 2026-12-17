@@ -24,3 +24,6 @@ rayon = "1"
 fs2 = "0.4"
 zip = { version = "2", default-features = false }
 cpal = "0.15"
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+sha2 = "0.10"

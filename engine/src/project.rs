@@ -2177,7 +2177,8 @@ where
         .map(normalize_intensity)
         .unwrap_or_else(|| "equilibrada".into());
     let mut profile = build_sensation_profile(&sensation, &intensity);
-    let digest = creative::review_history(&paths.catalog_db, Some(&info.project_id), 40)?;
+    let mut digest = creative::review_history(&paths.catalog_db, Some(&info.project_id), 40)?;
+    crate::memory::enrich(paths,&info.project_id,&mut digest.clip_usage)?;
     // Uma nova versão já procura outras fontes no primeiro passe.
     // O contador de tentativas do auditor permanece independente.
     let take = variation.saturating_add(info.variation_number.unwrap_or(1).saturating_sub(1));

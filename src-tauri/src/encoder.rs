@@ -6,6 +6,8 @@ use std::{
 
 #[derive(Serialize, Deserialize)]
 pub struct Request {
+    #[serde(default)] pub channel:String,
+    #[serde(default)] pub narrative:String,
     pub title: String,
     pub slug: String,
     pub formats: String,
@@ -216,14 +218,24 @@ impl Queue {
                         db,
                         &req.roots,
                     );
-                    Ok(done)
+                    let saved=(||->anyhow::Result<()>{
+                       let paths=AppPaths::resolve(Some(self.dir.parent().unwrap().to_owned()))?;
+                       let ch=if req.channel.is_empty(){"main"}else{&req.channel};
+                       let mut data=memory::snapshot(&paths,&req.edl,&req.title,&req.narrative,ch)?;
+                       data["job"]=json!(id);
+                       data["files"]=json!(done.files);
+                       memory::durable_record(&paths,&data)?;
+                       intelligence::after_change(paths);
+                       Ok(())
+                    })();
+                    Ok((done,saved.err()))
                 }))
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("Falha no motor de exportação")));
             self.update(&id, |job| {
                 job.speed = 0.;
                 job.eta = 0.;
                 match result {
-                    Ok(done) => {
+                    Ok((done,issue)) => {
                         job.status = "Concluído".into();
                         job.percent = 100.;
                         job.chapters = done.chapters_text;
@@ -231,6 +243,7 @@ impl Queue {
                             "{:.1} LUFS · {:.2} dBTP · {:.1} s",
                             done.integrated_lufs, done.true_peak_dbtp, done.elapsed_sec
                         );
+                        if let Some(e)=issue{job.message.push_str(&format!(" · Memória pendente: {e}"))}
                     }
                     Err(e) => {
                         job.status = if flag.load(Ordering::Relaxed) {

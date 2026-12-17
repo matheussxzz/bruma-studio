@@ -86,7 +86,7 @@ export function Start(){
  <div className="sidebar-footer"><FileMenu/><small className="version-caption">Bruma Studio · v{version}</small></div></aside>
  <main className="main-area"><div className="main-scroll" key={tab}>
  <div className="homebar2"><h1 className="page-heading">{[ (h<6||h>=18?'Boa noite':h<12?'Bom dia':'Boa tarde')+(name.trim()?', '+name.trim():''),'Projetos','Acervo','Ajustes'][tab]}</h1>
- <div className="homebar2-right"><EncoderButton/>{tab===2?scan:tab===1?<button className="cta-primary cta-sm" onClick={create}>Novo projeto ＋</button>:<button className="top-pill glass-chrome" onClick={()=>go(2)}><Icon name="pulse"/>{s.scanning?'Indexando…':total?total+' gravações':'Configurar acervo'}</button>}
+ <div className="homebar2-right"><Creative/><EncoderButton/>{tab===2?scan:tab===1?<button className="cta-primary cta-sm" onClick={create}>Novo projeto ＋</button>:<button className="top-pill glass-chrome" onClick={()=>go(2)}><Icon name="pulse"/>{s.scanning?'Indexando…':total?total+' gravações':'Configurar acervo'}</button>}
  <button className="top-circle glass-chrome" title="Alternar tema" onClick={()=>changeTheme(document.documentElement.dataset.mode==='dark'?'light':'dark')}>☼</button></div></div>
  {error}
  {tab===3?<section className="home-settings">
@@ -106,3 +106,4 @@ export function Start(){
  </div></main></div></div>
  <Dock player={player} cover={player.item?.ambient?<img src="/bruma.png" width="46" alt=""/>:<Cover path={player.item?.path??null}/>}/></div>{preset&&<Suspense fallback={<div className="modal-backdrop">Abrindo…</div>}><Creator preset={preset} close={()=>show(undefined)}/></Suspense>}</>
 }
+import {Creative} from './Creative'

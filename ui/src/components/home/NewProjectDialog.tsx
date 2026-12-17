@@ -25,6 +25,8 @@ function RoleModel({ role, label }: { role: string; label: string }) {
   const setAgentModel = useStudio(state => state.setAgentModel);
   const [error, setError] = useState("");
   const entry = models?.roles.find(item => item.role === role);
+  const ciMode=useCreativeMode()
+  if(role==='descritor_imagem'?ciMode.vision:ciMode.internal)return <label className="np-field np-ai">{label}<input className="np-input" readOnly value={role==='descritor_imagem'?ciMode.label:'Motor local'}/></label>
   if (!models || !entry) return null;
   const providers = (models.providers ?? []).filter(item => role === "diretor" || item.id !== "interno");
   const usable = (model: (typeof models.models)[number]) => role !== "descritor_imagem" || model.vision || model.runtime === "mcp_host";
@@ -113,7 +115,7 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
     </section>
     </div>
     <div className="option-col">
-    <div><h3>Novo projeto</h3>
+    <div><h3>Novo projeto</h3><Creative compact/>
           <div className="np-fields">
         <label className="np-field">Nome do projeto
           <input name="project-name" placeholder="Usar o título do vídeo" autoComplete="off" className="np-input" value={name} maxLength={100} onChange={event => onName(event.target.value)} />
@@ -173,3 +175,4 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
     {mode==="manual"&&<button onClick={()=>close(onCreate)}>{spark}Criar</button>}
     </div></div><div className="project-footer" ref={setFooter}/></section></div>
 }
+import {Creative,useCreativeMode} from '../../Creative'

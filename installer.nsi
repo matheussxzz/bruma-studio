@@ -1,7 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !ifndef VER
-!define VER "2.19.0"
+!define VER "3.0.0"
 !endif
 Name "Bruma Studio v${VER}"
 OutFile "out\1 - Instalador\Bruma-Studio-v${VER}-x64.exe"
@@ -21,6 +21,7 @@ VIAddVersionKey "LegalCopyright" "Bruma Studio"
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "WordFunc.nsh"
+!include "FileFunc.nsh"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BrumaStudio"
 Var PriorVersion
 Var RemoveOld
@@ -76,6 +77,9 @@ Page custom UpgradePage UpgradeLeave
 Section
 SetOutPath "$TEMP"
 !insertmacro CheckClosed "Bruma Encoder.exe"
+!insertmacro CheckClosed "Bruma Studio.exe"
+!insertmacro CheckClosed "Bruma-MCP.exe"
+!insertmacro CheckClosed "Bruma-Chuva.exe"
 ${If} $RemoveOld == 1
   !insertmacro CheckClosed "Bruma Studio.exe"
   !insertmacro CheckClosed "Bruma-MCP.exe"
@@ -99,6 +103,12 @@ File "out\2 - Programa portatil\ffmpeg\ffmpeg.exe"
 File "out\2 - Programa portatil\ffmpeg\LICENSE"
 File "out\2 - Programa portatil\ffmpeg\README.txt"
 SetOutPath "$INSTDIR"
+ClearErrors
+${GetParameters} $0
+${GetOptions} $0 "/PORTABLE" $1
+${IfNot} ${Errors}
+  Return
+${EndIf}
 WriteUninstaller "$INSTDIR\Desinstalar.exe"
 Delete "$DESKTOP\Bruma Studio.lnk"
 Delete "$SMPROGRAMS\Bruma Studio.lnk"

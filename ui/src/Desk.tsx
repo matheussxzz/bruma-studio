@@ -94,7 +94,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
           <span className="brand-ver">{version.split(".").slice(0,2).join(".")}</span>
         </div>
 
-        <StartMenu home={home} stop={stop}/><FileMenu/></div><Capsule message={M}/><div className="header-right">
+        <StartMenu home={home} stop={stop}/><FileMenu/></div><Capsule message={M}/><div className="header-right"><Creative seek={seek}/>
         <div className="glass-group" role="group" aria-label="Histórico">
           <button id="btn-undo" onClick={()=>job(s.undoEdl)} title="Desfazer (Ctrl/Cmd+Z)" aria-label="Desfazer">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
@@ -256,3 +256,4 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
  {note && <div role="alert">{note}</div>}
  <footer><button type="button" disabled={busy} onClick={()=>layer.current?.close()}>Cancelar</button><button className="blue" disabled={busy}>{busy?'Criando…':'Adicionar'}</button></footer></form></dialog></div>
 }
+import {Creative} from './Creative'

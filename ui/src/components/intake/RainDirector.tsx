@@ -177,6 +177,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   const appliedVisual = useRef(false);
   const [actPlan, setActPlan] = useState<{ starts: number[]; duration: number }>();
   const [modelMode, setModelMode] = useState<"local" | "configured">("configured");
+  const ciMode=useCreativeMode()
   const configured = useStudioModel(tab === "image" ? "descritor_imagem" : "chat");
   const openSettings = useStudio(state => state.setSettingsOpen);
   const createAndCompose = useStudio(state => state.createAndCompose);
@@ -208,7 +209,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       const local = localReply(prompt, key, thunder);
       const note = project.meta.extraNotes?.trim();
       const request = note && note !== prompt ? prompt + "\nPreferência da cena: " + note : prompt;
-      const remote = modelMode === "configured" && configured.available && !configured.mcp ?
+      const remote = !ciMode.internal && modelMode === "configured" && configured.available && !configured.mcp ?
         await invoke<Reply | null>("direct_rain_controls", { message: request, controls: getProjectState(project, scene, index, revision, files, prompt) }).catch(() => null) : null;
       if (latest.current.scene !== scene || latest.current.index !== index) {
         setChat(old => [...old, { from: "Diretor de som", body: "A cena mudou enquanto eu preparava a resposta. Envie o pedido novamente para o ato atual." }]);
@@ -227,8 +228,8 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
 
   const [status,report]=useState("")
   const modelId=useStudio(s=>s.aiModels?.roles.find(r=>r.role==="descritor_imagem")?.model)
-  const localImage=!modelId || modelId==='studio-builtin'
-  const autoKey=localImage?'bruma.autoImage':'bruma.autoImage.'+modelId
+  const localImage=ciMode.vision||!modelId || modelId==='studio-builtin'
+  const autoKey=ciMode.vision?'bruma.autoImage.Qwen':localImage?'bruma.autoImage':'bruma.autoImage.'+modelId
   const automatic=autoPrefs[autoKey] ?? (localStorage.getItem(autoKey) ?? String(localImage))==='true'
   function setAutomatic(checked:boolean) {
     setAutoPrefs(prev=>({...prev,[autoKey]:checked}))
@@ -255,7 +256,9 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       // O acervo inteiro vai para a IA, com a pasta antes do nome de cada arquivo. A ordem
       // dentro de cada pasta é sorteada a cada análise e as pastas se intercalam: nenhum
       // arquivo fica sempre no topo e nenhuma pasta domina a lista.
-      const notes = project.meta.extraNotes?.trim() ?? "";
+      const creative = await ci("read")
+      if(run!==analysisRun.current)return
+      const notes = [project.meta.extraNotes?.trim(),creative&&personality(creative)].filter(Boolean).join(". ");
       // Prévia rápida em paralelo: título e narrativa aparecem em segundos, enquanto a
       // análise completa lê o acervo e monta o mapa de camadas.
       const quickNotes = [sensation ? "Sensação selecionada: " + sensation.label + "." : "", notes].filter(Boolean).join("\n");
@@ -271,6 +274,15 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
         gotLocal=true
         report('Sugestão local · cores e pistas do nome do arquivo')
       }).catch(()=>{})
+      if(['Local','Híbrido','Automático'].includes(creative?.prefs?.mode)){
+        report('Preparando a IA local · você pode cancelar')
+        try{
+          const result=await localScene(creative,path,Math.round(scene.duration_seconds/60),quickNotes)
+          if(run!==analysisRun.current)return
+          fullDone=true; measured(); setTitle(result.title);setNarrative(result.text);report(result.label);analyzedPriorities.current=signature
+        }catch(error){await backup;if(run!==analysisRun.current)return;setError(String(error)+(gotLocal?' Mantive a sugestão integrada.':''))}
+        return
+      }
       if(!modelId||modelId==='studio-builtin'){
         await backup
         if(run!==analysisRun.current)return
@@ -440,7 +452,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
     showDirector({title:projectName?.trim()||title.trim(),local:useInternalEngine, start:Date.now(),cancel});
     onCompose();
     try {
-      const description = [projectName&&title.trim()?title.trim():"",compositionDescription()].filter(Boolean).join("\n");
+      const context=await ci("read").catch(()=>null);const description = [projectName&&title.trim()?title.trim():"",compositionDescription(),context&&personality(context)].filter(Boolean).join("\n");
       const imagePath = image?.path ?? project.meta.sourceImagePath;
       const eligible = map ? await eligibleRecordings(title, description, imagePath) : undefined;
       if(controller.signal.aborted)return
@@ -621,7 +633,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       <RainPriorities files={files} value={priorities} disabled={locked} onChange={setPriorities}
         stale={!!layerMap && analyzedPriorities.current !== "" && analyzedPriorities.current !== signature} />
       <label title="Analisa imagens quando o título e a narrativa estão vazios.">
-        <input type="checkbox" checked={automatic} disabled={locked} onChange={e=>setAutomatic(e.target.checked)}/>Análise automática{localImage?'':' com '+modelId}
+        <input type="checkbox" checked={automatic} disabled={locked} onChange={e=>setAutomatic(e.target.checked)}/>Análise automática{ciMode.vision?' · '+ciMode.label:localImage?'':' com '+modelId}
       </label></div>
       <div className="composer-box"><label className="rain-title-field"><span>Título do vídeo <small>{Array.from(title).length}/100</small></span>
         <textarea disabled={locked} rows={3} value={title} placeholder="Digite o título ou clique em Analisar imagem."
@@ -691,3 +703,4 @@ function PeriodEditor({layer,save}:{layer:NonNullable<SoundDescription["layer_ma
     <button type="button" onClick={apply}>Aplicar trechos</button><span role="status">{notice}</span>
   </details>
 }
+import {ci,personality,localScene,useCreativeMode} from '../../Creative'

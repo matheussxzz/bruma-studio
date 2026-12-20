@@ -229,6 +229,7 @@ interface StudioStore {
 
   // v4: modelos por agente, agentes independentes, variações e modo fone
   aiModels: AiModels | null;
+  aiError: string;
   agentBusy: string | null;
   loadAiModels: () => Promise<void>;
   setAgentModel: (role: string, model: string) => Promise<void>;
@@ -368,7 +369,7 @@ export const useStudio = create<StudioStore>((set, get) => ({
       api.getAiStatus(),
       api.getCacheStats().catch(() => null),
       api.listAudioDevices().catch(() => []),
-      api.listAiModels().catch(() => null),
+      api.listAiModels().catch(e => {set({aiError:String(e)});return get().aiModels}),
     ]);
     set({ settings, categories, recentProjects, aiStatus, cacheStats, audioDevices, aiModels });
   },
@@ -426,10 +427,10 @@ export const useStudio = create<StudioStore>((set, get) => ({
   },
 
   aiModels: null,
+  aiError: "",
   agentBusy: null,
   loadAiModels: async () => {
-    const aiModels = await api.listAiModels().catch(() => null);
-    set({ aiModels });
+    try {set({ aiModels:await api.listAiModels(),aiError:"" })} catch(e){set({aiError:String(e)})}
   },
   setAgentModel: async (role, model) => {
     const aiModels = await api.setAgentModel(role, model);

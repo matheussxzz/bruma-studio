@@ -20,3 +20,11 @@
 #create2 .direction-team .direction-check{display:flex;align-items:center}
 #create2 .direction-team .direction-roles select{width:100%;font-size:13px}
 #create2 .composer-box>label:last-of-type textarea:not(:placeholder-shown){height:clamp(132px,22vh,275px);resize:vertical}
+
+.individual-provider{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0;font-size:13px;font-weight:600}
+.individual-provider button{border:1px solid #6cbcff;border-radius:22px;padding:9px 15px;color:white;background:linear-gradient(#2895ff,#066ce2);font:inherit;cursor:pointer}
+.show-written-scene{background:transparent;color:inherit;align-self:flex-start;font-size:13px;font-weight:600;cursor:pointer;border:0;padding:6px 0}
+
+.direction-issue{border:1px solid #fd917977;background:#ff775413;border-radius:16px;padding:13px 16px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.direction-issue p{margin:6px 0}
+.direction-issue button{background:#3699ff22;color:inherit;border:1px solid #5493d860;padding:7px 12px;border-radius:20px;margin:4px 5px 0 0;cursor:pointer}

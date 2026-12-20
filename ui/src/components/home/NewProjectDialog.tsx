@@ -1,3 +1,4 @@
+import {chooseAi} from '../../chooseAi'
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useStudio } from "../../stores/studioStore";
@@ -22,7 +23,7 @@ const spark = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 4.8 
 /** Escolhe o modelo de IA de uma função (mesma regra dos Ajustes: imagem só com modelos de visão). */
 function RoleModel({ role, label }: { role: string; label: string }) {
   const models = useStudio(state => state.aiModels);
-  const setAgentModel = useStudio(state => state.setAgentModel);
+  const issue=useStudio(state=>state.aiError)
   const [error, setError] = useState("");
   const entry = models?.roles.find(item => item.role === role);
   const ciMode=useCreativeMode()
@@ -32,30 +33,10 @@ function RoleModel({ role, label }: { role: string; label: string }) {
     setSaving(true)
     setError('')
     try{
-      const prefs=await ci('mode')||{}
-      const local=['Local','Automático'].includes(prefs.mode)
-      const vision=local||prefs.mode==='Híbrido'
-      const next={...prefs}
-      if(image && value.startsWith('qwen-')){
-        const model=value.slice(5)
-        const internal=local||prefs.mode==='Direção local'||models?.roles.find(r=>r.role==='diretor')?.model==='studio-builtin'
-        next.mode=model==='auto'?'Automático':internal?'Local':'Híbrido'
-        if(model!=='auto')next.model=model
-      }else{
-        await setAgentModel(role,value)
-        if(image && vision){
-          next.mode=local?'Direção local':'Integrado'
-        }else if(!image && prefs.mode==='Direção local'){
-          next.mode='Integrado'
-        }else if(!image && vision){
-          next.mode=value==='studio-builtin'?'Local':'Híbrido'
-        }
-      }
-      if(next.mode!==prefs.mode||next.model!==prefs.model)await ci('prefs',next)
-      window.dispatchEvent(new Event('ci-update'))
+      await chooseAi(role,value)
     }catch(cause){setError(String(cause))}finally{setSaving(false)}
   }
-  if (!models || !entry) return null;
+  if (!models || !entry) return <div role="alert">{label} · {issue||'Carregando modelos…'} <button type="button" onClick={()=>void useStudio.getState().loadAiModels()}>Recarregar</button></div>;
   const providers = (models.providers ?? []).filter(item => role === "diretor" || item.id !== "interno");
   const usable = (model: (typeof models.models)[number]) => role !== "descritor_imagem" || model.vision || model.runtime === "mcp_host";
   const value=image&&ciMode.vision?(ciMode.mode==='Automático'?'qwen-auto':'qwen-'+ciMode.model):!image&&ciMode.internal?'studio-builtin':entry.model
@@ -207,4 +188,4 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
     {mode==="manual"&&<button onClick={()=>close(onCreate)}>{spark}Criar</button>}
     </div></div><div className="project-footer" ref={setFooter}/></section></div>
 }
-import {Creative,useCreativeMode,ci} from '../../Creative'
+import {Creative,useCreativeMode} from '../../Creative'

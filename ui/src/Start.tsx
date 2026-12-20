@@ -90,6 +90,7 @@ export function Start(){
  <button className="top-circle glass-chrome" title="Alternar tema" onClick={()=>changeTheme(document.documentElement.dataset.mode==='dark'?'light':'dark')}>☼</button></div></div>
  {error}
  {tab===3?<section className="home-settings">
+ <HomeProviders/>
  <div className="home-pane"><h3>Tema</h3><div className="theme-options">{['dark','light'].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>changeTheme(v)}><i className={v}/>{v==='dark'?'Escuro':'Claro · Liquid Crystal'}</button>)}</div></div>
  <Optics key={String(overlay)}/>
  <div className="home-pane"><label>Nome na saudação <input maxLength={30} placeholder="Sem nome" value={name} onChange={e=>{rename(e.target.value);localStorage.setItem('bruma.displayName',e.target.value)}}/></label>
@@ -106,4 +107,18 @@ export function Start(){
  </div></main></div></div>
  <Dock player={player} cover={player.item?.ambient?<img src="/bruma.png" width="46" alt=""/>:<Cover path={player.item?.path??null}/>}/></div>{preset&&<Suspense fallback={<div className="modal-backdrop">Abrindo…</div>}><Creator preset={preset} close={()=>show(undefined)}/></Suspense>}</>
 }
-import {Creative} from './Creative'
+import {ProviderConnections} from './ProviderConnections'
+import {Creative,useCreativeMode} from './Creative'
+function HomeProviders(){
+ const catalog=useStudio(s=>s.aiModels)
+ const mode=useCreativeMode()
+ const role=catalog?.roles.find(r=>r.role==='descritor_imagem')
+ const model=catalog?.models.find(m=>m.id===role?.model)
+ return <div className="home-pane home-providers">
+   <ProviderConnections/>
+   <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',justifyContent:'space-between'}}>
+    <span>IA da imagem · {mode.vision?mode.label:role?.model==='studio-builtin'?'Análise básica local':model?.label||'Não selecionada'}</span>
+    <button className="top-pill open-providers" onClick={()=>useStudio.getState().setSettingsOpen(true,'models')}>Conectar e testar →</button>
+   </div>
+ </div>
+}

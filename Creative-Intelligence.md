@@ -1,4 +1,4 @@
-# Bruma Studio 3.4.0 • Creative Intelligence
+# Bruma Studio 3.7.0 • Creative Intelligence
 
 ## Canais e identidade sonora
 

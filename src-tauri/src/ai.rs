@@ -22,7 +22,7 @@ fn find_in_path(names: &[&str]) -> Option<PathBuf> {
         for dir in std::env::split_paths(&path) {
             for name in names {
                 let p = dir.join(name);
-                if p.exists() {
+                if dir.is_absolute() && p.is_file() {
                     return Some(p);
                 }
             }
@@ -43,9 +43,17 @@ pub fn find_claude() -> Option<PathBuf> {
 }
 
 pub fn find_codex() -> Option<PathBuf> {
-    find_in_path(&["codex.cmd", "codex.exe"]).or_else(|| {
+    find_in_path(&["codex.exe"]).or_else(||find_in_path(&["codex.cmd"])).or_else(|| {
         let p = home().join("AppData").join("Roaming").join("npm").join("codex.cmd");
         p.exists().then_some(p)
+    }).or_else(|| {
+        // O instalador do Codex também usa uma pasta por build, fora do PATH do Explorer.
+        let root = home().join("AppData/Local/OpenAI/Codex/bin");
+        std::fs::read_dir(root).ok()?.flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|entry| entry.path().join("codex.exe"))
+            .filter(|p| p.is_file())
+            .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
     })
 }
 
@@ -59,6 +67,7 @@ pub fn find_gemini() -> Option<PathBuf> {
 /// Quais linhas de comando existem neste PC (para os Ajustes).
 pub fn available_runtimes() -> Vec<(&'static str, bool)> {
     vec![
+        ("interno", true),
         ("claude", find_claude().is_some()),
         ("codex", find_codex().is_some()),
         // Gemini só roda de dentro do app com chave oficial do Google AI Studio.
@@ -76,7 +85,7 @@ pub fn runtime_available(model: &AiModel) -> bool {
 }
 
 /// Executa um processo com o prompt no stdin e devolve (código ok, stdout, stderr).
-fn run_process(exe: &Path, args: &[String], stdin_text: &str, cwd: &Path, timeout: Duration, envs: &[(&str, String)]) -> Result<(bool, String, String), String> {
+pub(crate) fn run_process(exe: &Path, args: &[String], stdin_text: &str, cwd: &Path, timeout: Duration, envs: &[(&str, String)]) -> Result<(bool, String, String), String> {
     let mut cmd = Command::new(exe);
     cmd.args(args)
         .current_dir(cwd)
@@ -179,6 +188,10 @@ pub fn run_model(model: &AiModel, prompt: &str, image: Option<&Path>, timeout: D
 }
 
 pub(crate) fn run_model_with_system(model: &AiModel, prompt: &str, image: Option<&Path>, timeout: Duration, system: Option<&str>) -> Result<String, String> {
+    run_with_schema(model,prompt,image,timeout,system,None)
+}
+
+pub(crate) fn run_with_schema(model:&AiModel,prompt:&str,image:Option<&Path>,timeout:Duration,system:Option<&str>,schema:Option<&serde_json::Value>)->Result<String,String>{
     if !ai_models::is_safe_model_id(&model.id) {
         return Err(format!("modelo inválido: {}", model.id));
     }
@@ -248,6 +261,13 @@ pub(crate) fn run_model_with_system(model: &AiModel, prompt: &str, image: Option
             if let Some(img) = image {
                 a.extend(["-c".into(), "model_reasoning_effort=\"medium\"".into(), "-i".into(), img.to_string_lossy().into_owned()]);
             }
+            if let Some(schema)=schema {
+                let path=out.with_extension("schema.json");
+                let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&path)
+                    .map_err(|e| format!("Não foi possível preparar o formato da narrativa: {e}"))?;
+                serde_json::to_writer(&mut file,schema).map_err(|e|e.to_string())?;
+                a.extend(["--output-schema".into(),path.to_string_lossy().into_owned()]);
+            }
             a.push("-".into());
             (exe, a, prompt.to_string(), Some(out))
         }
@@ -270,15 +290,16 @@ pub(crate) fn run_model_with_system(model: &AiModel, prompt: &str, image: Option
     let response = run_process(&exe, &args, &stdin_text, &cwd, timeout, &envs);
     let output = out_file.map(|path| {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
+        if schema.is_some(){let _=std::fs::remove_file(path.with_extension("schema.json"));}
         let _ = std::fs::remove_file(path);
         text
     });
     let (ok, stdout, stderr) = response?;
     let combined = format!("{}\n{}", stdout, stderr);
-    if is_login_error(&combined) {
+    if (!ok || output.as_deref().unwrap_or(&stdout).trim().is_empty()) && is_login_error(&combined) {
         return Err(login_hint(&model.provider));
     }
-    let text = output.unwrap_or(stdout);
+    let text = output.filter(|s| !s.trim().is_empty()).unwrap_or(stdout);
     if !ok && text.trim().is_empty() {
         let msg = stderr
             .lines()

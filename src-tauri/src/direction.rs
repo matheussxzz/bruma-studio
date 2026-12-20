@@ -28,6 +28,55 @@ pub fn schema() -> Value {
         "atos":{"type":"array","minItems":5,"maxItems":5,"items":{"type":"object","additionalProperties":false,"properties":{"nome":text,"peso":{"type":"integer","minimum":1,"maximum":5},"perto":text,"longe":text},"required":["nome","peso","perto","longe"]}},
         "mixagem":text},"required":["titulos","lugar","ideia","atos","mixagem"]})
 }
+fn codex_schema() -> Value {
+    let mut scene = schema();
+    scene["properties"]["titulos"]["items"] = json!({"type":"string"});
+    json!({"type":"object","additionalProperties":false,"required":["resposta"],
+        "properties":{"resposta":{"anyOf":[scene,{"type":"object","additionalProperties":false,"required":["erro"],"properties":{"erro":{"type":"string"}}}]}}})
+}
+
+fn decode(raw: &str) -> Result<Value> {
+    let raw = raw.trim().trim_start_matches('\u{feff}').trim();
+    let mut v = serde_json::from_str::<Value>(raw)
+        .or_else(|_| {
+            let start = raw.find('{').unwrap_or(0);
+            let end = raw.rfind('}').map(|i| i + 1).unwrap_or(raw.len());
+            serde_json::from_str(raw.get(start..end).unwrap_or(""))
+        })
+        .context("O JSON recebido está incompleto ou contém mais de uma resposta.")?;
+    if v["resposta"].is_object() {
+        v = v["resposta"].take();
+    }
+    ensure!(v.is_object(), "A resposta não contém uma cena.");
+    ensure!(
+        v["erro"].is_null() || v["erro"].as_str().is_some_and(|s| s.trim().is_empty()),
+        "A IA não conseguiu ver a imagem. Confira o arquivo ou escolha outro modelo."
+    );
+    if v["titulos"].is_null() && v["titulo"].is_string() {
+        v["titulos"] = json!([v["titulo"]]);
+    }
+    if let Some(acts) = v["atos"].as_array_mut() {
+        for act in acts {
+            if !act.is_object() {
+                continue;
+            }
+            let n = act["peso"]
+                .as_str()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .or_else(|| {
+                    act["peso"]
+                        .as_f64()
+                        .filter(|x| x.fract() == 0.0)
+                        .map(|x| x as u64)
+                });
+            if let Some(n) = n {
+                act["peso"] = json!(n)
+            }
+        }
+    }
+    Ok(v)
+}
+
 fn time(t: u64) -> String {
     format!("{:02}:{:02}:{:02}", t / 3600, (t / 60) % 60, t % 60)
 }
@@ -93,18 +142,7 @@ fn fit_title(s: &str) -> String {
 }
 pub fn parse(raw: &str, v: &Value, model: &str) -> Result<Value> {
     ensure!(raw.len() <= 64000, "Resposta muito longa.");
-    let data: Value = serde_json::from_str(
-        raw.trim()
-            .trim_start_matches("```json")
-            .trim_start_matches("```")
-            .trim_end_matches("```")
-            .trim(),
-    )
-    .context("A IA deve devolver apenas o JSON do pedido. Confira a resposta e tente novamente.")?;
-    ensure!(
-        data.get("erro").is_none(),
-        "A IA não conseguiu ver a imagem."
-    );
+    let data = decode(raw)?;
     let total = duration(v)?;
     let mut titles = Vec::new();
     for title in data["titulos"].as_array().context("Faltam os títulos.")? {
@@ -114,7 +152,7 @@ pub fn parse(raw: &str, v: &Value, model: &str) -> Result<Value> {
             .collect::<Vec<_>>()
             .join(" ");
         let t = fit_title(&s);
-        if !t.is_empty() && !titles.contains(&t) {
+        if !t.is_empty() && t != "..." && !titles.contains(&t) {
             titles.push(t);
         }
     }
@@ -123,15 +161,17 @@ pub fn parse(raw: &str, v: &Value, model: &str) -> Result<Value> {
     let acts = data["atos"].as_array().context("Faltam os atos.")?;
     ensure!(
         acts.len() == 5,
-        "São necessários cinco atos para esta análise."
+        "A IA enviou {} de 5 atos esperados.",
+        acts.len()
     );
     let weights = acts
         .iter()
-        .map(|a| {
+        .enumerate()
+        .map(|(i, a)| {
             a["peso"]
                 .as_u64()
                 .filter(|x| (1..=5).contains(x))
-                .context("Peso inválido.")
+                .with_context(|| format!("Ato {} com peso ausente ou fora de 1 a 5.", i + 1))
         })
         .collect::<Result<Vec<_>>>()?;
     let sum: u64 = weights.iter().sum();
@@ -148,15 +188,18 @@ pub fn parse(raw: &str, v: &Value, model: &str) -> Result<Value> {
         starts.push(start);
         used += weights[i];
         let end = i as u64 + 1 + used * (total - 5) / sum;
-        let name = field(&a["nome"])?;
+        let name = field(&a["nome"])
+            .with_context(|| format!("Ato {} com campo nome ausente ou inválido.", i + 1))?;
         names.push(name);
         text.push_str(&format!(
             "\n\n{} a {} · {}\nPerto — {}\nAo fundo — {}",
             time(start),
             time(end),
             name,
-            field(&a["perto"])?,
-            field(&a["longe"])?
+            field(&a["perto"])
+                .with_context(|| format!("Ato {} com campo perto ausente ou inválido.", i + 1))?,
+            field(&a["longe"])
+                .with_context(|| format!("Ato {} com campo longe ausente ou inválido.", i + 1))?
         ));
     }
     text.push_str(&format!(
@@ -166,6 +209,39 @@ pub fn parse(raw: &str, v: &Value, model: &str) -> Result<Value> {
     Ok(
         json!({"titulo":titles[0],"titulos":titles,"narrativa":text,"model":model,"starts":starts,"names":names,"raw":data}),
     )
+}
+struct SceneFile(PathBuf);
+impl Drop for SceneFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(dir) = self.0.parent() {
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
+}
+fn stage_image(source: &Path) -> Result<SceneFile> {
+    let ext = source
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    ensure!(
+        matches!(
+            ext.as_str(),
+            "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp"
+        ),
+        "Formato de imagem inválido."
+    );
+    let dir = std::env::temp_dir().join(format!("bruma-scene-{}", memory::id()));
+    std::fs::create_dir(&dir).context("Não foi possível preparar a foto temporária.")?;
+    let scene = SceneFile(dir.join(format!("cena.{ext}")));
+    let size = std::fs::copy(source, &scene.0)
+        .context("Não foi possível ler a foto. Confira se o arquivo está disponível localmente.")?;
+    ensure!(
+        size > 0 && size <= 40 * 1024 * 1024,
+        "O arquivo está vazio ou excede 40 MB."
+    );
+    Ok(scene)
 }
 pub fn draft(paths: &AppPaths, v: &Value) -> Result<Value> {
     let id = field(&v["model"])?;
@@ -184,8 +260,37 @@ pub fn draft(paths: &AppPaths, v: &Value) -> Result<Value> {
     let path = field(&v["path"])?;
     load_image_preview(path.to_string()).map_err(anyhow::Error::msg)?;
     let base = prompt(v)?;
-    let call = |text: &str| {
-        ai::run_model_with_system(&model,text,Some(Path::new(path)),std::time::Duration::from_secs(180),Some("Analise exclusivamente a foto indicada. Escreva somente o JSON solicitado. Não edite arquivos.")).map_err(anyhow::Error::msg)
+    let contract = (model.runtime == "codex_cli").then(codex_schema);
+    let staged = if contract.is_some() {
+        Some(stage_image(Path::new(path))?)
+    } else {
+        None
+    };
+    let photo = staged
+        .as_ref()
+        .map(|s| s.0.as_path())
+        .unwrap_or_else(|| Path::new(path));
+    let call = |text: &str, structured: bool| {
+        let spec = contract.as_ref().filter(|_| structured);
+        let system = if spec.is_some() {
+            "Analise somente a foto indicada. Coloque o JSON solicitado dentro do campo resposta. Se não puder ver a foto, use o objeto de erro em resposta. Não edite arquivos."
+        } else {
+            "Analise exclusivamente a foto indicada. Escreva somente o JSON solicitado. Não edite arquivos."
+        };
+        let request = if staged.is_some() {
+            format!("A imagem está anexada e disponível no diretório da tarefa. Se o anexo não estiver visível, abra com view_image o arquivo {} antes de responder. Não examine outros arquivos.\n{text}",photo.display())
+        } else {
+            text.to_string()
+        };
+        ai::run_with_schema(
+            &model,
+            &request,
+            Some(photo),
+            std::time::Duration::from_secs(180),
+            Some(system),
+            spec,
+        )
+        .map_err(anyhow::Error::msg)
     };
     let schema_note="Contrato obrigatório da saída: titulos é uma lista de três strings. lugar, ideia e mixagem são strings, não objetos ou listas. atos contém exatamente cinco objetos com nome, perto e longe como strings não vazias e peso inteiro de 1 a 5. Não copie o formato das referências.";
     let writing = if v["references"].as_array().is_some_and(|a| !a.is_empty()) {
@@ -193,17 +298,23 @@ pub fn draft(paths: &AppPaths, v: &Value) -> Result<Value> {
     } else {
         base
     };
-    let result = call(&writing)?;
+    let (result, structured) = match call(&writing, true) {
+        Ok(raw) => (raw, contract.is_some()),
+        Err(e) if contract.is_some() && e.to_string().to_lowercase().contains("schema") => {
+            (call(&writing, false)?, false)
+        }
+        Err(e) => return Err(e),
+    };
     match parse(&result, v, id) {
         Ok(draft) => Ok(draft),
         Err(issue) => {
-            let retry = call(&format!(
-                "{writing}\nA saída anterior foi rejeitada: {issue}. Refaça em JSON. {schema_note}"
-            ))?;
-            parse(&retry, v, id).with_context(|| {
-                format!(
-                    "{} não devolveu os campos solicitados após duas tentativas",
-                    model.label
+            let structured = structured && !issue.to_string().contains("não conseguiu ver");
+            let retry=call(&format!("{writing}\nA saída anterior foi rejeitada: {issue}. Refaça em JSON. {schema_note}"),structured)?;
+            parse(&retry, v, id).map_err(|error| {
+                anyhow::anyhow!(
+                    "{} · {} Tente novamente ou selecione outra IA da imagem.",
+                    model.label,
+                    error
                 )
             })
         }
@@ -217,6 +328,23 @@ fn field_raw(v: &Value) -> Result<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn structured_codex_and_legacy() {
+        let v = json!({"seconds":36000});
+        let a = json!({"nome":"chuva","perto":"janela","longe":"serra","peso":"2"});
+        let mut x = json!({"titulo":"Chuva no vidro","atos":vec![a;5],"lugar":"cabana","ideia":"água","mixagem":"suave","erro":null});
+        let r = parse(&json!({"resposta":x}).to_string(), &v, "sol").unwrap();
+        assert_eq!(r["starts"], json!([0, 7200, 14400, 21600, 28800]));
+        assert!(parse(&format!("Segue o JSON:\n{x}\nFim."), &v, "sol").is_ok());
+        x["atos"][3]["longe"] = Value::Null;
+        assert!(parse(&x.to_string(), &v, "sol")
+            .unwrap_err()
+            .to_string()
+            .contains("Ato 4"));
+        assert!(parse(r#"{"resposta":{"erro":"Imagem indisponível"}}"#, &v, "sol").is_err());
+        assert!(parse(r#"{"resposta":null}"#, &v, "sol").is_err());
+        assert!(parse(&format!("{x}{x}"), &v, "sol").is_err());
+    }
     #[test]
     fn title_boundaries() {
         let t="Adormeça devagar ouvindo chuva regular nas telhas de madeira de uma cabana entre pinheiros ao anoitecer";

@@ -1,3 +1,6 @@
+import {ProviderConnections} from '../../ProviderConnections'
+import {useCreativeMode} from '../../Creative'
+import {chooseAi} from '../../chooseAi'
 import {Optics} from '../../Glass'
 import {applyTheme} from "../../theme"
 import { useEffect, useState } from "react";
@@ -31,11 +34,19 @@ export function SettingsModal() {
     registerMcp,
     aiModels,
     loadAiModels,
-    setAgentModel,
+    aiError,
   } = useStudio();
 
-  const [mini,setMini]=useState(()=>localStorage.getItem('miniOutput24')||'')
   const [page,choose]=useState<string>("appearance")
+  const mode=useCreativeMode()
+  const [issue,fail]=useState('')
+  const [savingModel,saving]=useState(false)
+  async function saveModel(role:string,value:string){
+    saving(true);fail('')
+    try{await chooseAi(role,value);notifySaved('Modelo salvo')}catch(e){fail(String(e))}finally{saving(false)}
+  }
+  const [mini,setMini]=useState(()=>localStorage.getItem('miniOutput24')||'')
+
   const pages=[["appearance","Aparência"],["audio","Saída de áudio"],["library","Acervo"],["folder","Exportação"],["cache","Armazenamento"],["models","Modelos de IA"],["keys","Chaves de API"],["mcp","MCP"]]
   useEffect(()=>{if(settingsOpen)choose(settingsFocus||"appearance")},[settingsOpen,settingsFocus])
   const [cacheDraftMb, setCacheDraftMb] = useState<number>(6144);
@@ -322,21 +333,15 @@ export function SettingsModal() {
 
           {/* 4. Modelos de IA por agente + MCP */}
           <section hidden={page!=="models"} className="vault-box" id="audion-settings-models">
-            <div className="panel-head" style={{ marginBottom: 8 }}>
-              <span className="panel-title">Modelos de IA</span>
-              <span className="field-hint">
-                <span className={`dot ${aiModels?.claude_available ? "green" : "amber"}`} />
-                {aiModels?.claude_available ? "Claude Code encontrado" : "Claude Code não encontrado"}
-              </span>
-            </div>
-            <div className="model-note" style={{ marginBottom: 8 }}>
-              O app chama a IA instalada no PC (Claude Code, Codex ou Gemini CLI) com o modelo escolhido. No modo Só MCP, você conversa pelo Antigravity, pelo app do Codex ou pelo Claude Code, e o modelo é o escolhido lá.
-              Para o Antigravity, o modelo é o que estiver selecionado lá.
-            </div>
+            {settingsOpen&&page==="models"&&<ProviderConnections navigate={choose}/>}
+            {(issue||aiError)&&<p role="alert">{issue||aiError}</p>}
             {aiModels?.roles.map((r) => {
               const current = aiModels.models.find((m) => m.id === r.model);
-              const provider = current?.provider ?? r.provider ?? "claude";
-              const providers = (aiModels.providers ?? []).filter((p) => r.role === "diretor" || p.id !== "interno");
+              const image=r.role==='descritor_imagem'
+              const local=image&&mode.vision
+              const provider = local?'qwen':r.role==='diretor'&&mode.internal?'interno':current?.provider ?? r.provider ?? "claude";
+              const selected=local?(mode.mode==='Automático'?'qwen-auto':'qwen-'+mode.model):provider==='interno'?'studio-builtin':r.model
+              const providers = (aiModels.providers ?? []).filter((p) => !image || p.id !== "interno");
               const models = aiModels.models.filter(
                 (m) =>
                   (m.provider ?? "claude") === provider &&
@@ -348,7 +353,7 @@ export function SettingsModal() {
                   <div>
                     <div className="team-name">{r.label}</div>
                     <div className="model-note">
-                      {!provAvailable ? "Este provedor não está instalado neste PC." : current?.note}
+                      {local?'Verifique o servidor Qwen acima.':provider==="mcp"?"Use o chat externo e importe o JSON.":!provAvailable?"Confira a instalação e as credenciais.":aiModels.models.find(m=>m.id===selected)?.note}
                     </div>
                   </div>
                   <div className="model-selects">
@@ -356,18 +361,15 @@ export function SettingsModal() {
                       className="model-select"
                       value={provider}
                       aria-label={`Provedor do agente ${r.label}`}
-                      onChange={async (e) => {
-                        const first = aiModels.models.find(
-                          (m) =>
-                            (m.provider ?? "claude") === e.target.value &&
-                            (r.role !== "descritor_imagem" || m.vision || m.runtime === "mcp_host"),
-                        );
-                        if (first) {
-                          await setAgentModel(r.role, first.id);
-                          notifySaved("Provedor salvo");
-                        }
-                      }}
-                    >
+                      disabled={savingModel}
+                      onChange={e=>{
+                        const id=e.target.value
+                        const next=id==='qwen'?'qwen-4B':id==='interno'?'studio-builtin':aiModels.models.find(m=>m.provider===id&&(!image||m.vision||m.runtime==='mcp_host'))?.id
+                        if(next)void saveModel(r.role,next)
+                        else fail('Nenhum modelo encontrado para esse provedor. Verifique o login e atualize a lista.')
+                      }}>
+                      {image&&<option value="qwen">Qwen local</option>}
+                      {image&&<option value="interno">Análise básica local</option>}
                       {providers.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.label}
@@ -377,13 +379,12 @@ export function SettingsModal() {
                     </select>
                     <select
                       className="model-select"
-                      value={r.model}
-                      aria-label={`Modelo do agente ${r.label}`}
-                      onChange={async (e) => {
-                        await setAgentModel(r.role, e.target.value);
-                        notifySaved("Modelo salvo");
-                      }}
-                    >
+                      value={selected}
+                      aria-label={'Modelo do agente '+r.label}
+                      disabled={savingModel}
+                      onChange={e=>void saveModel(r.role,e.target.value)}>
+                      {local&&<><option value="qwen-4B">Qwen3-VL 4B</option><option value="qwen-2B">Qwen3-VL 2B</option><option value="qwen-auto">Automático</option></>}
+                      {image&&provider==='interno'&&<option value="studio-builtin">Cores e pistas do nome</option>}
                       {models.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.label}

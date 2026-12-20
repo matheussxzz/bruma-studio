@@ -1,4 +1,15 @@
-# Bruma Studio 3.4.0 • Creative Intelligence
+# Bruma Studio 3.7.0
+
+Em Ajustes → Conectar e testar, confira as instalações e selecione a IA da imagem. O modo Individual mostra o título e os cinco atos quando a resposta chega. Para provedores diretos, o botão Planejar mapa solicita uma segunda análise. O Antigravity usa a importação da resposta do chat. Para o Qwen, inicie o Ollama local. A análise automática de provedores externos exige ativação e preserva textos já preenchidos.
+
+
+## Análise de imagem
+
+Para a narrativa do Codex, o Bruma solicita uma resposta estruturada. Se faltarem dados, a análise informa o motivo e oferece nova tentativa com a mesma foto ou edição manual.
+
+## Conexões de IA
+
+Verificar novamente consulta o login oficial do Codex e do Claude Code, o estado do Ollama e o registro da ponte do Antigravity. Entre ou refaça o login na janela do provedor. Volte ao Bruma para conferir a sessão. Testar resposta usa uma solicitação curta sem anexar seu projeto e pode consumir cota. Para Gemini CLI, configure a chave em Chaves de API. Uma chave salva indica configuração, não comprova saldo nem acesso a um modelo. A ponte MCP do Antigravity funciona pelo chat externo.
 
 ## Canais e identidade sonora
 
@@ -51,9 +62,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.4.0
+# Bruma Studio v3.7.0
 
-## Diretor de som · v3.4.0
+## Diretor de som · v3.7.0
 
 O Diretor alterna texturas dentro das janelas da narrativa, com alvo de seis sons simultâneos. Preserva a base, prioridades, eventos e origens manuais. Pode passar de seis quando necessário para manter os trechos. A timeline comporta até 16 faixas.
 
@@ -91,7 +102,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v3.4.0
+## Carregamento e controles da v3.7.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 
@@ -182,7 +193,7 @@ Clique no título do LCD para renomear a sessão. Em Arquivo, salve uma cópia d
 
 Use Importar áudio para inserir uma gravação local na agulha. O mixer aplica ganho, panorama e EQ de três bandas à sessão. Prévia sintética oferece uma audição alternativa em Web Audio, separada da exportação. Consulte as [novidades](4%20-%20Documentacao/Novidades.md) para detalhes.
 
-## Multipista e instalação na versão 3.4.0
+## Multipista e instalação na versão 3.7.0
 
 As faixas mostram ganho, pan, M para silenciar, S para ouvir em solo e a quantidade de clipes. A seleção intensifica a cor da própria faixa. Use o botão direito sobre a forma de onda ou o nome da faixa para estender, editar a narrativa pelo Diretor ou excluir. A camada base continua protegida. O controle Mixagem altera apenas a monitoração nativa.
 
@@ -209,8 +220,8 @@ Arraste uma imagem para o Diretor de som. Ajuste título, narrativa, duração e
 
 ## Instalar ou usar o portátil
 
-- **Instalador.** Baixe e execute `Bruma-Studio-v3.4.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
-- **Portátil.** Baixe `Bruma-Studio-v3.4.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
+- **Instalador.** Baixe e execute `Bruma-Studio-v3.7.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
+- **Portátil.** Baixe `Bruma-Studio-v3.7.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
 - Os dois pacotes incluem Bruma Studio, Bruma-MCP, Bruma-Chuva e FFmpeg. O Windows precisa do **Microsoft Edge WebView2 Runtime**. O arquivo `SHA256.txt` da release permite verificar os downloads com `Get-FileHash`.
 - O ZIP **Source code** gerado pelo GitHub é destinado à compilação. Para abrir o aplicativo diretamente, use o instalador ou o ZIP portátil da release.
 

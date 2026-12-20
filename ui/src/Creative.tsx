@@ -91,7 +91,7 @@ export function Creative({compact=false,seek}:{compact?:boolean,seek?:(n:number)
  <button disabled={pending||pw.length<10} onClick={()=>run(async()=>{const path=await open({filters:[{name:'Bruma',extensions:['brumamemory']}]});if(path)U({path,count:await ci('restore',{password:pw,path})})})}>Verificar backup</button></div>
  {restore&&<section>{restore.count} registros novos em {restore.path} <button disabled={pending} onClick={()=>run(async()=>{await ci('restore',{path:restore.path,password:pw,apply:true});U(undefined);W('');refresh()},'Restauração concluída.')}>Confirmar restauração</button></section>}
  {db.last&&<p>{new Date(db.last.when).toLocaleString('pt-BR')} · {db.last.error||db.last.files?.join(' · ')}</p>}</>}
- </div><footer role="status">{pending?'Processando…':msg||'Bruma Studio 3.4　·　Memória criativa'}</footer>
+ </div><footer role="status">{pending?'Processando…':msg||'Bruma Studio 3.7　·　Memória criativa'}</footer>
  </dialog>,document.body)}</>
 }
 

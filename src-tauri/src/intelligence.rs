@@ -59,6 +59,7 @@ fn local(op: &str, v: &Value) -> anyhow::Result<Value> {
         let url = format!("http://127.0.0.1:{port}/api");
         if let Ok(resp) = client
             .get(format!("{url}/tags"))
+            .timeout(Duration::from_secs(4))
             .send()
             .and_then(|r| r.error_for_status())
         {
@@ -67,7 +68,7 @@ fn local(op: &str, v: &Value) -> anyhow::Result<Value> {
             break;
         }
     }
-    let (url,tags)=api.context("Ollama indisponível. Abra o Ollama local ou o assistente Iniciar-IA-local.ps1. Você pode continuar com a análise integrada.")?;
+    let (url,tags)=api.context("Ollama indisponível. Abra o atalho Bruma Studio + IA local ou inicie o Ollama e tente novamente. Você pode continuar com a análise integrada.")?;
     if op == "models" {
         return Ok(tags);
     }

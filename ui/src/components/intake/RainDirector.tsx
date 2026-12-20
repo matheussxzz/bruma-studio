@@ -163,6 +163,8 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   const [title, setTitle] = useState(project.meta.videoTitle);
   const [narrative, setNarrative] = useState(project.meta.soundNarrative);
   const [error, setError] = useState("");
+  const [analysisFailure,failedAnalysis]=useState("")
+  const failureBox=useRef<HTMLDivElement>(null)
   const [originalMap, setLayerMap] = useState<SoundDescription["layer_map"]>();
   // Prioridades opcionais só deste projeto (vazias por padrão). Ficam no próprio projeto:
   // abrir outro projeto traz as dele (ou nenhuma), e salvar o projeto as guarda.
@@ -228,17 +230,21 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   }
 
   const [status,report]=useState("")
+  const resultBox=useRef<HTMLDivElement>(null)
+  const revealResult=()=>resultBox.current?.scrollIntoView({block:'nearest',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
   const modelId=useStudio(s=>s.aiModels?.roles.find(r=>r.role==="descritor_imagem")?.model)
   const [team,updateTeam]=useState(initialTeam)
   const [drafts,setDrafts]=useState<Draft[]>([])
   const host=useStudio(s=>s.aiModels?.models.find(m=>m.id===modelId&&m.runtime==='mcp_host')?.label)||''
+  const providerLabel=useStudio(s=>s.aiModels?.models.find(m=>m.id===modelId)?.label)
+  const individualLabel=ciMode.vision?ciMode.label:modelId==='studio-builtin'?'Análise básica local':providerLabel||'Selecione a IA da imagem'
   const manual=team.enabled||(!ciMode.vision&&!!host)
   async function requestFor(path:string,creative:Awaited<ReturnType<typeof ci>>){
     const lang=creative.channels.find((x:{id:string})=>x.id===creative.selected)?.language||'Português'
     const notes=[sensation?'Sensação selecionada: '+sensation.label+'.':'',project.meta.extraNotes?.trim(),personality(creative),'Idioma do título: '+lang+'.',hasPriorities&&'Prioridades sonoras: '+JSON.stringify(priorities.folders.concat(priorities.pinned.map(p=>p.file))).slice(0,400)].filter(Boolean).join(' ')
     return {path,notes,seconds:Math.round(scene.duration_seconds),previous:previousSuggestion.current}
   }
-  const localImage=ciMode.vision||!modelId || modelId==='studio-builtin'
+  const localImage=ciMode.vision|| modelId==='studio-builtin'
   const autoKey=ciMode.vision?'bruma.autoImage.Qwen':localImage?'bruma.autoImage':'bruma.autoImage.'+modelId
   const automatic=!manual&&(autoPrefs[autoKey] ?? (localStorage.getItem(autoKey) ?? String(localImage))==='true')
   function setAutomatic(checked:boolean) {
@@ -250,7 +256,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   const layerMap = retimeLayers(originalMap,actPlan?.duration,scene.duration_seconds)
   const signature=JSON.stringify([priorities,project.meta.extraNotes,sensation?.id,modelId,ciMode.label,ciMode.vision,team,scene.duration_seconds])
   useEffect(()=>()=>{analysisRun.current++},[])
-  const reviewKey=JSON.stringify([team.enabled,team.writer,team.preview,team.response,priorities,project.meta.extraNotes,sensation?.id,scene.duration_seconds,image?.path])
+  const reviewKey=JSON.stringify([team.enabled,team.enabled?null:modelId,ciMode.vision,team.writer,team.preview,team.response,priorities,project.meta.extraNotes,sensation?.id,scene.duration_seconds,image?.path])
   const [pendingReview,saveReview]=useState('')
   useEffect(()=>{
     const invalidate=()=>{
@@ -263,7 +269,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
     return ()=>window.removeEventListener('channel-change',invalidate)
   },[image?.path])
   async function analyze(path: string,retry=false) {
-    if(retry&&(!team.enabled||pendingReview!==reviewKey||!drafts.length))return
+    if(retry&&(pendingReview!==reviewKey||!drafts.length))return
     saveReview('')
     setBusy(true);
     setError("");
@@ -285,7 +291,8 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       if(run!==analysisRun.current)return
       const notes = [project.meta.extraNotes?.trim(),creative&&personality(creative)].filter(Boolean).join(". ");
       const local=['Local','Híbrido','Automático'].includes(creative?.prefs?.mode)
-      const integrated=!team.enabled&&!local&&(!modelId||modelId==='studio-builtin')
+      if(!team.enabled&&!local&&!modelId)throw Error('A lista de modelos não carregou. Recarregue a IA da imagem antes de analisar.')
+      const integrated=!team.enabled&&!local&&modelId==='studio-builtin'
       if(integrated) backup=api.analyzeSceneBrief({imagePath:path,description:notes,sensation:sensation?.id}).then(plan=>{
         if(run!==analysisRun.current||fullDone||gotQuick)return
         const words=(path.split(/[\\/]/).pop()+' '+notes).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
@@ -318,12 +325,13 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
         previousSuggestion.current=d.titulo
       })
       if(run!==analysisRun.current)return
-      if(!team.enabled&&(local||modelId?.startsWith('mcp-'))){
+      if(!team.enabled&&!retry){
+        if(!local&&!host)saveReview(reviewKey)
         fullDone=true;setQuickPreview(false);analyzedPriorities.current=signature
         report(proposals[0].model+' · cinco atos prontos')
         return
       }
-      if(team.enabled)saveReview(reviewKey)
+      saveReview(reviewKey)
       report(team.enabled?(team.planner.startsWith('claude-')?'Claude Code':'Codex')+' · revisando acústica e planejando camadas':'Preparando mapa de camadas')
       const eligible = await eligibleRecordings("", notes, path);
       const available = files.filter(file => !eligible || eligible.has(file.file));
@@ -371,9 +379,19 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       await backup
       if(run!==analysisRun.current)return
       fullDone=true;setQuickPreview(false)
+      failedAnalysis(String(cause))
       if(gotQuick||gotLocal){setError(String(cause));analyzedPriorities.current=signature;report((gotQuick?'Última proposta preservada':'Sugestão local')+' · análise incompleta. Tente novamente ou revise o texto antes de gerar.')}
-      else setError(String(cause))
-    } finally { if(run===analysisRun.current)setBusy(false) }
+      else {setError(String(cause));report("Análise incompleta · a imagem foi mantida")}
+    } finally {
+      if(run===analysisRun.current){
+        setBusy(false)
+        if(fullDone||gotQuick||gotLocal)requestAnimationFrame(()=>{
+          if(run!==analysisRun.current)return
+          if(failureBox.current)failureBox.current.scrollIntoView({block:"center"})
+          else revealResult()
+        })
+      }
+    }
   }
 
   async function loadImage(path: string) {
@@ -396,7 +414,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       setQuickPreview(false)
       appliedVisual.current=false
       analyzedPriorities.current=""
-      report("Imagem pronta · análise opcional")
+      report(automatic&&!!(title.trim()||narrative.trim())?"Texto preservado. Clique em Analisar imagem para substituí-lo.":"Imagem pronta · escolha Analisar imagem")
       setLoadingCover(false)
       if(automatic && !title.trim() && !narrative.trim())await analyze(path)
     } catch(cause){if(run===analysisRun.current)setError(String(cause))}
@@ -648,15 +666,25 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
           <em>Escolher imagem</em>
         </>}
       </button>
+      {image&&!busy&&error&&error===analysisFailure&&!compositionError&&<div ref={failureBox} className="direction-issue" role="alert">
+        <strong>Não foi possível concluir a análise</strong><p>{error}</p>
+        <p>Confira a imagem e as opções de IA. Você também pode preencher o texto manualmente.</p>
+        <button type="button" disabled={locked} onClick={()=>void analyze(image.path)}>Tentar novamente com a mesma imagem</button>
+        <button type="button" disabled={locked} onClick={()=>{setError("");resultBox.current?.querySelector('textarea')?.focus()}}>Editar título e narrativa</button>
+      </div>}
+      {!team.enabled&&<div className="individual-provider"><span>Individual · {individualLabel}</span>
+       {image&&!busy&&<button type="button" disabled={locked} onClick={()=>void analyze(image.path)}>{analyzedPriorities.current?'Reanalisar':'Analisar imagem'}</button>}
+      </div>}
+      {image&&!busy&&drafts.length>0&&<button type="button" className="show-written-scene" onClick={revealResult}>Ver título e narrativa ↓</button>}
       <TeamPanel team={team} update={updateTeam} locked={locked} host={ciMode.vision?'':host}
         prompt={async()=>ci('direction_prompt',{...await requestFor(image?.path||'',await ci('read')),references:[]})}
         drafts={drafts} choose={setTitle} title={title} active={!busy&&drafts.length>0} error={setError}/>
-      {!busy&&image&&team.enabled&&pendingReview===reviewKey&&drafts.length>0&&<button className="rain-reanalyze" type="button" disabled={locked} onClick={()=>void analyze(image.path,true)}>Retomar só a revisão e o mapa</button>}
+      {!busy&&image&&pendingReview===reviewKey&&drafts.length>0&&<button className="rain-reanalyze" type="button" disabled={locked} onClick={()=>void analyze(image.path,true)}>{team.enabled?'Retomar só a revisão e o mapa':'Planejar mapa de camadas com '+individualLabel}</button>}
       {busy ? <ol className="rain-steps" aria-live="polite">
         <li data-state="done">Imagem recebida</li>
         <li data-state={quickPreview ? "done" : "active"}>Título e narrativa <small>{quickPreview ? "pronto" : <Elapsed hint="estimativa" estimate={estimate} />}</small></li>
-        <li data-state={quickPreview ? "active" : "wait"}>{team.enabled?"Revisão e mapa":"Planejamento"} <small>{quickPreview ? <Elapsed hint="cerca de 1,5 min" /> : "cerca de 1,5 min"}</small></li>
-      </ol> : image && <button type="button" className="rain-reanalyze" disabled={locked} onClick={() => void analyze(image.path)}>{analyzedPriorities.current?"Reanalisar imagem":"Analisar imagem"}</button>}
+        {(team.enabled||quickPreview)&&<li data-state={quickPreview ? "active" : "wait"}>{team.enabled?"Revisão e mapa":"Planejamento"} <small>{quickPreview ? <Elapsed hint="cerca de 1,5 min" /> : "cerca de 1,5 min"}</small></li>}
+      </ol> : image && team.enabled && <button type="button" className="rain-reanalyze" disabled={locked} onClick={() => void analyze(image.path)}>{analyzedPriorities.current?"Reanalisar imagem":"Analisar imagem"}</button>}
       {image&&<div className="scene-actions"><span className="scene-status" role="status">{status}{!busy&&!!actPlan&&!!analyzedPriorities.current&&signature!==analyzedPriorities.current?' · Reanalise para atualizar as escolhas.':''}</span>
       {busy&&!startingComposition&&<button type="button" onClick={()=>{analysisRun.current++;setBusy(false);setQuickPreview(false);report('Interrompido · respostas pendentes serão descartadas')}}>Interromper</button>}
       <button type="button" onClick={()=>{analysisRun.current++;setBusy(false);setDrafts([]);updateTeam(t=>({...t,response:''}));setImage(undefined);setLayerMap(undefined);setActPlan(undefined);setQuickPreview(false);analyzedPriorities.current='';report('');setError('');onChange({...scene,project_title:title},{sourceImagePath:undefined,soundNarrative:narrative})}}>Remover imagem</button></div>}
@@ -672,7 +700,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
       {!manual&&<label title="Analisa imagens quando o título e a narrativa estão vazios.">
         <input type="checkbox" checked={automatic} disabled={locked} onChange={e=>setAutomatic(e.target.checked)}/>Análise automática{ciMode.vision?' · '+ciMode.label:localImage?'':' com '+modelId}
       </label>}</div>
-      <div className="composer-box"><label className="rain-title-field"><span>Título do vídeo <small>{Array.from(title).length}/100</small></span>
+      <div ref={resultBox} className="composer-box"><label className="rain-title-field"><span>Título do vídeo <small>{Array.from(title).length}/100</small></span>
         <textarea disabled={locked} rows={3} value={title} placeholder="Digite o título ou clique em Analisar imagem."
           onChange={event => setTitle(Array.from(event.target.value.replace(/\n/g, " ")).slice(0, 100).join(""))} /></label>
       <label>Narrativa sonora<textarea placeholder="Descreva onde o ouvinte está, o que se ouve e como a chuva evolui." disabled={locked} rows={7} value={narrative} onChange={event => setNarrative(event.target.value)} /></label>

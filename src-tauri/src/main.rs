@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ai;
+mod connections;
 mod ambient_bridge;
 mod visual_narrative;
 mod keys;
@@ -114,14 +115,14 @@ fn is_antigravity_mcp_registered() -> bool {
 
 fn register_antigravity_mcp_impl(paths: &AppPaths, settings: &Settings) -> Result<(), String> {
     let cfg_path = antigravity_mcp_config_path();
-    let mut root: Value = std::fs::read_to_string(&cfg_path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| json!({ "mcpServers": {} }));
-
-    if root.get("mcpServers").and_then(|m| m.as_object()).is_none() {
-        root["mcpServers"] = json!({});
-    }
+    let mut root: Value = match std::fs::read_to_string(&cfg_path) {
+        Ok(raw) => serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|_| "Arquivo MCP inválido. O original foi preservado.")?,
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(e.to_string()),
+    };
+    if !root.is_object() {return Err("Configuração MCP inválida.".into())}
+    if root.get("mcpServers").is_none(){root["mcpServers"]=json!({});}
+    if !root["mcpServers"].is_object(){return Err("Revise mcpServers antes de conectar.".into())}
 
     let entry = mcp_server_entry(paths, settings);
 
@@ -246,22 +247,7 @@ fn is_claude_code_mcp_registered() -> bool {
         .is_some()
 }
 
-fn claude_cli_available() -> bool {
-    if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
-            if dir.join("claude.exe").exists() {
-                return true;
-            }
-        }
-    }
-    let fallback = std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join(".local")
-        .join("bin")
-        .join("claude.exe");
-    fallback.exists()
-}
+fn claude_cli_available() -> bool { ai::find_claude().is_some() }
 
 fn to_settings_dto(paths: &AppPaths, s: &Settings) -> SettingsDto {
     SettingsDto {
@@ -2279,6 +2265,7 @@ fn main() {
             stop_ai_session,
             open_path,
             list_ai_models,
+            connections::provider_action,
             set_agent_model,
             describe_image_sound,
             designer_eligible_recordings,

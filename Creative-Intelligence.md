@@ -1,4 +1,20 @@
-# Bruma Studio 3.7.0 • Creative Intelligence
+# Bruma Studio 3.12.0 • Creative Intelligence
+
+## Novidades da 3.12.0
+
+- **Modo agente.** O LOFTPIX STUDIO (ou outro programa) pode pedir um áudio completo ao Bruma: ele lê a imagem do vídeo, escreve o título e a narrativa, monta as camadas e exporta o MP3 pelo Encoder. O projeto aparece na lista do Bruma, no canal certo, e pode ser editado como qualquer outro. A janela aberta e o projeto em edição não são alterados.
+- A conexão usa o contrato de PROTOCOLO-AGENTE.md e o arquivo `bruma-agente.json`, que fica ao lado do programa e acompanha as atualizações.
+
+## Novidades da 3.10.0
+
+- **Analisar vídeo.** Em Novo projeto, clique em Analisar vídeo ou solte um arquivo de até 15 segundos (MP4, MOV, M4V, WebM, MKV ou AVI). A IA da imagem recebe nove quadros em ordem, lê o que se move e escreve o título e a narrativa sonora. A narrativa cobre a duração do projeto, não só a do vídeo. Um quadro do vídeo vira a capa. Ver quadros abre o que a IA recebeu.
+- O áudio do vídeo não é usado. A opção Local · sem envio lê só as cores: para o movimento, escolha uma IA com visão. Provedores externos recebem os quadros, não o arquivo de vídeo.
+
+## Novidades da 3.9.0
+
+- **Base da chuva.** Em Novo projeto, escolha onde a chuva bate ou deixe em Automática. Ouvir e escolher toca as gravações do acervo e permite fixar uma. A escolha vence o título e a imagem.
+- **Copiar na timeline.** Segure Alt e arraste o clipe, use Ctrl+D ou clique em Repetir… O botão direito no clipe copia, cola, repete, muda o volume e exclui.
+- **Sugestões.** Em + Nova, ouça e adicione ideias do acervo para a cena. Pedir ideias à IA usa o modelo do Chat.
 
 ## Canais e identidade sonora
 

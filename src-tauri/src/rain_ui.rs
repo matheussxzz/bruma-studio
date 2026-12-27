@@ -159,25 +159,27 @@ pub async fn audition_rain_thunder(
 
 #[derive(Serialize)]
 pub struct LibraryFile {
-    file: String,
-    category: String,
+    pub(crate) file: String,
+    pub(crate) category: String,
 }
 
 #[tauri::command]
 pub async fn rain_library_files(state: State<'_, AppState>) -> Result<Vec<LibraryFile>, String> {
     let roots = state.settings.lock().unwrap().vault_roots.clone();
-    tokio::task::spawn_blocking(move || {
-        let mut result = Vec::new();
-        for root in roots {
-            let path = PathBuf::from(root);
-            collect(&path, &path, 0, &mut result);
-        }
-        result.sort_by(|a, b| a.file.cmp(&b.file));
-        result.dedup_by(|a, b| a.file == b.file);
-        result
-    })
-    .await
-    .map_err(|err| err.to_string())
+    tokio::task::spawn_blocking(move || library_files(roots))
+        .await
+        .map_err(|err| err.to_string())
+}
+
+pub(crate) fn library_files(roots: Vec<String>) -> Vec<LibraryFile> {
+    let mut result = Vec::new();
+    for root in roots {
+        let path = PathBuf::from(root);
+        collect(&path, &path, 0, &mut result);
+    }
+    result.sort_by(|a, b| a.file.cmp(&b.file));
+    result.dedup_by(|a, b| a.file == b.file);
+    result
 }
 
 fn collect(root: &Path, dir: &Path, depth: usize, result: &mut Vec<LibraryFile>) {

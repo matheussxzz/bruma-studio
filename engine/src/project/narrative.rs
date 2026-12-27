@@ -19,6 +19,8 @@ const EVENT_MAX_SEC: f64 = 60.0;
 /// Camada contínua achada pela busca: gravação de pelo menos 20 s. A remontagem
 /// (`TextureWeave`) tece horas a partir dela sem loop; no empate a mais longa ganha.
 const BED_MIN_SEC: f64 = 20.0;
+/// Peso somado às gravações que reprovaram um take por repetir outro vídeo.
+pub(super) const REJECTED_WEIGHT: f64 = 100.0;
 
 #[derive(Default,Clone,Debug,serde::Serialize,Deserialize)]
 struct Motion {
@@ -111,6 +113,9 @@ struct RawMap {
     posicao_ouvinte: String,
     #[serde(default)]
     camadas: Vec<RawLayer>,
+    /// Nível que a base representa no mapa, quando ela não é uma das camadas.
+    #[serde(default)]
+    base_db: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -166,7 +171,13 @@ pub(super) struct Layer {
     pub automation: Vec<(f64, f64, f64)>,
     /// Eventos por hora (mínimo, máximo).
     pub per_hour: (f64, f64),
+    /// Horários exatos pedidos para os eventos (vazio: sorteia pela frequência).
+    #[serde(default)]
+    pub at: Vec<f64>,
     pub clip: catalog::CatalogEntry,
+    /// Outras gravações do mesmo assunto que dividem a camada com a principal ao longo da noite.
+    #[serde(default)]
+    pub partners: Vec<catalog::CatalogEntry>,
     /// A gravação veio do ID que a IA indicou (true) ou da busca pela descrição (false).
     pub from_ai: bool,
     /// Assuntos da descrição que o nome da gravação cita, e quantos a descrição pede.
@@ -199,6 +210,8 @@ pub(super) struct Wishes<'a> {
 pub(super) struct Narrative {
     pub layers: Vec<Layer>,
     pub gaps: Vec<String>,
+    #[serde(default)]
+    pub base_db: Option<f64>,
     /// Como as prioridades do usuário foram cumpridas (vazio sem prioridades).
     pub priority_notes: Vec<String>,
 }
@@ -266,13 +279,44 @@ fn events_per_hour(text: Option<&str>) -> (f64, f64) {
     bounds(&plain).map(|(lo, hi)| limit(lo * scale, hi * scale)).unwrap_or((3.0, 6.0))
 }
 
+/// Lê a frequência de uma camada de eventos: horários exatos ("cinco ocorrências em
+/// 00:34:00, 01:46:00..."), total na janela ("uma vez nesta janela") ou eventos por hora.
+fn event_plan(text: Option<&str>, start: f64, end: f64) -> (Vec<f64>, (f64, f64)) {
+    let Some(text) = text else { return (Vec::new(), events_per_hour(None)) };
+    let words: Vec<&str> = text.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).collect();
+    let mut times: Vec<f64> = words.iter().filter_map(|w| clock(w)).collect();
+    // Horário não é quantidade: fora do texto antes de procurar números.
+    let plain = util::normalize_text(&text.split_whitespace().filter(|w| !w.contains(':')).collect::<Vec<_>>().join(" "));
+    if ["por hora", "por minuto", "a cada"].iter().any(|unit| plain.contains(unit)) {
+        return (Vec::new(), events_per_hour(Some(&plain)));
+    }
+    let per_window = |count: f64| { let rate = count * 3600.0 / (end - start).max(1.0); (rate, rate) };
+    if !times.is_empty() && !matches_keywords(&plain, &["entre"]) {
+        times.sort_by(f64::total_cmp);
+        times.dedup();
+        let rate = per_window(times.len() as f64);
+        if times.iter().any(|t| *t < start || *t >= end) { times.clear(); }
+        return (times, rate);
+    }
+    if matches_keywords(&plain, &["vez", "vezes", "ocorrencia", "ocorrencias", "janela"]) {
+        const NUMBERS: &[&str] = &["zero", "um", "dois", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez"];
+        let count = plain.split(|c: char| !c.is_alphanumeric()).find_map(|w| w.parse::<f64>().ok().or(match w {
+            "uma" => Some(1.0),
+            "duas" => Some(2.0),
+            _ => NUMBERS.iter().position(|n| *n == w).map(|n| n as f64),
+        }));
+        if let Some(count) = count.filter(|n| *n > 0.0) { return (Vec::new(), per_window(count)); }
+    }
+    (Vec::new(), events_per_hour(Some(&plain)))
+}
+
 /// Conceitos sonoros: palavras da descrição (português) → palavras que aparecem nos nomes
 /// das gravações (quase sempre em inglês). `true` marca o assunto da camada (o que soa);
 /// `false`, só intensidade ou chuva genérica.
 const CONCEPTS: &[(&[&str], &[&str], bool)] = &[
     (&["asfalto", "rua", "ruas", "estrada", "avenida", "pavimento"], &["asphalt", "street", "road", "urban", "city", "suburban", "pavement", "rua", "asfalto", "town"], true),
     (&["calcada", "concreto", "cimento", "placas", "lajota"], &["concrete", "pavement", "sidewalk", "concreto", "cement"], true),
-    (&["sarjeta", "enxurrada", "meio", "escoamento", "bueiro", "escorrer", "escorrendo", "correndo", "corrente"], &["gutter", "drain", "drainage", "runoff", "flowing", "flow", "trickle", "trickling", "downspout", "running"], true),
+    (&["sarjeta", "enxurrada", "meio fio", "escoamento", "bueiro", "escorrer", "escorrendo", "correndo", "corrente"], &["gutter", "drain", "drainage", "runoff", "flowing", "flow", "trickle", "trickling", "downspout", "running"], true),
     (&["calha", "calhas", "cano", "bica"], &["gutter", "downspout", "pipe", "drain", "calha"], true),
     (&["folha", "folhas", "arvore", "arvores", "copa", "galhos", "folhagem"], &["leaves", "leaf", "tree", "trees", "foliage", "folha", "arvore", "canopy"], true),
     (&["gota", "gotas", "pingo", "pingos", "pingando", "goteira", "gotejando", "respingos"], &["drip", "drips", "dripping", "drop", "drops", "droplets", "drippy", "pingo", "gota"], true),
@@ -286,11 +330,11 @@ const CONCEPTS: &[(&[&str], &[&str], bool)] = &[
     (&["floresta", "mata", "bosque", "selva"], &["forest", "woods", "jungle", "rainforest", "floresta"], true),
     (&["riacho", "rio", "corrego", "cachoeira"], &["stream", "river", "creek", "brook", "waterfall"], true),
     (&["vento", "rajada", "ventania", "brisa"], &["wind", "gust", "breeze", "windy"], true),
-    (&["gaivota", "gaivotas", "passaro", "passaros", "ave", "aves", "coruja", "corujas", "canto"], &["seagull", "seagulls", "gull", "gulls", "seag", "bird", "birds", "birdsong", "owl", "owls", "songbird"], true),
-    (&["mar", "praia", "onda", "ondas", "oceano", "litoral"], &["ocean", "sea", "seaside", "beach", "waves", "surf", "shore", "coast"], true),
+    (&["gaivota", "gaivotas", "passaro", "passaros", "ave", "aves", "coruja", "corujas"], &["seagull", "seagulls", "gull", "gulls", "seag", "bird", "birds", "birdsong", "owl", "owls", "songbird"], true),
+    (&["mar", "praia", "oceano", "litoral"], &["ocean", "sea", "seaside", "beach", "waves", "surf", "shore", "coast"], true),
     (&["carro", "carros", "transito", "trafego", "motor", "onibus"], &["car", "cars", "traffic", "vehicle", "engine", "bus", "motorhome"], true),
     (super::SIRENS, super::SIRENS, true),
-    (&["trovao", "trovoes", "trovoada", "trovoadas"], &["thunder", "thunderstorm", "storm"], true),
+    (&["trovao", "trovoes", "trovoada", "trovoadas"], &["thunder", "thunde", "thun", "thunderstorm", "storm"], true),
     (&["grilo", "grilos", "inseto", "insetos", "cigarra"], &["cricket", "crickets", "insect", "insects", "cicada"], true),
     (&["sapo", "sapos", "ra", "ras"], &["frog", "frogs", "toad"], true),
     (&["lareira", "fogo", "fogueira", "lenha", "brasa"], &["fire", "fireplace", "crackle", "crackling", "campfire", "wood"], true),
@@ -310,7 +354,7 @@ fn split_negations(description: &str) -> (String, String) {
     for clause in text.split([',', '.', ';', ':', '(', ')']) {
         let (mut negated, mut comparative) = (false, false);
         for word in clause.split_whitespace() {
-            if matches!(word, "sem" | "nao" | "evite" | "nunca" | "nem") {
+            if matches!(word, "sem" | "nao" | "evite" | "evitar" | "nunca" | "nem" | "sin" | "without") {
                 negated = true;
                 continue;
             }
@@ -333,9 +377,132 @@ fn split_negations(description: &str) -> (String, String) {
     (wanted, refused)
 }
 
+/// Onde a chuva bate. Decide a gravação da base; o ouvinte pode estar em outro lugar
+/// ("à janela, com chuva no telhado").
+pub(super) struct Surface {
+    pub id: &'static str,
+    /// Nome da faixa base.
+    pub track: &'static str,
+    /// Palavras com que o texto fala da superfície.
+    said: &'static [&'static str],
+    /// Palavras que os nomes das gravações usam.
+    pub files: &'static [&'static str],
+    pub query: &'static str,
+    pub environment: &'static str,
+}
+
+const SURFACES: [Surface; 7] = [
+    Surface { id: "telhado", track: "Chuva no Telhado (Base)", query: "telhado roof chuva", environment: "sheltered",
+        said: &["telhado", "telhados", "telha", "telhas", "zinco", "roof", "rooftop", "techo", "tejado", "tejas"],
+        files: &["telhado", "telha", "telhas", "zinco", "roof", "rooftop", "techo", "tejado"] },
+    Surface { id: "barraca", track: "Chuva na Barraca (Base)", query: "barraca tent chuva", environment: "sheltered",
+        said: &["barraca", "barracas", "lona", "tenda", "tent", "tarp", "carpa", "toldo"],
+        files: &["barraca", "lona", "tent", "tarp", "canvas", "carpa"] },
+    Surface { id: "janela", track: "Chuva na Janela (Base)", query: "janela window chuva fraca", environment: "indoor",
+        said: &["janela", "janelas", "vidro", "vidros", "vidraca", "window", "windows", "glass", "ventana", "ventanas", "cristal"],
+        files: &["janela", "vidro", "window", "windows", "windowsill", "windowpane", "glass", "ventana"] },
+    Surface { id: "carro", track: "Chuva no Carro (Base)", query: "carro car windshield chuva", environment: "indoor",
+        said: &["carro", "coche", "car", "parabrisa", "parabrisas", "para brisa", "windshield"],
+        files: &["car", "carro", "windshield", "windshi", "motorhome", "carpouringwindshi", "carpouringroof", "van"] },
+    Surface { id: "asfalto", track: "Chuva no Asfalto (Base)", query: "asfalto asphalt street pavement chuva", environment: "outdoor",
+        said: &["asfalto", "calcada", "asphalt", "pavement", "sidewalk", "acera"],
+        files: &["asfalto", "calcada", "asphalt", "pavement", "sidewalk", "street", "road", "concrete", "urban", "city", "suburban"] },
+    Surface { id: "folhas", track: "Chuva nas Folhas (Base)", query: "floresta forest leaves chuva", environment: "outdoor",
+        said: &["folhas", "folhagem", "hojas", "leaves"],
+        files: &["leaves", "leaf", "foliage", "folha", "folhas", "forest", "floresta", "jungle", "woods", "trees", "tree"] },
+    Surface { id: "aberta", track: "Chuva Aberta (Base)", query: "chuva fraca rain light drizzle", environment: "outdoor",
+        said: &["aberta"], files: &[] },
+];
+
+/// Rótulo da escolha feita em Novo projeto, gravado na descrição ("Superfície da chuva: telhado").
+const SURFACE_LINE: &str = "superficie da chuva:";
+
+/// A superfície que o usuário escolheu ao criar, se escolheu.
+pub(super) fn chosen_surface(description: &str) -> Option<&'static Surface> {
+    description.lines().find_map(|line| {
+        let line = util::normalize_text(line.trim());
+        let value = line.strip_prefix(SURFACE_LINE)?.trim_end_matches('.').trim().to_owned();
+        SURFACES.iter().find(|surface| surface.id == value)
+    })
+}
+
+/// A superfície que um texto dá à chuva: a primeira depois de "chuva" (ou logo antes de "rain");
+/// sem essa ligação, a primeira citada. Asfalto e folhas só valem quando nenhuma outra aparece
+/// ("chuva nas folhas vista da janela" é uma cena de janela), e chuva aberta só por escolha.
+pub(super) fn surface_in(text: &str) -> Option<&'static Surface> {
+    const RAIN: &[&str] = &["chuva", "chuvas", "chovendo", "garoa", "chuvisco", "temporal", "tempestade", "lluvia", "llovizna", "lloviendo", "tormenta", "rain", "raining", "rainfall", "drizzle"];
+    let find = |ids: &[&str], words: &[&str]| SURFACES.iter().find(|surface| ids.contains(&surface.id) && matches_keywords(&words.join(" "), surface.said));
+    const STRONG: &[&str] = &["telhado", "barraca", "janela", "carro"];
+    let mut cited = None;
+    let mut wanted_all = String::new();
+    for clause in text.split([',', '.', ';', ':', '\n', '|', '·']) {
+        let (wanted, _) = split_negations(clause);
+        let words: Vec<&str> = wanted.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+        // "no vidro do carro", "no teto do carro": a gravação certa é a de dentro do carro.
+        let at = |i: usize| find(STRONG, &words[i..=i]).map(|surface| {
+            let near = &words[i..words.len().min(i + 6)];
+            if surface.id == "janela" { find(&["carro"], near).unwrap_or(surface) } else { surface }
+        });
+        for (i, _) in words.iter().enumerate().filter(|(_, word)| RAIN.contains(word)) {
+            if i > 0 && words[i].starts_with("rain") {
+                if let Some(surface) = at(i - 1) { return Some(surface); }
+            }
+            if let Some(surface) = (i + 1..words.len().min(i + 10)).find_map(at) { return Some(surface); }
+        }
+        cited = cited.or_else(|| (0..words.len()).find_map(at));
+        wanted_all.push_str(&wanted);
+    }
+    cited.or_else(|| find(&["asfalto", "folhas"], &[&wanted_all]))
+}
+
+/// Onde a chuva bate nesta cena: a escolha do usuário, o título ou, sem pista nele, O LUGAR.
+pub(super) fn rain_surface(title: &str, description: &str) -> Option<&'static Surface> {
+    // Com nome de projeto próprio, o título do vídeo é a primeira linha da descrição.
+    chosen_surface(description).or_else(|| surface_in(title)).or_else(|| surface_in(description.lines().next().unwrap_or("")))
+        .or_else(|| surface_in(&description.split("\n\n").take(2).collect::<Vec<_>>().join("\n")))
+}
+
+/// O nome do arquivo diz que chove ("rainforest" é só o lugar).
+pub(super) fn names_rain(clip: &catalog::CatalogEntry) -> bool {
+    util::normalize_text(&spaced_name(&clip.filename.to_lowercase().replace("rainforest", "forest"))).split_whitespace()
+        .any(|word| word.starts_with("rain") || ["chuva", "drizzle", "downpour", "garoa"].contains(&word))
+}
+
+/// A gravação foi feita em outra superfície. O nome do arquivo manda; a pasta, que no acervo
+/// mistura gravações, só decide quando o nome não cita superfície nenhuma.
+pub(super) fn wrong_surface(wanted: &Surface, clip: &catalog::CatalogEntry) -> bool {
+    let file = util::normalize_text(&spaced_name(&clip.filename)) + " " + &util::normalize_text(&clip.filename);
+    let name = if SURFACES[..5].iter().any(|surface| matches_keywords(&file, surface.files)) { file } else { clip_words(clip) };
+    if matches_keywords(&name, &["umbrella"]) { return true; }
+    let on = |surface: &Surface| matches_keywords(&name, surface.files);
+    let car = on(&SURFACES[3]);
+    match wanted.id {
+        // Uma janela gravada de dentro serve ao carro; o contrário traz motor e estrada.
+        "carro" => !car && (on(&SURFACES[0]) || on(&SURFACES[1])),
+        "janela" => car || !on(wanted) && SURFACES.iter().any(on),
+        // "Roof of a tent" é lona, não telhado.
+        "telhado" => car || on(&SURFACES[1]) || !on(wanted) && SURFACES[..5].iter().any(on),
+        // Chuva aberta e folhas aceitam qualquer gravação ao ar livre.
+        // "Rain under roof, city" é telhado.
+        "aberta" | "folhas" | "asfalto" => SURFACES[..4].iter().any(on),
+        _ => !on(wanted) && SURFACES.iter().filter(|surface| surface.id != "folhas").any(on),
+    }
+}
+
+/// A camada pede chuva fraca e o nome da gravação diz forte, ou o contrário.
+fn opposite_intensity(description: &str, clip: &catalog::CatalogEntry) -> bool {
+    let (wanted, _) = split_negations(description);
+    let name = clip_words(clip);
+    let says = |text: &str, strong: bool| CONCEPTS.iter()
+        .filter(|(words, _, _)| words[0] == if strong { "forte" } else { "fraca" })
+        .any(|(words, tokens, _)| matches_keywords(text, words) || matches_keywords(text, tokens));
+    let far = matches_keywords(&wanted, &["distante", "distantes", "longe", "abafada", "abafado"]) && matches_keywords(&name, &["close", "loud"]);
+    far || [true, false].into_iter().any(|strong| says(&wanted, strong) && !says(&wanted, !strong) && says(&name, !strong) && !says(&name, strong))
+}
+
 /// Pasta, nome do arquivo e etiquetas do catálogo (que trazem a tradução em português),
 /// em palavras normalizadas.
-fn clip_words(clip: &catalog::CatalogEntry) -> String {
+pub(super) fn clip_words(clip: &catalog::CatalogEntry) -> String {
     util::normalize_text(&format!("{} {} {}", clip.category, clip.filename, clip.tags.join(" ")))
         .replace(|c: char| !c.is_alphanumeric(), " ")
 }
@@ -360,7 +527,7 @@ const GLUED: &[&str] = &["rain", "interior", "exterior", "window", "windshield",
 
 /// Nome do arquivo em palavras soltas, separando as grudadas. Uma palavra curta (car, sea)
 /// só se separa quando o resto começa com outra palavra conhecida: "cardboard" fica inteiro.
-fn spaced_name(filename: &str) -> String {
+pub(super) fn spaced_name(filename: &str) -> String {
     let name = util::normalize_text(filename).replace(|c: char| !c.is_alphanumeric(), " ");
     let mut out = Vec::new();
     for token in name.split_whitespace() {
@@ -483,7 +650,7 @@ pub(super) fn resolve(
 ) -> Narrative {
     // Sem mapa (ou mapa inválido) só os sons obrigatórios viram camadas.
     let raw = map.and_then(|map| serde_json::from_value::<RawMap>(map.clone()).ok())
-        .unwrap_or(RawMap { posicao_ouvinte: String::new(), camadas: Vec::new() });
+        .unwrap_or(RawMap { posicao_ouvinte: String::new(), camadas: Vec::new(), base_db: None });
     let scene_text = util::normalize_text(&std::iter::once(raw.posicao_ouvinte.as_str())
         .chain(raw.camadas.iter().map(|layer| layer.som.as_str()))
         .collect::<Vec<_>>()
@@ -510,7 +677,7 @@ pub(super) fn resolve(
     // só um assunto a mais), sem limitar o acervo.
     let preferred = |clip: &catalog::CatalogEntry| usize::from(wishes.priorities.prefers(&clip.category));
     let pinned_ids: HashSet<&str> = wishes.pins.iter().map(|(_, clip)| clip.clip_id.as_str()).collect();
-    let mut narrative = Narrative::default();
+    let mut narrative = Narrative { base_db: raw.base_db, ..Default::default() };
     for layer in raw.camadas.iter().take(24) {
         let som = layer.som.split_whitespace().collect::<Vec<_>>().join(" ");
         let (Some(start), Some(end)) = (clock(&layer.inicio), clock(&layer.fim)) else { continue };
@@ -537,6 +704,8 @@ pub(super) fn resolve(
         // pede (gaivotas, mar, carro...) nem ser chuva quando a camada não fala de chuva.
         // Depois de uma reprovação, manter o pedido e os tempos, variando só fontes livres.
         let retry = wishes.retry > 0 && layer.direction.trechos.is_empty() && pinned_ai.is_none();
+        let rejected = |clip: &catalog::CatalogEntry| retry && recent(clip) >= REJECTED_WEIGHT;
+        let mut partners = Vec::new();
         let searched = if !retry && (from_ai.is_some() || pinned_ai.is_some()) { None } else {
             let mut ranked: Vec<_> = all.iter()
                 .filter(|clip| !retry || (!reserved.contains(&clip.clip_id)
@@ -549,15 +718,27 @@ pub(super) fn resolve(
             // Empate: a gravação inédita no projeto, depois a menos usada nos vídeos
             // anteriores (cada vídeo puxa outra parte do acervo) e, numa camada contínua,
             // a mais longa (mais matéria para a remontagem).
-            ranked.sort_by_key(|((subject, general, _), clip)| (std::cmp::Reverse(*subject + preferred(clip)), std::cmp::Reverse(*general),
+            ranked.sort_by_key(|((subject, general, _), clip)| (opposite_intensity(&som, clip), std::cmp::Reverse(*subject + preferred(clip)), std::cmp::Reverse(*general),
                 used.contains(&clip.clip_id), (recent(clip) * 10.0).round() as u64,
                 std::cmp::Reverse(if event { 0 } else { clip.duration_sec as u64 })));
             if retry {
-                ranked.sort_by_key(|(_, c)| (used.contains(&c.clip_id), recent(c) > 0.0));
+                ranked.sort_by_key(|(_, c)| (opposite_intensity(&som, c), used.contains(&c.clip_id), (recent(c) * 10.0).round() as u64));
                 let n = ranked.iter().take_while(|(_, c)| !used.contains(&c.clip_id) && recent(c) == 0.0).count().min(4);
                 if n > 1 { ranked[..n].rotate_left((wishes.retry as usize - 1) % n); }
             }
-            ranked.into_iter().map(|(_, clip)| clip).find(|clip| in_roots(paths, roots, clip)).cloned()
+            let best = ranked.first().map(|((subject, _, _), _)| *subject);
+            let mut found = ranked.into_iter().filter(|(_, clip)| in_roots(paths, roots, clip));
+            let first = found.next().map(|(_, clip)| clip.clone());
+            // No mapa local a camada longa reveza gravações: mais matéria distinta e menos repetição
+            // de um vídeo para outro. No mapa da IA vale a gravação que ela escolheu.
+            if raw.base_db.is_some() && !event {
+                let mut sounds: HashSet<String> = first.iter().map(sound_key).collect();
+                let extra = (((end - start) / VOICE_SEC) as usize).min(2);
+                partners = found.filter(|((subject, _, _), clip)| Some(*subject) >= best.map(|n| n.min(1)) && !used.contains(&clip.clip_id) && !rejected(clip)
+                        && !opposite_intensity(&som, clip) && sounds.insert(sound_key(clip)))
+                    .map(|(_, clip)| clip.clone()).take(extra).collect();
+            }
+            first
         };
         // A indicação válida da IA sempre vale (6.11.13): ela vê a imagem, a narrativa e o
         // acervo inteiro com pastas, uso recente e preferências. A troca por palavra-chave
@@ -566,12 +747,17 @@ pub(super) fn resolve(
         let pinned = pinned_ai.is_some();
         let from_ai = from_ai.filter(|_| searched.is_none());
         let clip = pinned_ai.or(from_ai.clone()).or(searched);
-        let Some(clip) = clip else {
+        // Nos últimos takes, uma camada que só tem gravação reprovada fica de fora: melhor do
+        // que recusar o vídeo inteiro por causa dela.
+        let Some(clip) = clip.filter(|clip| pinned || wishes.retry < 3 || !rejected(clip)) else {
             narrative.gaps.push(som);
             continue;
         };
         used.insert(clip.clip_id.clone());
-        taken.entry(sound_key(&clip)).or_default().push((start, end));
+        for clip in std::iter::once(&clip).chain(&partners) {
+            taken.entry(sound_key(clip)).or_default().push((start, end));
+            used.insert(clip.clip_id.clone());
+        }
         let subject_match = concept_score(&som, &clip).map_or((0, 0), |(subject, _, asked)| (subject, asked));
         let missed = missed_subjects(&som, &clip).into_iter()
             .map(|(label, tokens)| (label, all.iter().any(|other| fits(other) && acceptable(other) && matches_keywords(&clip_words(other), tokens))))
@@ -581,6 +767,7 @@ pub(super) fn resolve(
             .filter_map(|point| Some((clock(&point.tempo)?.clamp(start, end), point.volume_db.clamp(-60.0, 0.0), (point.fade_min * 60.0).clamp(0.0, 3600.0))))
             .collect();
         automation.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (at, per_hour) = event_plan(layer.frequencia_eventos.as_deref(), start, end);
         narrative.layers.push(Layer {
             direction:layer.direction.clone(),
             som,
@@ -593,8 +780,10 @@ pub(super) fn resolve(
             pan: layer.pan.clamp(-1.0, 1.0),
             distance: distance_of(&layer.distancia),
             automation,
-            per_hour: events_per_hour(layer.frequencia_eventos.as_deref()),
+            per_hour,
+            at,
             clip,
+            partners,
             from_ai,
             subject_match,
             missed,
@@ -654,6 +843,7 @@ fn honor_pins(narrative: &mut Narrative, wishes: &Wishes, duration: f64) {
             layer.subject_match = concept_score(&layer.som, clip).map_or((0, 0), |(subject, _, asked)| (subject, asked));
             layer.missed = Vec::new();
             layer.clip = clip.clone();
+            layer.partners.clear();
             layer.from_ai = false;
             layer.pinned = true;
             narrative.priority_notes.push(format!("Som obrigatório {name} → assumiu a camada «{}».", layer.som));
@@ -679,7 +869,9 @@ fn honor_pins(narrative: &mut Narrative, wishes: &Wishes, duration: f64) {
             distance: 0.5,
             automation: Vec::new(),
             per_hour: (2.0, 5.0),
+            at: Vec::new(),
             clip: clip.clone(),
+            partners: Vec::new(),
             from_ai: false,
             subject_match: (1, 1),
             missed: Vec::new(),
@@ -740,6 +932,134 @@ impl Layer {
     }
 }
 
+/// Elementos de posição ("dentro do carro", "a casa em frente"): dizem onde se ouve, não o que soa.
+const PLACES: &[&str] = &["carro", "casa", "sirene", "calcada"];
+/// Sons isolados, que entram como eventos espaçados.
+const ISOLATED: &[&str] = &["trovao", "gaivota"];
+/// Camadas contínuas do mapa local, além da base.
+const LOCAL_BEDS: usize = 5;
+/// Uma camada do mapa local ganha uma gravação a mais a cada tanto (até três).
+const VOICE_SEC: f64 = 2.5 * 3600.0;
+
+struct Act { start: f64, end: f64, near: String, far: String }
+
+/// Lê os atos escritos na narrativa ("00:00:00 a 01:20:00 · Nome", "Perto — ...", "Ao fundo — ...").
+fn read_acts(description: &str) -> Vec<Act> {
+    let mut acts: Vec<Act> = Vec::new();
+    for line in description.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let mut words = line.splitn(4, ' ');
+        let times = (words.next().and_then(clock), words.next(), words.next().and_then(|word| clock(word.trim_end_matches('.'))));
+        if let (Some(start), Some("a"), Some(end)) = times {
+            let rest = words.next().unwrap_or("");
+            // "· Nome do ato" é só o nome; sem o ponto médio, o texto do ato vem na mesma linha.
+            let near = if rest.starts_with('·') { String::new() } else { rest.to_owned() };
+            acts.push(Act { start, end, near, far: String::new() });
+        } else if line.starts_with("NOTAS DE") || line.starts_with("Pedidos extras") {
+            break;
+        } else if let Some(act) = acts.last_mut() {
+            let far = line.starts_with("Ao fundo");
+            let text = line.strip_prefix("Perto").or_else(|| line.strip_prefix("Ao fundo")).unwrap_or(line);
+            let side = if far { &mut act.far } else { &mut act.near };
+            side.push_str(text.trim_start_matches([' ', '—', '–', '-', ':']));
+            side.push(' ');
+        }
+    }
+    acts.retain(|act| act.end > act.start);
+    acts
+}
+
+/// Quanto a frase faz a camada crescer ou recuar naquele ato (dB).
+fn lean_of(sentence: &str) -> f64 {
+    let text = util::normalize_text(sentence);
+    let grows = ["cresce", "aument", "ganha", "encorpa", "mais chei", "mais fort", "preench", "domina", "mais aud"].iter().any(|word| text.contains(word));
+    let fades = ["diminu", "enfraque", "recua", "mais frac", "mais baix", "perde", "rarei", "mais espac", "some", "afina", "mais discret"].iter().any(|word| text.contains(word));
+    match (grows, fades) { (true, false) => 2.0, (false, true) => -3.0, _ => 0.0 }
+}
+
+/// Mapa de camadas montado no próprio motor a partir dos atos da narrativa, para quando a IA
+/// não planejou um: cada som citado vira uma camada com entrada, saída, lado, distância e
+/// volume tirados do texto. `None` quando o texto não tem atos ou cita menos de dois sons.
+pub(super) fn map_from_acts(description: &str, duration: f64, excluded: &[String]) -> Option<serde_json::Value> {
+    struct Voice { concept: usize, near: usize, som: String, acts: Vec<(usize, f64)>, pan: Option<f64> }
+    let acts = read_acts(description);
+    // Quando a frase não diz a força da chuva, vale a do título (a primeira linha).
+    let headline = util::normalize_text(description.lines().next().unwrap_or(""));
+    let strength = CONCEPTS.iter().filter(|(words, _, _)| matches!(words[0], "forte" | "fraca"))
+        .find(|(words, _, _)| matches_keywords(&headline, words)).map(|(words, _, _)| words[0]);
+    // A duração pode ter mudado depois da análise: os atos acompanham.
+    let scale = duration / acts.last()?.end;
+    let mut voices: Vec<Voice> = Vec::new();
+    for (index, act) in acts.iter().enumerate() {
+        for (near, text) in [(true, &act.near), (false, &act.far)] {
+            for sentence in text.split(['.', ';']) {
+                for clause in sentence.split(',') {
+                    let (wanted, _) = split_negations(clause);
+                    for (concept, (words, _, subject)) in CONCEPTS.iter().enumerate() {
+                        if !*subject || PLACES.contains(&words[0]) || !matches_keywords(&wanted, words)
+                            || excluded.iter().any(|item| item == words[0] || item == "agua" && words[0] == "riacho" || item == "grilos" && words[0] == "grilo") {
+                            continue;
+                        }
+                        let side = match (wanted.contains("a esquerda"), wanted.contains("a direita")) {
+                            (true, false) => Some(-0.35), (false, true) => Some(0.35), _ => None,
+                        };
+                        let position = voices.iter().position(|voice| voice.concept == concept).unwrap_or_else(|| {
+                            voices.push(Voice { concept, near: 0, som: clause.trim().to_owned(), acts: Vec::new(), pan: None });
+                            voices.len() - 1
+                        });
+                        let voice = &mut voices[position];
+                        voice.near += usize::from(near);
+                        voice.pan = voice.pan.or(side);
+                        match voice.acts.last_mut() {
+                            Some((last, lean)) if *last == index => if *lean == 0.0 { *lean = lean_of(sentence) },
+                            _ => voice.acts.push((index, lean_of(sentence))),
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Primeiro o que ocupa mais tempo da noite; no empate, o que está mais perto.
+    let covered = |voice: &Voice| voice.acts.iter().map(|(index, _)| acts[*index].end - acts[*index].start).sum::<f64>();
+    voices.sort_by(|a, b| (covered(b), b.near).partial_cmp(&(covered(a), a.near)).unwrap_or(std::cmp::Ordering::Equal));
+    let (events, mut beds): (Vec<Voice>, Vec<Voice>) = voices.into_iter().partition(|voice| ISOLATED.contains(&CONCEPTS[voice.concept].0[0]));
+    // Uma frase que cita dois assuntos vira uma camada só, para sobrar lugar para outro som.
+    let mut phrases = HashSet::new();
+    beds.retain(|voice| phrases.insert(voice.som.clone()));
+    beds.truncate(LOCAL_BEDS);
+    if beds.len() < 2 {
+        return None;
+    }
+    let at = |seconds: f64| util::fmt_hms((seconds * scale).min(duration).floor());
+    let layers: Vec<serde_json::Value> = beds.iter().map(|voice| (voice, false)).chain(events.iter().map(|voice| (voice, true))).enumerate()
+        .map(|(rank, (voice, event))| {
+            let near = voice.near * 2 >= voice.acts.len();
+            let volume = if event { -14.0 } else { (if near { -11.0 } else { -14.0 }) - rank as f64 };
+            let (first, last) = (voice.acts[0].0, voice.acts[voice.acts.len() - 1].0);
+            // Num ato em que a narrativa não cita o som, ele recua sem sumir.
+            let automation: Vec<_> = (first..=last).map(|index| {
+                let lean = voice.acts.iter().find(|(act, _)| *act == index).map_or(-4.0, |(_, lean)| *lean);
+                let length = (acts[index].end - acts[index].start) * scale;
+                serde_json::json!({ "tempo": at(acts[index].start + (acts[index].end - acts[index].start) * 0.5),
+                    "volume_db": volume + lean, "fade_min": (length / 60.0 * 0.4).min(30.0) })
+            }).collect();
+            let said = util::normalize_text(&voice.som);
+            let rain = match strength {
+                Some(word) if !event && !CONCEPTS.iter().any(|(words, _, _)| matches!(words[0], "forte" | "fraca") && matches_keywords(&said, words)) => format!(" (chuva {word})"),
+                _ if !event && !matches_keywords(&said, RAINY_ASKED) => " (chuva)".to_owned(),
+                _ => String::new(),
+            };
+            let spread = [0.0, 0.18, -0.18, 0.28, -0.28];
+            serde_json::json!({
+                "id": format!("local_{rank}"), "tipo": if event { "evento" } else { "cama" },
+                "som": format!("{}{rain}", voice.som),
+                "inicio": at(acts[first].start), "fim": at(acts[last].end), "volume_db": volume,
+                "pan": voice.pan.unwrap_or(spread[rank % spread.len()]), "distancia": if near { "perto" } else { "longe" },
+                "automacao": automation, "frequencia_eventos": event.then_some("1 a 3 por hora"),
+            })
+        }).collect();
+    Some(serde_json::json!({ "base_db": -6.0, "camadas": layers }))
+}
+
 fn segment(id: String, clip: &catalog::CatalogEntry, source: [f64; 2], timeline: [f64; 2], mode: edl::RemixMode,
     seed: u64, points: Vec<edl::AutomationPoint>, transition_ms: Option<u32>) -> edl::Segment {
     let crossfade_ms = if mode == edl::RemixMode::OneShotEvent { 400 } else { 4000 };
@@ -753,6 +1073,13 @@ fn segment(id: String, clip: &catalog::CatalogEntry, source: [f64; 2], timeline:
         micro_pitch_cents_range: None, micro_gain_db_range: None, perlin_intensity_mod: None,
         automation_points: Some(points),
     }
+}
+
+/// Nome de faixa que cabe na timeline, sem cortar palavra no meio.
+fn short_name(som: &str) -> String {
+    if som.chars().count() <= 38 { return som.to_owned(); }
+    let cut: String = som.chars().take(37).collect();
+    format!("{}…", cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head))
 }
 
 /// Monta a faixa de uma camada. Camadas contínuas trocam de trecho da gravação a cada
@@ -769,24 +1096,37 @@ pub(super) fn track(
     let segments: Vec<edl::Segment> = if layer.event {
         let hours = (layer.end - layer.start) / 3600.0;
         let rate = if layer.per_hour.1 > layer.per_hour.0 { rng.gen_range(layer.per_hour.0..=layer.per_hour.1) } else { layer.per_hour.0 };
-        let length = clip.duration_sec.min(12.0).min(layer.end - layer.start);
+        // Um trovão precisa da cauda inteira e do ataque; os outros eventos são curtos.
+        let thunder = matches_keywords(&clip_words(clip), &["thunder", "thunderstorm", "trovao", "trovoada", "trovoadas"]);
+        let length = clip.duration_sec.min(if thunder { 34.0 } else { 12.0 }).min(layer.end - layer.start);
         if length < 0.3 {
             return None;
         }
         let room = ((layer.end - layer.start) / (length + 1.0)).floor() as usize;
-        let count = ((rate * hours).round() as usize).clamp(1, 240).min(room.max(1));
+        let count = if layer.at.is_empty() { (rate * hours).round() as usize } else { layer.at.len() }.clamp(1, 240).min(room.max(1));
         // Horários irregulares: um sorteio por fatia, sem sobreposição.
         let slot = (layer.end - layer.start) / count as f64;
+        let mut last_end = 0.0;
         (0..count).filter_map(|n| {
             let free = (slot - length).max(0.0);
-            let at = layer.start + slot * n as f64 + rng.gen_range(0.0..=free.max(0.001)).min(free);
+            let at = match layer.at.get(n) {
+                Some(at) => at.min(layer.end - length),
+                None => layer.start + slot * n as f64 + rng.gen_range(0.0..=free.max(0.001)).min(free),
+            };
+            if at < last_end { return None; }
+            last_end = at + length;
             if at + length > layer.end + 0.001 { return None; }
-            let offset = if clip.duration_sec > length { rng.gen_range(0.0..(clip.duration_sec - length)) } else { 0.0 };
+            let offset = if clip.duration_sec > length && !thunder { rng.gen_range(0.0..(clip.duration_sec - length)) } else { 0.0 };
             let jitter = rng.gen_range(-3.0..=1.5);
-            let points = vec![
+            let mut points = vec![
                 edl::AutomationPoint { time_sec: at, gain_db: layer.gain_at(at) + jitter },
                 edl::AutomationPoint { time_sec: at + length, gain_db: layer.gain_at(at + length) + jitter },
             ];
+            // Gravação cortada antes do fim: a cauda some aos poucos em vez de parar.
+            if thunder && clip.duration_sec > length + 0.1 {
+                points[1].gain_db -= 36.0;
+                points.insert(1, edl::AutomationPoint { time_sec: at + length * 0.75, gain_db: points[0].gain_db });
+            }
             Some(segment(format!("seg_narr_{index}_{n}"), clip, [offset, offset + length], [at, at + length],
                 edl::RemixMode::OneShotEvent, rng.gen(), points, None))
         }).collect()
@@ -799,16 +1139,27 @@ pub(super) fn track(
         let levels: Vec<f64> = (0..chunks).map(|n| layer.gain_at(layer.start + step * (n as f64 + 0.5))).collect();
         let energies = super::act_energies(&levels);
         let bright = Some((1.0 - layer.distance).clamp(0.0, 1.0));
-        let mut taken:Vec<_>=periods.iter().filter_map(|p|source_pair(&p.origem)).collect();
+        let voices: Vec<&catalog::CatalogEntry> = std::iter::once(clip).chain(if periods.is_empty() { layer.partners.as_slice() } else { &[] }).collect();
+        let mut taken: Vec<Vec<_>> = vec![periods.iter().filter_map(|p|source_pair(&p.origem)).collect(); voices.len()];
         (0..chunks).map(|n| {
             let spec=periods.get(n);
             let (from,to)=spec.and_then(|p|Some((clock(&p.de)?,clock(&p.ate)?))).unwrap_or((layer.start+step*n as f64,layer.start+step*(n+1) as f64));
             let target = super::ActTarget { energy: energies[n], bright };
+            let voice = n * voices.len() / chunks;
+            let main = clip;
+            let clip = voices[voice];
             let (source, mode, pieces, home) =
-                continuous_source(clip, analyses.get(&clip.clip_id), n, chunks, target, &mut taken, rng);
+                continuous_source(clip, analyses.get(&clip.clip_id), n, chunks, target, &mut taken[voice], rng);
             let mut piece = segment(format!("seg_narr_{index}_{n}"), clip, source, [from, to], mode,
                 rng.gen(), layer.curve(from, to), Some(if n == 0 { 4000 } else { 300_000 }));
             piece.sub_slice_range_sec = pieces;
+            // A parceira entra no volume da principal.
+            let level = |clip: &catalog::CatalogEntry| Some(clip.integrated_lufs).filter(|lufs| lufs.is_finite() && (-70.0..0.0).contains(lufs));
+            if let (true, Some(main), Some(own)) = (voice > 0, level(main), level(clip)) {
+                for point in piece.automation_points.iter_mut().flatten() {
+                    point.gain_db = (point.gain_db + (main - own).clamp(-12.0, 12.0)).clamp(-48.0, 12.0);
+                }
+            }
             if let Some(range)=spec.and_then(|p|source_pair(&p.origem)).filter(|r|r[1]<=clip.duration_sec){
                 piece.source_start_sec=0.;
                 piece.source_end_sec=clip.duration_sec;
@@ -826,7 +1177,7 @@ pub(super) fn track(
         .filter(|_| clip.integrated_lufs.is_finite() && clip.integrated_lufs > -70.0 && clip.integrated_lufs < 0.0)
         .map(|reference| (reference - clip.integrated_lufs).clamp(-12.0, 12.0))
         .unwrap_or(0.0);
-    let name: String = layer.som.chars().take(38).collect();
+    let name = short_name(&layer.som);
     Some(edl::Track {
         id: format!("trk_narr_{index}"),
         name: format!("Cena · {name}"),
@@ -900,7 +1251,7 @@ pub(super) fn check(narrative: &Narrative, base_id: Option<&str>, edl: &edl::Edl
         let placed: Vec<(&edl::Track, &edl::Segment)> = edl.tracks.iter()
             .filter(|track| track.mute != Some(true) && (if is_base { track.role == edl::TrackRole::BaseAmbience } else { track.id == own }))
             .flat_map(|track| track.segments.iter().map(move |seg| (track, seg)))
-            .filter(|(_, seg)| seg.source_clip_id == layer.clip.clip_id)
+            .filter(|(_, seg)| seg.source_clip_id == layer.clip.clip_id || layer.partners.iter().any(|clip| clip.clip_id == seg.source_clip_id))
             .collect();
         let when = format!("{}–{}", util::fmt_hms(layer.start), util::fmt_hms(layer.end));
         let file = &layer.clip.filename;
@@ -1009,7 +1360,7 @@ mod tests {
         Layer {
             direction:Default::default(),
             som: "água escorrendo no meio-fio".into(), event, start, end, opens_video: start <= 1.0, closes_video: false, volume_db: -16.0, pan: 0.6, distance: 0.5,
-            automation: vec![(5400.0, -10.0, 600.0)], per_hour: (3.0, 7.0), clip: clip("clip_aaaaaaaaaaaaaaaa", 5.0), from_ai: false, subject_match: (1, 1), missed: Vec::new(), pinned: false,
+            automation: vec![(5400.0, -10.0, 600.0)], per_hour: (3.0, 7.0), at: Vec::new(), clip: clip("clip_aaaaaaaaaaaaaaaa", 5.0), partners: Vec::new(), from_ai: false, subject_match: (1, 1), missed: Vec::new(), pinned: false,
         }
     }
 
@@ -1049,6 +1400,69 @@ mod tests {
     }
 
     #[test]
+    fn acts_become_layers_when_the_ai_planned_no_map() {
+        let text = "O LUGAR\nDentro do carro.\n\nA NARRATIVA\n\n00:00:00 a 01:00:00 · Gotas no vidro\n\
+            Perto — A chuva fina bate no vidro lateral, à direita. As gotas ficam mais fortes.\n\
+            Ao fundo — A água cai nas folhas das coníferas, sem vento.\n\n01:00:00 a 02:00:00 · Fim\n\
+            Perto — O toque no vidro diminui.\nAo fundo — Um trovão distante passa.\n\nNOTAS DE MIXAGEM\nDeixe o riacho baixo.";
+        // O vídeo dobrou de duração depois da análise.
+        let map = map_from_acts(&format!("Chuva fraca no carro\n{text}"), 14400.0, &[]).unwrap();
+        validate_direction(&map, 14400.0).unwrap();
+        let layers = map["camadas"].as_array().unwrap();
+        let find = |word: &str| layers.iter().find(|layer| layer["som"].as_str().unwrap().contains(word));
+        let glass = find("vidro").unwrap();
+        assert!(find("folhas").unwrap()["som"].as_str().unwrap().ends_with("(chuva fraca)"));
+        let named = |name: &str| { let mut entry = clip("clip_aaaaaaaaaaaaaaaa", 60.0); entry.filename = name.into(); entry };
+        assert!(opposite_intensity("chuva fraca no vidro", &named("rain-heavy-against-window.wav")));
+        assert!(!opposite_intensity("chuva fraca no vidro", &named("rain-against-window.wav")));
+        let on = |title: &str| rain_surface(title, "").unwrap();
+        assert!(wrong_surface(on("Chuva no telhado de metal da cabana"), &named("rain-interior-window.wav")));
+        assert!(!wrong_surface(on("Chuva no telhado de metal da cabana"), &named("rain-metal-roof.wav")));
+        let mut tent = named("011430904-rain-tent-canvas.wav");
+        tent.category = "telhado".into();
+        assert!(wrong_surface(on("Chuva no telhado"), &tent));
+        tent.filename = "rain-heavy-loop.wav".into();
+        assert!(!wrong_surface(on("Chuva no telhado"), &tent) && wrong_surface(on("Chuva na janela"), &tent));
+        assert!(!wrong_surface(on("Chuva no vidro do carro"), &named("rain-interior-window.wav")));
+        assert!(entry_matches_exclusion(&named("313113984-gentle-rain-and-distant-thunde.wav"), &["trovao".to_owned()]));
+        assert!(wrong_surface(on("Chuva no asfalto"), &named("258347300-rain-under-roof-city-06-loop.wav")));
+        assert!(!names_rain(&named("086191426-02-early-morning-rainforest-am.wav")) && names_rain(&named("007904521-raininterior.wav")));
+        assert!(wrong_surface(on("Chuva na janela"), &named("007904521-raininterior-carpouringwindshi.wav")));
+        assert!(rain_surface("Chuva forte na caverna", "").is_none());
+        assert_eq!((glass["inicio"].as_str(), glass["fim"].as_str(), glass["distancia"].as_str()), (Some("00:00:00"), Some("04:00:00"), Some("perto")));
+        assert!(glass["automacao"][1]["volume_db"].as_f64() < glass["volume_db"].as_f64());
+        assert_eq!((find("folhas").unwrap()["fim"].as_str(), find("folhas").unwrap()["distancia"].as_str()), (Some("02:00:00"), Some("longe")));
+        assert_eq!(find("trovão").unwrap()["tipo"], "evento");
+        assert!(find("riacho").is_none() && find("vento").is_none() && find("carro").is_none());
+        let quiet = map_from_acts(text, 14400.0, &["trovao".to_owned()]).unwrap();
+        assert!(quiet["camadas"].as_array().unwrap().iter().all(|layer| layer["tipo"] == "cama"));
+        assert!(map_from_acts("Chuva forte na janela.", 14400.0, &[]).is_none());
+    }
+
+    #[test]
+    fn rain_lands_where_the_text_says() {
+        let on = |title: &str, description: &str| rain_surface(title, description).map(|surface| surface.id);
+        // Projeto real de 23/12: o ouvinte está à janela e a chuva cai no telhado.
+        assert_eq!(on("Relaxe à janela com chuva forte no telhado de metal numa manhã nublada na mata tropical", ""), Some("telhado"));
+        assert_eq!(on("Relájate junto a la ventana con lluvia fuerte sobre el techo de metal", ""), Some("telhado"));
+        assert_eq!(on("Durma com chuva na janela da cabana de telhado metálico", ""), Some("janela"));
+        assert_eq!(on("Descanse com chuva forte no vidro do carro à noite", ""), Some("carro"));
+        assert_eq!(on("Durma com chuva constante no vidro lateral de um carro", ""), Some("carro"));
+        assert_eq!(on("Chuva pesada nas folhas largas da árvore", "Ao longe, uma janela."), Some("folhas"));
+        assert_eq!(on("Rain on a tent all night", ""), Some("barraca"));
+        assert_eq!(on("Tin roof rain sounds", ""), Some("telhado"));
+        assert_eq!(on("Chuva na floresta vista da janela", ""), Some("janela"));
+        assert_eq!(on("Chuva no asfalto", ""), Some("asfalto"));
+        assert_eq!(on("Chuva no telhado, sem janela", ""), Some("telhado"));
+        // A narrativa cita o telhado, mas o título manda.
+        assert_eq!(on("Chuva na janela do quarto", "O LUGAR\nQuarto.\n\nPerto — A chuva bate no telhado."), Some("janela"));
+        assert_eq!(on("Vídeo 12", "Descanse com chuva na lona da barraca\nO LUGAR\nJunto à janela."), Some("barraca"));
+        // A escolha feita ao criar vence tudo.
+        assert_eq!(on("Chuva na janela", "Superfície da chuva: folhas\n\nO LUGAR\nQuarto."), Some("folhas"));
+        assert_eq!(on("Uma noite tranquila", ""), None);
+    }
+
+    #[test]
     fn glued_names_are_split_and_foreign_partners_rejected() {
         assert_eq!(spaced_name("007904521-raininterior-carpouringwindshi.wav"), "007904521 rain interior car pouring windshi wav");
         assert_eq!(spaced_name("rain-on-cardboard-box.wav"), "rain on cardboard box wav");
@@ -1063,6 +1477,20 @@ mod tests {
     }
 
     #[test]
+    fn long_local_layers_share_the_night_between_recordings() {
+        let mut long = layer(false, 0.0, 36000.0);
+        long.partners = vec![clip("clip_bbbbbbbbbbbbbbbb", 5.0), clip("clip_cccccccccccccccc", 5.0)];
+        long.partners[0].integrated_lufs = -30.0;
+        let mut rng = ChaCha8Rng::seed_from_u64(3);
+        let track = track(0, &long, None, 0.0, &HashMap::new(), &mut rng).unwrap();
+        let mut order: Vec<_> = track.segments.iter().map(|seg| seg.source_clip_id.as_str()).collect();
+        order.dedup();
+        assert_eq!(order, ["clip_aaaaaaaaaaaaaaaa", "clip_bbbbbbbbbbbbbbbb", "clip_cccccccccccccccc"]);
+        let gain = |id: &str| track.segments.iter().rev().find(|seg| seg.source_clip_id == id).unwrap().automation_points.as_ref().unwrap()[0].gain_db;
+        assert!(gain("clip_bbbbbbbbbbbbbbbb") > gain("clip_cccccccccccccccc") + 5.0, "a parceira mais baixa sobe até a principal");
+    }
+
+    #[test]
     fn check_reports_window_events_and_gaps() {
         let mut rng = ChaCha8Rng::seed_from_u64(3);
         let bed = layer(false, 3600.0, 7200.0);
@@ -1070,7 +1498,7 @@ mod tests {
         event.clip = clip("clip_bbbbbbbbbbbbbbbb", 0.2);
         let mut lost = layer(false, 0.0, 1800.0);
         lost.clip = clip("clip_cccccccccccccccc", 5.0);
-        let narrative = Narrative { layers: vec![bed.clone(), event.clone(), lost], gaps: vec!["caixa de correio".into()], priority_notes: Vec::new() };
+        let narrative = Narrative { layers: vec![bed.clone(), event.clone(), lost], gaps: vec!["caixa de correio".into()], base_db: None, priority_notes: Vec::new() };
         let mut tracks = vec![track(0, &bed, None, 0.0, &HashMap::new(), &mut rng).unwrap(), track(1, &event, None, 0.0, &HashMap::new(), &mut rng).unwrap()];
         tracks[0].pan = 0.6;
         let edl: edl::Edl = serde_json::from_value(serde_json::json!({
@@ -1137,6 +1565,18 @@ mod tests {
         assert_eq!(events_per_hour(Some("1 por minuto")), (60.0, 60.0));
         assert_eq!(events_per_hour(Some("3 a 8 por hora, intervalos irregulares de 4 a 27 minutos")), (3.0, 8.0));
         assert_eq!(events_per_hour(None), (3.0, 6.0));
+        // Horários exatos valem como horários, não como quantidade.
+        let plan = |text| event_plan(Some(text), 0.0, 7200.0);
+        assert_eq!(plan("Duas ocorrências espaçadas em 00:34:00 e 01:46:00."), (vec![2040.0, 6360.0], (1.0, 1.0)));
+        assert_eq!(plan("Duas em 00:34:00 e 03:00:00"), (vec![], (1.0, 1.0)));
+        assert_eq!(plan("Uma vez nesta janela."), (vec![], (0.5, 0.5)));
+        assert_eq!(plan("3 por hora entre 00:10:00 e 01:00:00"), (vec![], (3.0, 3.0)));
+        assert_eq!(plan("3 a 7 por hora, intervalo irregular"), (vec![], (3.0, 7.0)));
+        let mut timed = layer(true, 0.0, 7200.0);
+        timed.at = vec![2040.0, 6360.0];
+        let starts: Vec<f64> = track(0, &timed, None, 0.0, &HashMap::new(), &mut ChaCha8Rng::seed_from_u64(1)).unwrap()
+            .segments.iter().map(|s| s.timeline_start_sec).collect();
+        assert_eq!(starts, [2040.0, 6360.0]);
         assert_eq!(distance_of("perto"), 0.2);
         assert_eq!(distance_of("longe"), 0.8);
     }

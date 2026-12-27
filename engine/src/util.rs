@@ -7,11 +7,27 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
         std::fs::create_dir_all(p)?;
     }
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    // O número do processo evita que Studio, Encoder e MCP escrevam no mesmo temporário.
+    tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    // Uma escrita por vez no processo, com novas tentativas quando outro programa segura o arquivo.
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut wait = 10;
+    loop {
+        let done = std::fs::File::create(&tmp)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, data).and_then(|_| file.sync_all()))
+            .and_then(|_| std::fs::rename(&tmp, path));
+        match done {
+            Ok(()) => return Ok(()),
+            Err(error) if wait > 320 => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(error.into());
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(wait)),
+        }
+        wait *= 2;
+    }
 }
 
 pub fn now_iso() -> String {

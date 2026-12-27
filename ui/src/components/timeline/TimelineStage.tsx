@@ -8,7 +8,7 @@ import { P } from "./multipista"
 import "./multipista.css"
 function Glyph({name}:{name:string}){return <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{P[name]?.map((d,i)=><path key={i} d={d}/>)}</svg>}
 import { TimelineTrackScroll } from "./TimelineTrackScroll";
-import { clipEnd, clipLength, contentEnd, continuousJoins, copyRange, frameTime, groupLimits, linearClipFades, moveClip, placeClip, placeGroup, splitClip, trimClip, trimLimits, withDuration } from "./clipEdits";
+import { clipEnd, clipLength, contentEnd, continuousJoins, copyRange, duplicateTrack, frameTime, gainClip, groupLimits, linearClipFades, placeClip, placeGroup, repeatClip, splitClip, trimClip, trimLimits, withDuration } from "./clipEdits";
 
 import { trackAccent } from "./trackPalette";
 import { localClipLabel } from "./clipNames";
@@ -222,10 +222,10 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     if (!edl || track.role === "base_ambience" || !window.confirm(`Excluir a camada "${track.name}" deste projeto?`)) return;
     commitEdl({ ...edl, tracks: edl.tracks.filter(tr => tr.id !== track.id) }).catch(() => {});
   };
-  const openMenu = (event: React.MouseEvent, track: Track | undefined) => {
+  const openMenu = (event: React.MouseEvent, track: Track | undefined, clip?: Segment, time?: number) => {
     event.preventDefault();
-    if(track&&edl){setChosen(undefined);setSel(null);selectItem(track.id,null)}
-    if (track && edl) setMenu({ x: event.clientX, y: event.clientY, track, number: edl.tracks.indexOf(track) + 1 });
+    if(track&&edl){setChosen(clip&&{project:edl.project_id,track:track.id,keys:[clip.segment_id]});setSel(null);selectItem(track.id,clip?.segment_id??null)}
+    if (track && edl) setMenu({ x: event.clientX, y: event.clientY, track, number: edl.tracks.indexOf(track) + 1, clip, time });
   };
 
   const edl = project?.edl ?? null;
@@ -650,8 +650,11 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     const y = clientY - rect.top + laneViewport.top;
     const track = edl.tracks[laneTops.findIndex((top, i) => i < laneHeights.length && y >= top && y < laneTops[i + 1])];
     if (!track) return null;
-    const clip = track.segments.filter(s => time >= s.timeline_start_sec && time <= s.timeline_end_sec)
-      .sort((a, b) => b.timeline_start_sec - a.timeline_start_sec)[0];
+    // Um trovão ocupa 1 pixel numa sessão de 10 h: sem clipe sob o ponteiro, vale o mais próximo até 5 px.
+    const reach = 5 * (viewEndSec - viewStartSec) / Math.max(1, rect.width);
+    const away = (s: Segment) => Math.max(0, s.timeline_start_sec - time, time - s.timeline_end_sec);
+    const clip = track.segments.filter(s => away(s) <= reach)
+      .sort((a, b) => away(a) - away(b) || b.timeline_start_sec - a.timeline_start_sec)[0];
     return { track, clip, time };
   }
 
@@ -781,46 +784,25 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         const ids = sel?.clips ?? keys;
         if (!ids.length) return;
         event.preventDefault();
-        editTracks(track => track.segments.some(seg => ids.includes(seg.segment_id))
-          ? track.segments.filter(seg => !ids.includes(seg.segment_id)) : null);
-        clearSelection();
+        removeClips(ids);
         return;
       }
       if (modifier && (key === "c" || key === "x") && !event.repeat) {
-        // Copia os clipes selecionados (retângulo ou clique); Ctrl+X também tira da timeline.
         const ids = sel?.clips ?? keys;
         if (!ids.length) return;
         event.preventDefault();
-        clipboardRef.current = edl.tracks.flatMap((track, row) => track.segments.filter(seg => ids.includes(seg.segment_id)).map(seg => ({ row, seg })));
-        setClipMessage({ text: `${ids.length} clipe(s) copiado(s). Escolha a camada, posicione o cursor e Ctrl+V.`, error: false });
-        if (key === "x") { editTracks(track => track.segments.some(seg => ids.includes(seg.segment_id)) ? track.segments.filter(seg => !ids.includes(seg.segment_id)) : null); clearSelection(); }
+        copyClips(ids);
+        if (key === "x") removeClips(ids);
         return;
       }
       if (modifier && key === "v" && !event.repeat && clipboardRef.current.length) {
-        // Cola no cursor, a partir da camada escolhida; várias camadas mantêm a distância entre elas.
         event.preventDefault();
-        const items = clipboardRef.current;
-        const first = Math.min(...items.map(item => item.seg.timeline_start_sec));
-        const end = Math.max(...items.map(item => item.seg.timeline_end_sec));
-        const top = Math.min(...items.map(item => item.row));
-        const chosenRow = edl.tracks.findIndex(track => track.id === selectedTrackId);
-        const bottom = Math.max(...items.map(item=>item.row));
-        if (bottom-top>=edl.tracks.length || end-first>edl.total_duration_sec) {
-          setClipMessage({error:true,text:'A seleção não cabe na sessão.'});return
-        }
-        const dRow = Math.max(-top,Math.min(edl.tracks.length-1-bottom,(chosenRow < 0 ? top : chosenRow) - top));
-        const dt = frameTime(Math.max(0, Math.min(edl.total_duration_sec - (end - first), playheadSec)) - first, edl.sample_rate);
-        const pasted = items.map(item => ({ row: Math.max(0, Math.min(edl.tracks.length - 1, item.row + dRow)),
-          seg: { ...moveClip(item.seg, item.seg.timeline_start_sec + dt), segment_id: `seg_${crypto.randomUUID().replaceAll("-", "")}` } }));
-        editTracks((track, current) => {
-          const row = current.tracks.indexOf(track);
-          const mine = pasted.filter(item => item.row === row).map(item => item.seg);
-          return mine.length ? [...track.segments, ...mine] : null;
-        });
-        const ids=pasted.map(v=>v.seg.segment_id)
-        const tracks=[...new Set(pasted.map(v=>edl.tracks[v.row].id))]
-        selectClip(tracks[0],ids[0])
-        if(ids.length>1)setSel({tracks,clips:ids,start:first+dt,end:end+dt})
+        pasteClips(playheadSec, selectedTrackId);
+        return;
+      }
+      if (modifier && key === "d" && !event.repeat && selectedClip) {
+        event.preventDefault();
+        duplicateSelection();
         return;
       }
       if (modifier && key === "z" && !event.repeat) {
@@ -839,22 +821,78 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     return () => window.removeEventListener("keydown", shortcut);
   });
 
+  /** Copia os clipes (retângulo, clique ou menu) para colar depois. */
+  function copyClips(ids: string[]) {
+    if (!edl) return;
+    clipboardRef.current = edl.tracks.flatMap((track, row) => track.segments.filter(seg => ids.includes(seg.segment_id)).map(seg => ({ row, seg })));
+    setClipMessage({ text: `${ids.length} clipe(s) copiado(s). Escolha a camada, posicione o cursor e Ctrl+V.`, error: false });
+  }
+
+  function removeClips(ids: string[]) {
+    editTracks(track => track.segments.some(seg => ids.includes(seg.segment_id)) ? track.segments.filter(seg => !ids.includes(seg.segment_id)) : null);
+    clearSelection();
+  }
+
+  /** Cola em `at`, a partir da camada escolhida; várias camadas mantêm a distância entre elas. */
+  function pasteClips(at: number, trackId: string | null) {
+    const items = clipboardRef.current;
+    if (!edl || !items.length) return;
+    const first = Math.min(...items.map(item => item.seg.timeline_start_sec));
+    const top = Math.min(...items.map(item => item.row)), bottom = Math.max(...items.map(item => item.row));
+    if (bottom - top >= edl.tracks.length) { setClipMessage({ error: true, text: "A seleção não cabe na sessão." }); return; }
+    const chosenRow = edl.tracks.findIndex(track => track.id === trackId);
+    const dRow = Math.max(-top, Math.min(edl.tracks.length - 1 - bottom, (chosenRow < 0 ? top : chosenRow) - top));
+    const dt = frameTime(Math.max(0, Math.min(edl.total_duration_sec - 1, at)) - first, edl.sample_rate);
+    // A sessão pode ter mudado depois do Ctrl+C: a colagem usa os clipes guardados.
+    const source: Edl = { ...edl, tracks: edl.tracks.map((track, row) => ({ ...track, segments: items.filter(item => item.row === row).map(item => item.seg) })) };
+    const placed = placeGroup(source, items.map(item => item.seg.segment_id), dt, dRow, false).edl;
+    const pasted = placed.tracks.map(track => track.segments.map(seg => ({ ...seg, segment_id: `seg_${crypto.randomUUID().replaceAll("-", "")}` })));
+    commitCopy({ ...edl, tracks: edl.tracks.map((track, row) => pasted[row].length
+      ? { ...track, segments: [...track.segments, ...pasted[row]].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec) } : track) },
+      pasted.flat().map(seg => seg.segment_id));
+  }
+
+  /** Salva uma edição que criou clipes e deixa as cópias selecionadas. */
+  function commitCopy(next: Edl, ids: string[]) {
+    setClipMessage(undefined);
+    void commitEdl(next).catch(cause => setClipMessage({ text: String(cause), error: true }));
+    setSel(null);
+    const track = next.tracks.find(track => track.segments.some(seg => ids.includes(seg.segment_id)));
+    if (!track) return;
+    const mine = track.segments.map(seg => seg.segment_id).filter(id => ids.includes(id));
+    setChosen({ project: next.project_id, track: track.id, keys: mine });
+    selectItem(track.id, mine[0]);
+  }
+
+  function repeatSelection(trackId: string, clipId: string, copies: number, gapSec: number) {
+    const current = useStudio.getState().project?.edl;
+    if (!current) return;
+    const { edl: next, ids } = repeatClip(current, trackId, clipId, copies, gapSec);
+    commitCopy(next, ids);
+    setClipMessage({ text: ids[0] === clipId ? "Clipe estendido até o fim da sessão." : `${ids.length} ${ids.length === 1 ? "cópia adicionada" : "cópias adicionadas"} na camada.`, error: false });
+  }
+
+  function duplicateLayer(track: Track) {
+    try {
+      const current = useStudio.getState().project?.edl;
+      if (!current) return;
+      const { edl: next, id } = duplicateTrack(current, track.id);
+      void commitEdl(next).catch(cause => setClipMessage({ text: String(cause), error: true }));
+      selectItem(id, null);
+    } catch (cause) { setClipMessage({ text: cause instanceof Error ? cause.message : String(cause), error: true }); }
+  }
+
+  /** Duplica no cursor ou, com o cursor antes do clipe, logo depois dele; o que passar do fim é aparado. */
   function duplicateSelection() {
-    if (!selectedTrack || !selectedClip) return;
-    editClips(selectedTrack.id, (track, current) => {
-      const length = clipLength(selectedClip);
-      const start = playheadSec > selectedClip.timeline_start_sec + .016
-        ? playheadSec : selectedClip.timeline_end_sec - Math.min(4, length * .4);
-      if (start + length > current.total_duration_sec + 1 / current.sample_rate) {
-        throw new Error("Posicione o cursor onde o clipe duplicado caiba na sessão.");
-      }
-      const copied = {
-        ...moveClip(selectedClip, frameTime(start, current.sample_rate)),
-        segment_id: `seg_${crypto.randomUUID().replaceAll("-", "")}`,
-      };
-      selectClip(track.id,copied.segment_id);
-      return [...track.segments, copied];
-    });
+    if (!edl || !selectedClip) return;
+    const after = selectedClip.timeline_end_sec - Math.min(4, clipLength(selectedClip) * .4);
+    const start = playheadSec > selectedClip.timeline_start_sec + .016 ? playheadSec : after;
+    if (start >= edl.total_duration_sec - 5 && start === after) {
+      setClipMessage({ text: "O clipe já chega ao fim. Posicione o cursor onde a cópia deve começar.", error: true });
+      return;
+    }
+    const { edl: next, ids } = placeGroup(edl, [selectedClip.segment_id], frameTime(Math.min(start, edl.total_duration_sec - 1) - selectedClip.timeline_start_sec, edl.sample_rate), 0, true);
+    commitCopy(next, ids);
   }
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -911,7 +949,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         ids=cloned.ids;
       }
       if (!ids.length) return;
-      groupRef.current = {original:edl,draft,copy:e.altKey,ids,x:e.clientX,row:edl.tracks.indexOf(hit.track),lim:groupLimits(draft,ids),dt:0,dRow:0};
+      groupRef.current = {original:edl,draft,copy:e.altKey,ids,x:e.clientX,row:edl.tracks.indexOf(hit.track),lim:groupLimits(draft,ids,e.altKey),dt:0,dRow:0};
     } else {
       if(e.altKey)return;
       boxRef.current = {x:e.clientX,y:e.clientY};
@@ -991,12 +1029,13 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       movedRef.current = true;
       const current = useStudio.getState().project?.edl;
       if (!current || current.project_id !== edl?.project_id) return;
-      if (current !== gr.original || (!gr.dRow && !gr.dt)) return;
+      if (current !== gr.original) return;
+      if (!gr.dRow && !gr.dt) {
+        if (gr.copy) setClipMessage({ text: "Arraste a cópia para a direita ou para outra camada.", error: true });
+        return;
+      }
       const placed = placeGroup(gr.draft, gr.ids, gr.dt, gr.dRow, false);
-      void commitEdl(placed.edl).catch(cause => setClipMessage({ text: String(cause), error: true }));
-      setSel(null);
-      const to = placed.edl.tracks.find(track => track.segments.some(seg => seg.segment_id === placed.ids[0]));
-      if (to) { setChosen({ project: current.project_id, track: to.id, keys: placed.ids.filter(id => to.segments.some(seg => seg.segment_id === id)) }); selectItem(to.id, placed.ids[0]); }
+      commitCopy(placed.edl, placed.ids);
       return;
     }
     const tr = trimRef.current;
@@ -1395,7 +1434,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           <canvas
             ref={canvasRef}
             aria-label="Clipes e formas de onda da timeline"
-            title="Arraste pela faixa do nome para mover o clipe e pelas bordas para encurtar ou esticar. Arraste no corpo para selecionar com o retângulo, em uma ou várias faixas; Alt + arrastar a seleção cria uma cópia."
+            title="Arraste pela faixa do nome para mover o clipe e pelas bordas para encurtar ou esticar. Arraste no corpo para selecionar com o retângulo, em uma ou várias faixas; Alt + arrastar um clipe ou a seleção cria uma cópia. Botão direito abre copiar, repetir e volume."
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
@@ -1407,7 +1446,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
             }}
             onPointerLeave={() => setHoverRuler(false)}
             onClick={handleCanvasClick}
-            onContextMenu={e => openMenu(e, clipAt(e.clientX, e.clientY)?.track)}
+            onContextMenu={e => { const hit = clipAt(e.clientX, e.clientY); openMenu(e, hit?.track, hit?.clip, hit?.time); }}
             onWheel={handleWheel}
             style={{
               width: "100%",
@@ -1456,7 +1495,9 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         </button>
         {selectedClip && keys.length===1 && <>
 
-          <button type="button" disabled={mergeBusy} title="Duplicar no cursor ou após o clipe" onClick={duplicateSelection}>Duplicar</button>
+          <button type="button" disabled={mergeBusy} title="Duplicar no cursor ou após o clipe · Ctrl+D" onClick={duplicateSelection}>Duplicar</button>
+          <button type="button" disabled={mergeBusy} title="Colocar mais deste som na camada" aria-haspopup="menu"
+            onClick={e => { const r = e.currentTarget.getBoundingClientRect(); if (selectedTrack && edl) setMenu({ x: r.left, y: r.bottom + 6, track: selectedTrack, number: edl.tracks.indexOf(selectedTrack) + 1, clip: selectedClip, start: "repeat" }); }}>Repetir…</button>
         </>}
         <button onClick={clearSelection} aria-label="Desmarcar clipes" title="Desmarcar · Esc">×</button>
         {mergeBusy && <span role="status">Gravando o áudio da seleção.</span>}
@@ -1478,6 +1519,10 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           if (useStudio.getState().project?.edl !== current) throw new Error("A timeline mudou. Selecione a faixa novamente.");
           await commitEdl(next);
         }} onClose={() => setMenu(null)}
+        canPaste={clipboardRef.current.length > 0}
+        onClip={{ copy: ids => copyClips(ids), paste: at => pasteClips(at ?? playheadSec, menu.track.id), repeat: repeatSelection, remove: removeClips,
+          gain: (id, db) => editClips(menu.track.id, track => track.segments.map(seg => seg.segment_id === id ? gainClip(seg, db) : seg)) }}
+        onDuplicateLayer={duplicateLayer}
         onDelete={deleteTrack} onAsk={text => { setDockTab("chat"); void sendChat(text); }} /></div>,document.body)}
     </div>
   );

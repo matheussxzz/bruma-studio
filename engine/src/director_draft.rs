@@ -129,6 +129,9 @@ impl Draft {
                     "" => {
                         dirs.contains(&key.as_ref())
                             || files.contains(&key.as_ref())
+                            // Temporário de `atomic_write`: "<arquivo>.<processo>.tmp".
+                            || key.strip_suffix(".tmp").and_then(|name| name.rsplit_once('.'))
+                                .is_some_and(|(name, pid)| files.contains(&name) && pid.parse::<u32>().is_ok())
                             || key == "manifest.json"
                     }
                     "intake" => Some(name.as_os_str()) == cover,

@@ -1,7 +1,29 @@
-# Bruma Studio 3.7.0
+# Bruma Studio 3.12.0
 
 Em Ajustes → Conectar e testar, confira as instalações e selecione a IA da imagem. O modo Individual mostra o título e os cinco atos quando a resposta chega. Para provedores diretos, o botão Planejar mapa solicita uma segunda análise. O Antigravity usa a importação da resposta do chat. Para o Qwen, inicie o Ollama local. A análise automática de provedores externos exige ativação e preserva textos já preenchidos.
 
+
+## Novidades da 3.12.0
+
+- **Aprovar antes de renderizar.** O LOFTPIX STUDIO abre aqui o áudio que o agente criou, já na timeline. Ouça, ajuste se quiser e aprove no LOFTPIX. O arquivo sai como estiver na timeline.
+- **Ajustes por texto e canais.** O agente aplica na mistura o que você pedir no chat do LOFTPIX, e um canal criado lá aparece também aqui.
+
+## Novidades da 3.11.0
+
+- **Modo agente.** O LOFTPIX STUDIO (ou outro programa) pode pedir um áudio completo ao Bruma: ele lê a imagem do vídeo, escreve o título e a narrativa, monta as camadas e exporta o MP3 pelo Encoder. O projeto aparece na lista do Bruma, no canal certo, e pode ser editado como qualquer outro. A janela aberta e o projeto em edição não são alterados.
+- A conexão usa o contrato de PROTOCOLO-AGENTE.md e o arquivo `bruma-agente.json`, que fica ao lado do programa e acompanha as atualizações.
+- **Fotos grandes.** Uma imagem de mais de 4 MB agora vai reduzida para a IA. Antes, uma foto 5K de 29 MB fazia a análise falhar com "A IA não conseguiu ver a imagem".
+
+## Novidades da 3.10.0
+
+- **Analisar vídeo.** Em Novo projeto, clique em Analisar vídeo ou solte um arquivo de até 15 segundos (MP4, MOV, M4V, WebM, MKV ou AVI). A IA da imagem recebe nove quadros em ordem, lê o que se move e escreve o título e a narrativa sonora. A narrativa cobre a duração do projeto, não só a do vídeo. Um quadro do vídeo vira a capa. Ver quadros abre o que a IA recebeu.
+- O áudio do vídeo não é usado. A opção Local · sem envio lê só as cores: para o movimento, escolha uma IA com visão. Provedores externos recebem os quadros, não o arquivo de vídeo.
+
+## Novidades da 3.9.0
+
+- **Base da chuva.** Em Novo projeto, escolha onde a chuva bate ou deixe em Automática. Ouvir e escolher toca as gravações do acervo e permite fixar uma. A escolha vence o título e a imagem.
+- **Copiar na timeline.** Segure Alt e arraste o clipe, use Ctrl+D ou clique em Repetir… O botão direito no clipe copia, cola, repete, muda o volume e exclui.
+- **Sugestões.** Em + Nova, ouça e adicione ideias do acervo para a cena. Pedir ideias à IA usa o modelo do Chat.
 
 ## Análise de imagem
 
@@ -62,9 +84,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.7.0
+# Bruma Studio v3.12.0
 
-## Diretor de som · v3.7.0
+## Diretor de som · v3.12.0
 
 O Diretor alterna texturas dentro das janelas da narrativa, com alvo de seis sons simultâneos. Preserva a base, prioridades, eventos e origens manuais. Pode passar de seis quando necessário para manter os trechos. A timeline comporta até 16 faixas.
 
@@ -102,7 +124,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v3.7.0
+## Carregamento e controles da v3.12.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 
@@ -193,7 +215,7 @@ Clique no título do LCD para renomear a sessão. Em Arquivo, salve uma cópia d
 
 Use Importar áudio para inserir uma gravação local na agulha. O mixer aplica ganho, panorama e EQ de três bandas à sessão. Prévia sintética oferece uma audição alternativa em Web Audio, separada da exportação. Consulte as [novidades](4%20-%20Documentacao/Novidades.md) para detalhes.
 
-## Multipista e instalação na versão 3.7.0
+## Multipista e instalação na versão 3.12.0
 
 As faixas mostram ganho, pan, M para silenciar, S para ouvir em solo e a quantidade de clipes. A seleção intensifica a cor da própria faixa. Use o botão direito sobre a forma de onda ou o nome da faixa para estender, editar a narrativa pelo Diretor ou excluir. A camada base continua protegida. O controle Mixagem altera apenas a monitoração nativa.
 
@@ -220,8 +242,8 @@ Arraste uma imagem para o Diretor de som. Ajuste título, narrativa, duração e
 
 ## Instalar ou usar o portátil
 
-- **Instalador.** Baixe e execute `Bruma-Studio-v3.7.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
-- **Portátil.** Baixe `Bruma-Studio-v3.7.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
+- **Instalador.** Baixe e execute `Bruma-Studio-v3.12.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
+- **Portátil.** Baixe `Bruma-Studio-v3.12.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
 - Os dois pacotes incluem Bruma Studio, Bruma-MCP, Bruma-Chuva e FFmpeg. O Windows precisa do **Microsoft Edge WebView2 Runtime**. O arquivo `SHA256.txt` da release permite verificar os downloads com `Get-FileHash`.
 - O ZIP **Source code** gerado pelo GitHub é destinado à compilação. Para abrir o aplicativo diretamente, use o instalador ou o ZIP portátil da release.
 

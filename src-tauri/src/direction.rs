@@ -210,7 +210,7 @@ pub fn parse(raw: &str, v: &Value, model: &str) -> Result<Value> {
         json!({"titulo":titles[0],"titulos":titles,"narrativa":text,"model":model,"starts":starts,"names":names,"raw":data}),
     )
 }
-struct SceneFile(PathBuf);
+pub(crate) struct SceneFile(pub(crate) PathBuf);
 impl Drop for SceneFile {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -219,7 +219,7 @@ impl Drop for SceneFile {
         }
     }
 }
-fn stage_image(source: &Path) -> Result<SceneFile> {
+pub(crate) fn stage_image(source: &Path) -> Result<SceneFile> {
     let ext = source
         .extension()
         .and_then(|s| s.to_str())
@@ -234,6 +234,16 @@ fn stage_image(source: &Path) -> Result<SceneFile> {
     );
     let dir = std::env::temp_dir().join(format!("bruma-scene-{}", memory::id()));
     std::fs::create_dir(&dir).context("Não foi possível preparar a foto temporária.")?;
+    // Foto de 6K passa do limite de anexo da IA, que então responde que não viu a imagem.
+    if std::fs::metadata(source).is_ok_and(|m| m.len() > 4 * 1024 * 1024) {
+        let menor = dir.join("cena.jpg");
+        let (entrada, saida) = (source.to_string_lossy(), menor.to_string_lossy());
+        let escala = "scale='min(2048,iw)':'min(2048,ih)':force_original_aspect_ratio=decrease";
+        if video::ffmpeg(&["-v", "error", "-y", "-i", &entrada, "-vf", escala, "-frames:v", "1", "-q:v", "3", &saida]).is_ok_and(|r| r.0) {
+            return Ok(SceneFile(menor));
+        }
+        let _ = std::fs::remove_file(&menor);
+    }
     let scene = SceneFile(dir.join(format!("cena.{ext}")));
     let size = std::fs::copy(source, &scene.0)
         .context("Não foi possível ler a foto. Confira se o arquivo está disponível localmente.")?;
@@ -328,6 +338,20 @@ fn field_raw(v: &Value) -> Result<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn foto_grande_vai_reduzida_para_a_ia() {
+        if util::find_ffmpeg().is_none() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("bruma-foto-{}", memory::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let foto = dir.join("foto.png");
+        assert!(video::ffmpeg(&["-v", "error", "-f", "lavfi", "-i", "nullsrc=s=2600x1400,geq=random(1)*255:128:128", "-frames:v", "1", "-pix_fmt", "rgb24", &foto.to_string_lossy()]).unwrap().0);
+        assert!(std::fs::metadata(&foto).unwrap().len() > 4 * 1024 * 1024);
+        let cena = stage_image(&foto).unwrap();
+        assert!(cena.0.ends_with("cena.jpg") && std::fs::metadata(&cena.0).unwrap().len() < 4 * 1024 * 1024);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn structured_codex_and_legacy() {
         let v = json!({"seconds":36000});

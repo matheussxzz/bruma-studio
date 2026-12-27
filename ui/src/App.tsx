@@ -98,6 +98,19 @@ export function App() {
     };
   }, [stopPlayback]);
 
+  // O modo agente pede para mostrar um projeto. Com um Novo projeto pela metade (tela inicial inerte), espera a pessoa terminar.
+  useEffect(() => {
+    let taking = false;
+    const unlisten = api.onOpenRequest(() => {
+      if (taking || document.querySelector(".home2[inert]")) return;
+      taking = true;
+      void api.takeOpenRequest()
+        .then(async slug => { if (slug) { stopPlayback(); await useStudio.getState().openProjectBySlug(slug); } })
+        .catch(() => {}).finally(() => { taking = false; });
+    });
+    return () => { void unlisten.then(fn => fn()); };
+  }, [stopPlayback]);
+
   const playFrom = useCallback(
     async (startSec: number) => {
       const store = useStudio.getState();

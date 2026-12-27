@@ -22,6 +22,8 @@ export type ProjectState = {
     sourceImagePath?: string;
     /** Prioridades opcionais só deste projeto (sons obrigatórios e pastas preferidas). */
     priorities?: import("./rainScoreModel").Priorities;
+    /** Onde a chuva bate, escolhido ao criar (vazio: o motor lê do texto). */
+    rainSurface?: string;
     engine: "hybrid" | "procedural";
   };
   locks: { lockedPaths: string[] };

@@ -274,8 +274,10 @@ pub fn check_uniqueness_v3(
 }
 
 pub fn record_project_edl(db_path: &Path, title: &str, edl: &Edl) -> Result<()> {
-    let conn = Connection::open(db_path)?;
-    init_tables(&conn)?;
+    let mut db = Connection::open(db_path)?;
+    init_tables(&db)?;
+    // Uma transação só: o histórico troca inteiro ou fica como estava.
+    let conn = db.transaction()?;
 
     let json_bytes = serde_json::to_vec(edl)?;
     let fp = blake3::hash(&json_bytes).to_hex().to_string();
@@ -360,6 +362,7 @@ pub fn record_project_edl(db_path: &Path, title: &str, edl: &Edl) -> Result<()> 
             params![edl.project_id, primary, secondary, wind],
         )?;
     }
+    conn.commit()?;
     Ok(())
 }
 

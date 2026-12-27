@@ -1,4 +1,26 @@
-# Bruma Studio 3.7.0 • Creative Intelligence
+# Bruma Studio 3.12.0 • Creative Intelligence
+
+## Novidades da 3.12.0
+
+- **Aprovar antes de renderizar.** O LOFTPIX STUDIO abre aqui o áudio que o agente criou, já na timeline. Ouça, ajuste se quiser e aprove no LOFTPIX. O arquivo sai como estiver na timeline.
+- **Ajustes por texto e canais.** O agente aplica na mistura o que você pedir no chat do LOFTPIX, e um canal criado lá aparece também aqui.
+
+## Novidades da 3.11.0
+
+- **Modo agente.** O LOFTPIX STUDIO (ou outro programa) pode pedir um áudio completo ao Bruma: ele lê a imagem do vídeo, escreve o título e a narrativa, monta as camadas e exporta o MP3 pelo Encoder. O projeto aparece na lista do Bruma, no canal certo, e pode ser editado como qualquer outro. A janela aberta e o projeto em edição não são alterados.
+- A conexão usa o contrato de PROTOCOLO-AGENTE.md e o arquivo `bruma-agente.json`, que fica ao lado do programa e acompanha as atualizações.
+- **Fotos grandes.** Uma imagem de mais de 4 MB agora vai reduzida para a IA. Antes, uma foto 5K de 29 MB fazia a análise falhar com "A IA não conseguiu ver a imagem".
+
+## Novidades da 3.10.0
+
+- **Analisar vídeo.** Em Novo projeto, clique em Analisar vídeo ou solte um arquivo de até 15 segundos (MP4, MOV, M4V, WebM, MKV ou AVI). A IA da imagem recebe nove quadros em ordem, lê o que se move e escreve o título e a narrativa sonora. A narrativa cobre a duração do projeto, não só a do vídeo. Um quadro do vídeo vira a capa. Ver quadros abre o que a IA recebeu.
+- O áudio do vídeo não é usado. A opção Local · sem envio lê só as cores: para o movimento, escolha uma IA com visão. Provedores externos recebem os quadros, não o arquivo de vídeo.
+
+## Novidades da 3.9.0
+
+- **Base da chuva.** Em Novo projeto, escolha onde a chuva bate ou deixe em Automática. Ouvir e escolher toca as gravações do acervo e permite fixar uma. A escolha vence o título e a imagem.
+- **Copiar na timeline.** Segure Alt e arraste o clipe, use Ctrl+D ou clique em Repetir… O botão direito no clipe copia, cola, repete, muda o volume e exclui.
+- **Sugestões.** Em + Nova, ouça e adicione ideias do acervo para a cena. Pedir ideias à IA usa o modelo do Chat.
 
 ## Canais e identidade sonora
 
@@ -51,10 +73,10 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-Bruma Studio v3.7.0 | Windows x64 com WebView2
+Bruma Studio v3.12.0 | Windows x64 com WebView2
 Abra Bruma Studio.exe numa pasta com permissão de escrita. Extraia todo o ZIP antes de usar.
 
-Bruma Encoder · v3.7.0
+Bruma Encoder · v3.12.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 

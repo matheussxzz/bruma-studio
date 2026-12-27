@@ -239,7 +239,18 @@ interface StudioStore {
   variationProgress: { title:string; start:number; finished?:boolean; chat?:ChatMsg[] } | null;
   setProjectLoop: (seconds: number | null) => Promise<void>;
   addRequestedLayer: (name: string, description: string) => Promise<void>;
+  addSuggestedLayer: (suggestion: import("../ipc/types").LayerSuggestion) => Promise<void>;
   setHeadphoneMode: (enabled: boolean) => Promise<void>;
+}
+
+/** Cria a camada e a seleciona, se o projeto ainda for o mesmo. */
+async function showNewLayer(create: () => Promise<string>) {
+  const active = useStudio.getState().project?.info.project_id;
+  const id = await create();
+  if (useStudio.getState().project?.info.project_id !== active) return;
+  await useStudio.getState().refreshProject();
+  const track = useStudio.getState().project?.edl?.tracks.find(item => item.id === id);
+  if (track) useStudio.getState().selectItem(id, track.segments[0]?.segment_id ?? null);
 }
 
 export const useStudio = create<StudioStore>((set, get) => ({
@@ -487,14 +498,8 @@ export const useStudio = create<StudioStore>((set, get) => ({
       recentProjects: state.recentProjects.map(item => item.project_id === info.project_id ? info : item),
     }));
   },
-  addRequestedLayer: async (name, description) => {
-    const active = get().project?.info.project_id;
-    const id = await api.addRequestedLayer(name, description);
-    if (get().project?.info.project_id !== active) return;
-    await get().refreshProject();
-    const track = get().project?.edl?.tracks.find(item => item.id === id);
-    if (track) get().selectItem(id, track.segments[0]?.segment_id ?? null);
-  },
+  addRequestedLayer: (name, description) => showNewLayer(() => api.addRequestedLayer(name, description)),
+  addSuggestedLayer: suggestion => showNewLayer(() => api.addSuggestedLayer(suggestion)),
   setHeadphoneMode: async (enabled) => {
     await api.setHeadphoneMode(enabled);
     await get().refreshProject();

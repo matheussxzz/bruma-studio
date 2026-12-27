@@ -20,15 +20,15 @@ pub struct Request {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Job {
-    id: String,
+pub struct Job {
+    pub id: String,
     title: String,
-    folder: PathBuf,
+    pub folder: PathBuf,
     formats: String,
-    status: String,
-    percent: f64,
-    message: String,
-    chapters: Option<String>,
+    pub status: String,
+    pub percent: f64,
+    pub message: String,
+    pub chapters: Option<String>,
     speed: f64,
     eta: f64,
 }
@@ -51,12 +51,15 @@ pub fn standalone() -> bool {
             })
             .unwrap_or(false)
 }
-fn launch(paths: &AppPaths) -> anyhow::Result<()> {
+/// `quiet`: não traz a janela do Encoder para a frente (fila alimentada pelo modo agente).
+fn launch(paths: &AppPaths, quiet: bool) -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;
     let encoder = exe.with_file_name("Bruma Encoder.exe");
     let dir = directory(paths);
     fs::create_dir_all(&dir)?;
-    fs::write(dir.join("focus"), [])?;
+    if !quiet {
+        fs::write(dir.join("focus"), [])?;
+    }
     if let Ok(lock) = fs::File::open(dir.join("instance.lock")) {
         if lock.try_lock().is_err() {
             return Ok(());
@@ -64,6 +67,8 @@ fn launch(paths: &AppPaths) -> anyhow::Result<()> {
     }
     let mut cmd = Command::new(if encoder.is_file() { encoder } else { exe });
     cmd.arg("--encoder").env("BRUMA_DATA_DIR", &paths.data_dir);
+    // O Windows ainda pode passar o canal do modo agente ao Encoder: quem chama deve encerrar na linha final.
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -74,7 +79,7 @@ fn launch(paths: &AppPaths) -> anyhow::Result<()> {
 }
 #[tauri::command]
 pub fn open_encoder(state: State<AppState>) -> Result<(), String> {
-    launch(&state.paths).map_err(|e| e.to_string())
+    launch(&state.paths, false).map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub fn queue_summary(state: State<AppState>) -> String {
@@ -86,7 +91,40 @@ pub fn queue_summary(state: State<AppState>) -> String {
     }
     String::new()
 }
-pub fn submit(paths: &AppPaths, request: Request) -> Result<(), String> {
+/// Reserva uma pasta nova em `out_dir` e põe a mixagem do projeto na fila. Devolve o número da tarefa.
+pub fn enqueue(paths: &AppPaths, bundle: PathBuf, mut opts: ExportOptions, roots: Vec<String>, out_dir: PathBuf, quiet: bool) -> Result<String, String> {
+    // Snapshot only the mix and metadata. Loading the editor here would regenerate
+    // missing waveform peaks for the entire library before the job could be queued.
+    let info = project::project_info_at(&bundle).map_err(|e|e.to_string())?;
+    opts.loop_tail_seconds = info.loop_tail_seconds;
+    let edl: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json")).map_err(|e|e.to_string())?)
+        .map_err(|e|e.to_string())?;
+    let formats=[(opts.wav,"WAV"),(opts.mp3,"MP3"),(opts.m4a,"AAC")].into_iter().filter_map(|(on,name)|on.then_some(name)).collect::<Vec<_>>().join(" + ");
+    if formats.is_empty(){return Err("Selecione um formato".into())}
+    std::fs::create_dir_all(&out_dir).map_err(|e|e.to_string())?;
+    let mut slug=info.slug.clone();
+    for index in 2.. {
+        match std::fs::create_dir(out_dir.join(&slug)){
+            Ok(())=>break,
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>slug=format!("{}-{index}",info.slug),
+            Err(e)=>return Err(e.to_string())
+        }
+    }
+    submit(paths, Request {channel:memory::channel(paths,&edl.project_id).map_err(|e|e.to_string())?,narrative:info.description.unwrap_or_default(),title:info.title,slug,formats,edl,opts,roots,out_dir,cover:info.image_path.map(PathBuf::from),bundle}, quiet)
+}
+
+/// Situação de uma tarefa. `None` até o Encoder ler o pedido.
+pub fn job(paths: &AppPaths, id: &str) -> Option<Job> {
+    let jobs: Vec<Job> = serde_json::from_slice(&fs::read(directory(paths).join("history.json")).ok()?).ok()?;
+    jobs.into_iter().find(|j| j.id == id)
+}
+
+/// O Encoder segura `instance.lock` enquanto está aberto.
+pub fn alive(paths: &AppPaths) -> bool {
+    fs::File::open(directory(paths).join("instance.lock")).is_ok_and(|lock| lock.try_lock().is_err())
+}
+
+fn submit(paths: &AppPaths, request: Request, quiet: bool) -> Result<String, String> {
     let dir = directory(paths);
     let id = format!(
         "{}-{}",
@@ -99,11 +137,11 @@ pub fn submit(paths: &AppPaths, request: Request) -> Result<(), String> {
     let file = dir.join(format!("{id}.pending"));
     let bytes = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
     util::atomic_write(&file, &bytes).map_err(|e| e.to_string())?;
-    if let Err(err) = launch(paths) {
+    if let Err(err) = launch(paths, quiet) {
         let _ = fs::remove_file(file);
         return Err(format!("Não foi possível abrir o Bruma Encoder: {err}"));
     }
-    Ok(())
+    Ok(id)
 }
 
 impl Queue {

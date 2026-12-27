@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { splitClip, moveClip, groupLimits, placeGroup, copyRange, clipEnd, withDuration } from '../src/components/timeline/clipEdits.ts'
+import { splitClip, moveClip, groupLimits, placeGroup, copyRange, clipEnd, withDuration, repeatClip, duplicateTrack, gainClip } from '../src/components/timeline/clipEdits.ts'
 
 const clip = {
   segment_id: 'a', remix_mode: 'Direct',
@@ -67,4 +67,39 @@ test('Reduzir a sessão corta o áudio no fim sem alterar o projeto de origem', 
   assert.equal(short.tracks[1].segments.length,0)
   assert.equal(clipEnd(short.tracks[0].segments[0]),8)
   assert.equal(clipEnd(clip),15)
+})
+
+test('Copiar camada de ponta a ponta anda e é aparada no fim', () => {
+  const full = {...clip, segment_id:'f', remix_mode:'SourceLoop', timeline_start_sec:0, timeline_end_sec:30, segment_seed:7}
+  const session = {total_duration_sec:30, sample_rate:48000, tracks:[{id:'t',segments:[full]}]}
+  assert.equal(groupLimits(session,['f']).dtHi,0)
+  assert.equal(groupLimits(session,['f'],true).dtHi,29)
+  const {edl:out,ids} = placeGroup(session,['f'],12,0,true)
+  const copy = out.tracks[0].segments.find(s=>s.segment_id===ids[0])
+  assert.deepEqual([copy.timeline_start_sec,copy.timeline_end_sec],[12,30])
+  assert.equal(out.tracks[0].segments.length,2)
+})
+
+test('Repetir emenda sons contínuos, espaça eventos e para no fim', () => {
+  const base = {total_duration_sec:100, sample_rate:48000}
+  const loop = {...clip, segment_id:'l', remix_mode:'Texture_Weave', timeline_start_sec:0, timeline_end_sec:20, segment_seed:7}
+  const three = repeatClip({...base,tracks:[{id:'t',segments:[loop]}]},'t','l',3)
+  assert.deepEqual(three.edl.tracks[0].segments.map(s=>s.timeline_start_sec),[0,16,32,48])
+  assert.equal(new Set(three.edl.tracks[0].segments.map(s=>s.segment_seed)).size,4)
+  // Som recriado inteiro estica num clipe só; evento repete com silêncio.
+  assert.deepEqual(repeatClip({...base,tracks:[{id:'t',segments:[loop]}]},'t','l',Infinity).edl.tracks[0].segments.map(s=>s.timeline_end_sec),[100])
+  const hit = {...clip, segment_id:'h', remix_mode:'OneShot_Event', timeline_start_sec:0, timeline_end_sec:10, source_start_sec:0, source_end_sec:10}
+  const hits = repeatClip({...base,tracks:[{id:'t',segments:[hit]}]},'t','h',Infinity,20).edl.tracks[0].segments
+  assert.deepEqual(hits.map(s=>s.timeline_start_sec),[0,30,60,90])
+  assert.throws(()=>repeatClip({...base,tracks:[{id:'t',segments:[{...loop,timeline_end_sec:100}]}]},'t','l',2),/Não há espaço/)
+})
+
+test('Duplicar camada cria ids novos e não vira segunda base', () => {
+  const {edl:out,id} = duplicateTrack({total_duration_sec:30,sample_rate:48000,tracks:[{id:'trk_rain_base',name:'Chuva',role:'base_ambience',segments:[clip]}]},'trk_rain_base')
+  assert.equal(out.tracks.length,2)
+  assert.equal(out.tracks[1].id,id)
+  assert.match(id,/^[a-z0-9_-]{2,40}$/)
+  assert.equal(out.tracks[1].role,'secondary_texture')
+  assert.notEqual(out.tracks[1].segments[0].segment_id,'a')
+  assert.equal(gainClip(clip,2).automation_points[0].gain_db,-6)
 })

@@ -459,17 +459,29 @@ pub fn level_loudness(
     probe_edl.headphone_binaural = None;
     let dur = edl.total_duration_sec as f64;
     let step = if dur > 7200.0 { 900.0 } else { (dur / 8.0).max(60.0) };
-    let mut mixer = crate::mixer::ChunkedMixer::new(&probe_edl, db_path, roots, cache_dir)?;
-    let mut probes: Vec<(f64, f64, f64)> = Vec::new();
-    let mut t = 20.0_f64.min(dur * 0.05);
-    while t < dur - 6.0 {
-        let fr = mixer.render_window(&probe_edl, t, 4.0, 1.0)?;
-        let q = crate::dsp::evaluate_qa(&fr, probe_edl.sample_rate, probe_edl.true_peak_max_dbtp);
-        if q.integrated_lufs.is_finite() && q.integrated_lufs > -70.0 {
-            probes.push((t + 2.0, q.integrated_lufs, q.phase_correlation));
-        }
-        t += step;
-    }
+    let first = 20.0_f64.min(dur * 0.05);
+    let times: Vec<f64> = (0..).map(|n| first + step * n as f64).take_while(|t| *t < dur - 6.0).collect();
+    // As janelas não dependem umas das outras: poucos mixers dividem a noite em blocos vizinhos,
+    // que usam as mesmas gravações. Quatro limitam a memória dos clipes abertos.
+    let (job, cache) = (crate::composition::current(), crate::director_cache::current());
+    let measure = |times: &[f64]| -> Result<Vec<(f64, f64, f64)>> {
+        let mut mixer = crate::mixer::ChunkedMixer::new(&probe_edl, db_path, roots, cache_dir)?;
+        times.iter().map(|&t| {
+            let fr = mixer.render_window(&probe_edl, t, 4.0, 1.0)?;
+            let q = crate::dsp::evaluate_qa(&fr, probe_edl.sample_rate, probe_edl.true_peak_max_dbtp);
+            Ok((t + 2.0, q.integrated_lufs, q.phase_correlation))
+        }).collect()
+    };
+    let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 4));
+    let blocks: Vec<Result<Vec<_>>> = std::thread::scope(|scope| {
+        let running: Vec<_> = times.chunks(times.len().div_ceil(workers).max(1)).map(|block| {
+            let (job, cache, measure) = (job.clone(), cache.clone(), &measure);
+            scope.spawn(move || crate::director_cache::scoped(cache, || crate::composition::scoped(job, || measure(block))))
+        }).collect();
+        running.into_iter().map(|worker| worker.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a medição de volume parou")))).collect()
+    });
+    let mut probes = blocks.into_iter().collect::<Result<Vec<_>>>()?.concat();
+    probes.retain(|probe| probe.1.is_finite() && probe.1 > -70.0);
     if probes.len() < 3 {
         edl.master_automation = None;
         return Ok(LevelingResult { summary: "Vídeo curto demais para nivelar.".into(), probes, max_correction_db: 0.0 });

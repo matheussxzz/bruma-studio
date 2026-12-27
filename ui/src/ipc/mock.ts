@@ -1,5 +1,8 @@
 import type {
   AiModels,
+  ScenePreview,
+  SurfaceRecording,
+  LayerSuggestion,
   SoundDescription,
   AiSessionStart,
   AiStatus,
@@ -804,6 +807,21 @@ let mockModels: AiModels = {
 const mockVersions = new Map<string, ProjectState>();
 
 export const mockApi = {
+  surface_recordings: async (surface: string): Promise<SurfaceRecording[]> => ["rain-" + surface + "-metal-loop-03.wav", "gentle-rain-" + surface + "-night-long-recording-stereo.wav"]
+    .map((filename, i) => ({ clip_id: filename, file: surface + "/" + filename, filename, category: surface, duration_sec: 45 + i * 400, used_in: i })),
+  suggest_layers: async (seen: string[], useAi: boolean): Promise<{ source: string; items: LayerSuggestion[] }> => ({ source: useAi ? "IA de demonstração" : "Bruma", items: [
+    { clip_id: "poca", filename: "rain-puddle-07.wav", name: "Gotas na poça", why: "Dá chão à cena: a água que já caiu também soa.", used_in: 0, per_hour: 0, level_db: -9, pan: -.3 },
+    { clip_id: "trovao", filename: "distant-thunder.wav", name: "Trovão distante", why: "Poucos por hora, bem longe: dá tamanho à tempestade.", used_in: 2, per_hour: 1.5, level_db: -6, pan: 0 },
+  ].filter(item => !seen.includes(item.clip_id)) }),
+  preview_layers: async (args: { title?: string; description: string }): Promise<ScenePreview> => ({
+    surface: args.description.match(/^Superfície da chuva: (\w+)/m)?.[1] ?? (/telhado/i.test(args.title ?? "") ? "telhado" : null),
+    included: ["chuva_suave", "trovao"], excluded: ["vento"],
+    layer_map: /\d\d:\d\d:\d\d a /.test(args.description) ? { camadas: [
+      { som: "a chuva fina bate no vidro lateral, à direita", tipo: "cama", distancia: "perto", inicio: "00:00:00", fim: "10:00:00" },
+      { som: "a água cai nas folhas das coníferas", tipo: "cama", distancia: "longe", inicio: "02:00:00", fim: "08:00:00" },
+      { som: "um trovão distante passa", tipo: "evento", distancia: "longe", inicio: "04:00:00", fim: "10:00:00" },
+    ] } : null,
+  }),
   get_settings: async (): Promise<Settings> => mockSettings,
   update_settings: async (args: {
     exportsDir?: string | null;

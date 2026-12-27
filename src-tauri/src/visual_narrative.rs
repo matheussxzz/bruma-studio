@@ -187,6 +187,7 @@ struct Layer {
     volume_db: f64,
     pan: f64,
     distancia: String,
+    #[serde(default)]
     automacao: Vec<LayerAutomation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     frequencia_eventos: Option<String>,
@@ -541,7 +542,7 @@ mod tests {
             "narrativa": [{"inicio":0,"fim":60,"texto":"As gotas engrossam perto da entrada.", "chuva":{"density":0.6,"intensity":0.55,"wetness":0.4,"distance":0.25}}],
             "mapa": {"posicao_ouvinte":"dentro da barraca", "camadas":[
                 {"id":"cama_1","tipo":"cama","som":"chuva em lona próxima","asset_id":"sfx_1",
-                 "inicio":"00:00:00","fim":"00:01:00","volume_db":-12,"pan":0,"distancia":"perto","automacao":[]}
+                 "inicio":"00:00:00","fim":"00:01:00","volume_db":-12,"pan":0,"distancia":"perto"}
             ]},
             "notas_mixagem": "O pingo fica abaixo da chuva."
         });

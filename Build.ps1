@@ -4,8 +4,9 @@ Set-Location $PSScriptRoot
 $versao=(Get-Content -Raw src-tauri/tauri.conf.json|ConvertFrom-Json).version
 if($versao -ne (Get-Content -Raw ui/package.json|ConvertFrom-Json).version -or !(Select-String -Path Cargo.toml -SimpleMatch ('version = "'+$versao+'"'))){throw 'Versões divergentes'}
 if(!$env:CARGO_TARGET_DIR){$env:CARGO_TARGET_DIR=Join-Path $PSScriptRoot 'target'}
-$lock=Get-Content -Raw ui/package-lock.json|ConvertFrom-Json -AsHashtable
-if($lock.version -ne $versao -or $lock.packages[''].version -ne $versao){throw 'Lockfile npm divergente'}
+# Node lê o lockfile: o ConvertFrom-Json do PowerShell 5.1 recusa a chave vazia dele.
+node -e "const l=require('./ui/package-lock.json'),v=process.argv[1];process.exit(l.version===v&&l.packages[''].version===v?0:1)" $versao
+if($LASTEXITCODE){throw 'Lockfile npm divergente'}
 if(!$SomentePacote){
  npm.cmd --prefix ui ci
  if($LASTEXITCODE){throw 'npm ci'}
@@ -27,12 +28,15 @@ Copy-Item "$bin/audion-studio-mcp.exe" "$dest/Bruma-MCP.exe" -Force
 Copy-Item "$bin/audion-studio-ai.exe" "$dest/Bruma Encoder.exe" -Force
 Copy-Item "$bin/audion-rain.exe" "$dest/Bruma-Chuva.exe" -Force
 Copy-Item Leia-me.txt $dest -Force
+# Quem integra lê este arquivo para saber se o programa instalado aceita o modo agente, sem executá-lo.
+$protocolo=[int][regex]::Match((Get-Content -Raw src-tauri/src/agente.rs),'const PROTOCOLO: u32 = (\d+);').Groups[1].Value
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot "$dest/bruma-agente.json"),(@{protocolo=$protocolo;versao=$versao;exe='Bruma Studio.exe';argumento='--agente';acoes=@('estado','criar','variar','ajustar','abrir','canal','exportar','acompanhar')}|ConvertTo-Json))
 Copy-Item $ffexe,"$Ffmpeg/LICENSE","$Ffmpeg/README.txt" "$dest/ffmpeg" -Force
-$nsis="$env:LOCALAPPDATA\tauri\NSIS\makensis.exe"
-if(!(Test-Path $nsis)){$nsis='makensis.exe'}
+$nsis=Get-ChildItem "$env:LOCALAPPDATA\tauri\NSIS*\makensis.exe" -ErrorAction SilentlyContinue|Select-Object -Last 1 -ExpandProperty FullName
+if(!$nsis){$nsis='makensis.exe'}
 & $nsis /V2 "/DVER=$versao" installer.nsi
 if($LASTEXITCODE){throw 'Instalador'}
-$files=@("$dest/Bruma Studio.exe","$dest/Bruma-MCP.exe","$dest/Bruma-Chuva.exe","$dest/Bruma Encoder.exe","$dest/Leia-me.txt","$dest/ffmpeg")
+$files=@("$dest/Bruma Studio.exe","$dest/Bruma-MCP.exe","$dest/Bruma-Chuva.exe","$dest/Bruma Encoder.exe","$dest/Leia-me.txt","$dest/bruma-agente.json","$dest/ffmpeg")
 $extras=Get-ChildItem -LiteralPath "$dest/ffmpeg" -Force | Where-Object Name -NotIn @('ffmpeg.exe','LICENSE','README.txt')
 if($extras){throw 'Há arquivos extras em out/2 - Programa portatil/ffmpeg. Use uma pasta de saída limpa.'}
 Compress-Archive -LiteralPath $files -DestinationPath "out/Bruma-Studio-v$versao-portatil.zip" -CompressionLevel Fastest -Force

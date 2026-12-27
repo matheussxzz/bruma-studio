@@ -2,6 +2,7 @@
 //! equipe multiagente nativa, chat composto inteligente e relatório de edição.
 
 pub mod designer;
+pub mod suggest;
 mod narrative;
 mod layer_request;
 pub use narrative::{NarrativeCheck, NarrativeCheckItem};
@@ -291,9 +292,9 @@ pub fn normalize_sensation(raw: &str) -> String {
 
 pub fn normalize_intensity(raw: &str) -> String {
     let n = util::normalize_text(raw);
-    if n.contains("suave") || n.contains("leve") || n.contains("frac") {
+    if n.contains("suave") || n.contains("leve") || n.contains("frac") || n.contains("debil") {
         "suave".into()
-    } else if n.contains("intens") || n.contains("fort") || n.contains("alta") {
+    } else if n.contains("intens") || n.contains("fort") || n.contains("fuert") || n.contains("alta") {
         "intensa".into()
     } else {
         "equilibrada".into()
@@ -459,79 +460,116 @@ pub fn build_sensation_profile(sensation: &str, intensity: &str) -> SensationPro
 const SIRENS: &[&str] = &["sirene", "sirenes", "siren", "sirens"];
 const OCEAN_WORDS: &[&str] = &["mar", "mares", "onda", "ondas", "ocean", "oceano", "praia", "sea", "waves", "beach", "seaside"];
 
-fn canonical_element_hits(span: &str) -> Vec<&'static str> {
+/// Elementos citados no texto. Palavras inteiras: "mata" não casa com "tomate" nem "raio" com "raiox".
+/// `negated`: o texto vem logo depois de uma negação, em que "água" ou "ondas" já bastam para
+/// recusar o elemento. Num texto positivo elas são ambíguas ("a água no vidro", "em ondas lentas").
+fn canonical_element_hits(span: &str, negated: bool) -> Vec<&'static str> {
+    let has = |words: &[&str]| creative::matches_keywords(span, words);
     let mut hits = Vec::new();
-    if span.contains("trovo")
-        || span.contains("trovao")
-        || span.contains("thunder")
-        || span.contains("relampago")
-        || span.contains("raio")
-    {
+    if has(&["trovao", "trovoes", "trovoada", "trovoadas", "relampago", "relampagos", "raio", "raios",
+        "thunder", "thunders", "thunderstorm", "lightning", "trueno", "truenos"])
+        || (negated && has(&["tempestade", "tormenta"])) {
         hits.push("trovao");
     }
-    if creative::matches_keywords(span, WIND_WORDS) {
+    if has(WIND_WORDS) {
         hits.push("vento");
     }
-    if span.contains("lareira") || span.contains("fogo") || span.contains("fire") || span.contains("fogueira") {
+    if has(&["lareira", "fogo", "fogueira", "fire", "fireplace", "campfire", "chimenea", "hoguera", "fuego"]) {
         hits.push("lareira");
     }
-    if span.contains("grilo") || span.contains("cricket") || span.contains("inseto") {
+    if has(&["grilo", "grilos", "cricket", "crickets", "inseto", "insetos", "grillo", "grillos"]) {
         hits.push("grilos");
     }
-    if span.contains("floresta")
-        || span.contains("mata")
-        || span.contains("bosque")
-        || span.contains("forest")
-        || span.contains("passaro")
-        || span.contains("natureza")
-    {
+    if has(&["floresta", "florestas", "mata", "bosque", "selva", "forest", "woods", "jungle", "passaro", "passaros", "natureza"]) {
         hits.push("floresta");
     }
-    if creative::matches_keywords(span, VEHICLE_KEYWORDS) {
+    if has(VEHICLE_KEYWORDS) {
         hits.push("carro");
     }
-    if creative::matches_keywords(span, SIRENS) {
+    if has(SIRENS) {
         hits.push("sirene");
     }
-    if span.contains("chuva forte")
-        || span.contains("chuva pesada")
-        || span.contains("chuva intensa")
-        || span.contains("heavy rain")
-        || span.contains("aguaceiro")
-        || span.contains("torrencial")
-        || span.contains("tempestade")
-    {
+    if has(&["chuva forte", "chuva pesada", "chuva intensa", "chuva densa", "heavy rain", "lluvia fuerte", "lluvia intensa",
+        "aguaceiro", "aguacero", "torrencial"]) || (!negated && has(&["tempestade", "tormenta", "temporal"])) {
         hits.push("chuva_forte");
     }
-    if span.contains("agua")
-        || span.contains("riacho")
-        || span.contains("stream")
-        || span.contains("creek")
-        || span.contains("cachoeira")
-        || span.contains("corrego")
-    {
+    if has(&["riacho", "riachos", "corrego", "cachoeira", "cascata", "stream", "creek", "brook", "waterfall", "arroyo", "cascada"])
+        || (negated && has(&["agua", "water"])) {
         hits.push("agua");
     }
-    if creative::matches_keywords(span, OCEAN_WORDS) {
+    if has(&["mar", "oceano", "praia", "litoral", "ocean", "sea", "seaside", "beach", "playa", "ondas do mar"])
+        || (negated && has(OCEAN_WORDS)) {
         hits.push("mar");
     }
-    if span.contains("abafar")
-        || span.contains("abafado")
-        || span.contains("oclusao")
-        || span.contains("vidro")
-        || span.contains("janela")
-    {
+    if has(&["abafar", "abafado", "oclusao", "vidro", "janela", "ventana"]) {
         hits.push("abafar");
     }
     hits
+}
+
+/// Palavras que podem vir entre a negação e o elemento recusado ("sem nenhum som de carro").
+const NEGATION_FILLERS: &[&str] = &["+", "sem", "sin", "without", "de", "do", "da", "dos", "das", "o", "a", "os", "as", "um", "uma", "el", "la", "los", "las",
+    "som", "sons", "sonido", "sonidos", "ruido", "ruidos", "barulho", "barulhos", "qualquer", "nenhum", "nenhuma", "ningun",
+    "muito", "muita", "mais", "any", "the", "sound", "sounds", "of", "camada", "camadas", "efeito", "efeitos", "gravacao", "gravacoes"];
+
+/// Elementos recusados logo depois de uma negação. Só conta o que é negado de fato: em "sem
+/// encobrir a água" ou "sem interromper o ruído da mata" a negação recai sobre o verbo, e em
+/// "nenhum trovão pode soar perto" sobre a distância; o elemento continua na cena.
+fn negated_elements(span: &str) -> Vec<&'static str> {
+    let list = [" ou ", " e ", " nem ", " ni ", " y ", " or ", " and "].iter().fold(span.to_owned(), |text, joint| text.replace(joint, ",+ "));
+    let mut hits = Vec::new();
+    for (index, item) in list.split(',').enumerate() {
+        let words: Vec<&str> = item.split_whitespace().collect();
+        // Depois da primeira vírgula só segue sendo lista enquanto os itens forem curtos.
+        if index > 0 && words.len() > 4 && !item.contains(" deve") {
+            break;
+        }
+        let words: Vec<&str> = words.into_iter().skip_while(|word| NEGATION_FILLERS.contains(word)).collect();
+        // Um verbo na frente ("elevar", "encobrir") recebe a negação no lugar do elemento.
+        let head = words.iter().take(3).copied().collect::<Vec<_>>().join(" ");
+        let first = words.first().copied().unwrap_or("");
+        let found = canonical_element_hits(&head, true);
+        let leads = !canonical_element_hits(first, true).is_empty()
+            || found == ["chuva_forte"] && matches!(first, "chuva" | "heavy" | "lluvia")
+            || matches!(first, "rajada" | "rajadas" | "passagem" | "canto" | "cantos" | "estrondo" | "estrondos");
+        let only_qualified = found == ["trovao"] && creative::matches_keywords(item, &["perto", "proximo", "proximos", "alto", "altos", "fortes", "secos",
+            "acima", "repente", "brusco", "bruscos", "assustador", "assustadores", "cerca", "loud", "close"]);
+        if !leads || only_qualified {
+            continue;
+        }
+        // "sem trovões, chuva forte e constante": a chuva depois da vírgula é um pedido.
+        let joined = index == 0 || item.starts_with('+') || item.contains("sem ");
+        for element in found {
+            if (element != "chuva_forte" || joined) && !hits.contains(&element) {
+                hits.push(element);
+            }
+        }
+    }
+    hits
+}
+
+/// Tira do texto a sugestão de rodízio do canal ("Variar as tomadas mais frequentes de chuva com
+/// trovoada"): são nomes de pastas do acervo, não sons pedidos para a cena.
+pub(crate) fn without_channel_habits(norm: &str) -> String {
+    const HABIT: &str = "variar as tomadas mais frequentes de ";
+    let mut out = norm.to_owned();
+    while let Some(start) = out.find(HABIT) {
+        let end = out[start..].find(['.', '\n']).map_or(out.len(), |offset| start + offset);
+        out.replace_range(start..end, "");
+    }
+    out
 }
 
 pub(crate) fn parse_exclusions_and_inclusions(norm: &str) -> (Vec<String>, Vec<String>) {
     // Extrai cláusulas negativas a partir de gatilhos ("sem ", "nao quero ", "evite ", etc.)
     let triggers = [
         "sem ",
+        "sin ",
+        "without ",
         "nao quero ",
+        "no quiero ",
         "nao ha ",
+        "no hay ",
         "nao tem ",
         "nao existe ",
         "nao existem ",
@@ -542,15 +580,19 @@ pub(crate) fn parse_exclusions_and_inclusions(norm: &str) -> (Vec<String>, Vec<S
         "nao incluir ",
         "nao inclua ",
         "evite ",
+        "evitar ",
         "zero ",
         "nenhum ",
         "nenhuma ",
+        "ningun ",
     ];
     let terminators = [
-        '.', ';', '!', '?', '(', '\n',
+        '.', ';', ':', '!', '?', '(', '\n',
     ];
-    let word_stops = [" mas ", " com ", " apenas ", " somente ", " para ", " quero ", " que "];
+    let word_stops = [" mas ", " com ", " apenas ", " somente ", " para ", " quero ", " que ", " pero ", " con ", " but ", " with ", " porque "];
 
+    let norm = without_channel_habits(norm);
+    let norm = norm.as_str();
     let mut excluded: Vec<String> = Vec::new();
     let mut neg_ranges: Vec<(usize, usize)> = Vec::new();
 
@@ -559,8 +601,10 @@ pub(crate) fn parse_exclusions_and_inclusions(norm: &str) -> (Vec<String>, Vec<S
         while let Some(rel_idx) = norm[search_from..].find(trig) {
             let start = search_from + rel_idx;
             let body_start = start + trig.len();
-            if norm[..start].chars().next_back().is_some_and(char::is_alphanumeric) {
-                search_from = body_start;
+            search_from = body_start;
+            // "quase nenhum trovão" ainda tem trovão.
+            if norm[..start].chars().next_back().is_some_and(char::is_alphanumeric)
+                || norm[..start].trim_end().ends_with("quase") || norm[..start].trim_end().ends_with("casi") {
                 continue;
             }
             let tail = &norm[body_start..];
@@ -573,18 +617,18 @@ pub(crate) fn parse_exclusions_and_inclusions(norm: &str) -> (Vec<String>, Vec<S
                     end_rel = end_rel.min(p);
                 }
             }
-            // Se houver outro gatilho mais adiante antes do fim, paramos antes ou cobrimos tudo
-            let span = &norm[body_start..body_start + end_rel];
-            for el in canonical_element_hits(span) {
+            let hits = negated_elements(&norm[body_start..body_start + end_rel]);
+            // Sem elemento recusado, a frase continua valendo como descrição da cena.
+            if hits.is_empty() {
+                continue;
+            }
+            for el in hits {
                 if !excluded.contains(&el.to_string()) {
                     excluded.push(el.to_string());
                 }
             }
             neg_ranges.push((start, body_start + end_rel));
-            search_from = (body_start + end_rel).max(start + 1);
-            if search_from >= norm.len() {
-                break;
-            }
+            search_from = body_start + end_rel;
         }
     }
 
@@ -604,14 +648,10 @@ pub(crate) fn parse_exclusions_and_inclusions(norm: &str) -> (Vec<String>, Vec<S
     }
 
     let mut included: Vec<String> = Vec::new();
-    if positive.contains("chuva")
-        || positive.contains("rain")
-        || positive.contains("chuvisco")
-        || positive.contains("garoa")
-    {
+    if creative::matches_keywords(&positive, &["chuva", "chuvas", "chuvisco", "garoa", "rain", "raining", "rainy", "rainfall", "lluvia", "llovizna"]) {
         included.push("chuva_suave".into());
     }
-    for el in canonical_element_hits(&positive) {
+    for el in canonical_element_hits(&positive, false) {
         if el == "abafar" {
             continue;
         }
@@ -619,11 +659,10 @@ pub(crate) fn parse_exclusions_and_inclusions(norm: &str) -> (Vec<String>, Vec<S
             included.push(el.to_string());
         }
     }
-    if (positive.contains("telhado") || positive.contains("roof")) && !included.iter().any(|s| s == "telhado") {
+    if creative::matches_keywords(&positive, &["telhado", "telhados", "roof", "rooftop", "techo", "tejado"]) {
         included.push("telhado".into());
     }
-    if creative::matches_keywords(&positive, &["barraca", "barracas", "tent", "tents"])
-        && !included.iter().any(|s| s == "barraca") {
+    if creative::matches_keywords(&positive, &["barraca", "barracas", "tent", "tents", "carpa"]) {
         included.push("barraca".into());
     }
     if included.is_empty() {
@@ -631,6 +670,29 @@ pub(crate) fn parse_exclusions_and_inclusions(norm: &str) -> (Vec<String>, Vec<S
     }
 
     (included, excluded)
+}
+
+/// Onde o ouvinte está, segundo um texto: `None` quando ele não diz.
+fn environment_of(norm: &str) -> Option<&'static str> {
+    let has = |words: &[&str]| creative::matches_keywords(norm, words);
+    // O entorno pode estar ao ar livre enquanto o ouvinte permanece sob a lona.
+    if has(&["dentro de uma barraca", "dentro da barraca", "dentro de sua barraca", "no interior da barraca",
+        "sob a lona da barraca", "inside the tent", "inside a tent"]) {
+        Some("sheltered")
+    } else if has(&["ar livre", "aire libre", "campo aberto", "ceu aberto", "sem janela", "sem vidro", "sem abafar", "outdoor", "outdoors"]) {
+        Some("outdoor")
+    } else if has(&["telhado", "telhas", "zinco", "roof", "rooftop", "techo", "tejado"]) && !has(&["janela", "window", "windows", "ventana", "vidro"]) {
+        // "no telhado de metal da cabana": quem recebe a chuva é o telhado, não a cabana.
+        Some("sheltered")
+    } else if has(&["janela", "window", "windows", "ventana", "vidro", "cabana", "cabin", "quarto", "habitacion", "sala", "interior"]) {
+        Some("indoor")
+    } else if has(&["telhado", "roof", "rooftop", "techo", "tejado", "barraca", "tent", "carpa", "lona", "camping", "carro", "car", "coche"]) {
+        Some("sheltered")
+    } else if has(&["rua", "asfalto", "calcada", "estrada", "calle", "street", "riacho", "arroyo", "praia", "jardim", "caverna", "cueva"]) {
+        Some("outdoor")
+    } else {
+        None
+    }
 }
 
 /// Analisa imagem + título + descrição + sensação + intensidade e produz um `ScenePlan` completo.
@@ -724,45 +786,26 @@ pub fn analyze_scene_brief(
     let norm = util::normalize_text(&combined_text);
     let (mut included_elements, excluded_elements) = parse_exclusions_and_inclusions(&norm);
 
-    let is_negated_enclosure = norm.contains("ao ar livre")
-        || norm.contains("ar livre")
-        || norm.contains("sem janela")
-        || norm.contains("sem vidro")
-        || norm.contains("sem abafar")
-        || norm.contains("aberto")
-        || norm.contains("outdoor")
-        || excluded_elements.iter().any(|e| e == "abafar");
-
-    let has_indoor_kw = norm.contains("janela")
-        || norm.contains("window")
-        || norm.contains("vidro")
-        || norm.contains("cabana")
-        || norm.contains("cabin")
-        || norm.contains("quarto")
-        || norm.contains("sala")
-        || norm.contains("interior");
-    let has_sheltered_kw = norm.contains("telhado")
-        || norm.contains("roof")
-        || norm.contains("barraca")
-        || norm.contains("tent")
-        || norm.contains("camping")
-        || norm.contains("carro");
-
-    // O entorno pode estar ao ar livre enquanto o ouvinte permanece sob a lona.
-    let listener_in_tent = ["dentro de uma barraca", "dentro da barraca", "dentro de sua barraca",
-        "no interior da barraca", "sob a lona da barraca", "inside the tent", "inside a tent"]
-        .iter().any(|phrase| norm.contains(phrase));
-    let environment_mode = if listener_in_tent {
-        "sheltered".to_string()
-    } else if is_negated_enclosure {
-        "outdoor".to_string()
-    } else if has_indoor_kw {
-        "indoor".to_string()
-    } else if has_sheltered_kw {
-        "sheltered".to_string()
+    // O título manda: "vidro do carro" não vira ar livre porque o texto cita um "espaço aberto lá
+    // fora". Sem pista no título vale O LUGAR (os dois primeiros parágrafos) e, por fim, o texto todo.
+    let title_norm = util::normalize_text(title.unwrap_or(""));
+    let place_norm = util::normalize_text(&description.unwrap_or("").split("\n\n").take(2).collect::<Vec<_>>().join(". "));
+    let place = environment_of(&place_norm);
+    let listener_in_tent = [&place_norm, &norm].iter().any(|text| creative::matches_keywords(text, &["dentro de uma barraca",
+        "dentro da barraca", "dentro de sua barraca", "no interior da barraca", "sob a lona da barraca", "inside the tent", "inside a tent"]));
+    // "À janela com chuva no telhado": quem recebe a chuva é o telhado.
+    let sheltered_title = narrative::surface_in(title.unwrap_or("")).is_some_and(|surface| surface.environment == "sheltered");
+    let environment_mode = if let Some(surface) = narrative::chosen_surface(description.unwrap_or("")) {
+        surface.environment
+    } else if listener_in_tent {
+        "sheltered"
+    } else if excluded_elements.iter().any(|e| e == "abafar") {
+        "outdoor"
+    } else if sheltered_title {
+        "sheltered"
     } else {
-        "outdoor".to_string()
-    };
+        environment_of(&title_norm).or(place).or_else(|| environment_of(&norm)).unwrap_or("outdoor")
+    }.to_string();
 
     let has_forest = included_elements.iter().any(|e| e == "floresta" || e == "grilos")
         || (!excluded_elements.iter().any(|e| e == "floresta") && forest > 0.30);
@@ -785,6 +828,8 @@ pub fn analyze_scene_brief(
     let has_calm = norm.contains("acalm") || norm.contains("ansied") || norm.contains("asmr");
     let has_relax = norm.contains("relax") || norm.contains("aconcheg");
     let has_sleep = norm.contains("sono")
+        || norm.contains("duerm")
+        || norm.contains("noche")
         || norm.contains("dormir")
         || norm.contains("sleep")
         || norm.contains("noite")
@@ -954,7 +999,18 @@ pub fn analyze_image(image_path: Option<&str>, title: Option<&str>) -> ImageAnal
     }
 }
 
+/// Cria o projeto e o torna o ativo da janela e do MCP.
 pub fn create_project(
+    paths: &AppPaths, title: &str, description: Option<&str>, sensation: Option<&str>, intensity: Option<&str>,
+    image_path: Option<&str>, duration_sec: u64, style_preset: Option<&str>,
+) -> Result<ProjectInfo> {
+    let info = create_project_bundle(paths, title, description, sensation, intensity, image_path, duration_sec, style_preset)?;
+    set_active_project(paths, &info)?;
+    Ok(info)
+}
+
+/// Cria o projeto sem trocar o que está aberto (modo agente, que roda ao lado da janela).
+pub fn create_project_bundle(
     paths: &AppPaths,
     title: &str,
     description: Option<&str>,
@@ -1062,7 +1118,6 @@ pub fn create_project(
         &bundle.join("manifest.json"),
         serde_json::to_string_pretty(&info)?.as_bytes(),
     )?;
-    set_active_project(paths, &info)?;
     Ok(info)
 }
 
@@ -1310,6 +1365,24 @@ pub fn load_project_state(paths: &AppPaths, bundle: &Path) -> Result<ProjectStat
     })
 }
 
+/// Troca o volume rápido da indexação pelo da análise completa, quando há uma.
+fn use_measured_loudness(clip: &mut CatalogEntry, analyses: &HashMap<String, ClipDetailedAnalysis>) {
+    if let Some(measured) = analyses.get(&clip.clip_id) {
+        clip.integrated_lufs = measured.integrated_lufs;
+    }
+}
+
+/// Analisa várias gravações ao mesmo tempo. As já analisadas vêm do banco; as que falham ficam de fora.
+fn analyze_clips(paths: &AppPaths, roots: &[String], ids: &HashSet<String>) -> Result<HashMap<String, ClipDetailedAnalysis>> {
+    let (job, cache) = (crate::composition::current(), crate::director_cache::current());
+    let found = ids.par_iter().filter_map(|id| crate::director_cache::scoped(cache.clone(), || crate::composition::scoped(job.clone(), || {
+        crate::composition::check().ok()?;
+        Some((id.clone(), analysis::analyze_clip_detailed(&paths.catalog_db, roots, id).ok()?))
+    }))).collect();
+    crate::composition::check()?;
+    Ok(found)
+}
+
 /// Pré-aquece proxies WAV SSD (`vault-cache/proxy_v3/<clip_id>.wav`) e picos reais (`vault-cache/peaks/<clip_id>.json`).
 pub fn prewarm_edl_cache(paths: &AppPaths, roots: &[String], edl: &Edl) {
     let mut unique: HashMap<String, (PathBuf, f64)> = HashMap::new();
@@ -1391,9 +1464,9 @@ pub(crate) fn entry_matches_exclusion(entry: &CatalogEntry, excluded: &[String])
 }
 
 const VEHICLE_KEYWORDS: &[&str] = &[
-    "carro", "carros", "automovel", "automoveis", "car", "cars", "vehicle", "veiculo",
+    "carro", "carros", "automovel", "automoveis", "car", "cars", "vehicle", "vehicles", "veiculo", "veiculos",
     "windshield", "windscreen", "windshi", "windshie", "parabrisa", "para brisa", "driving",
-    "traffic", "trafego", "transito", "highway",
+    "traffic", "trafego", "transito", "highway", "coche", "coches",
 ];
 
 pub(crate) fn recording_matches_exclusion(category: &str, filename: &str, tags: &str, excluded: &[String]) -> bool {
@@ -1402,7 +1475,9 @@ pub(crate) fn recording_matches_exclusion(category: &str, filename: &str, tags: 
     let hay = format!("{identity} {}", util::normalize_text(tags));
     for ex in excluded {
         let hit = match ex.as_str() {
-            "trovao" => hay.contains("trovo") || hay.contains("trovao") || hay.contains("thunder"),
+            "trovao" => hay.contains("trovo") || hay.contains("trovao")
+                // O acervo corta nomes longos: "distant-thunde.wav", "rain-and-thun.wav".
+                || hay.contains("thunde") || creative::matches_keywords(&identity, &["thun"]),
             "vento" => creative::matches_keywords(&identity, WIND_WORDS),
             "lareira" => hay.contains("lareira") || hay.contains("fire") || hay.contains("fogo") || hay.contains("fogueira"),
             "carro" => creative::matches_keywords(&hay, VEHICLE_KEYWORDS),
@@ -1937,6 +2012,8 @@ fn base_partner_chain(
     let hash_of = |clip: &CatalogEntry| hashes.get(&clip.clip_id).cloned().unwrap_or_else(|| clip.clip_id.clone());
     let mut seen: HashSet<String> = used.iter().filter_map(|id| hashes.get(id).cloned()).collect();
     seen.insert(hash_of(primary));
+    // O mesmo som em mp3 e wav tem hashes diferentes: vale também o nome.
+    let mut sounds = HashSet::from([util::sound_key(&primary.filename)]);
     let centroid = primary.spectral_centroid_hz;
     let timbre_gap = |clip: &CatalogEntry| {
         if centroid > 1.0 && clip.spectral_centroid_hz > 1.0 {
@@ -1971,7 +2048,7 @@ fn base_partner_chain(
         if chosen.len() >= max_partners || have >= needed_sec {
             break;
         }
-        if !seen.insert(hash_of(clip)) {
+        if !seen.insert(hash_of(clip)) || !sounds.insert(util::sound_key(&clip.filename)) {
             continue;
         }
         have += usable_seconds(clip);
@@ -2084,7 +2161,7 @@ where
     F: Fn(),
 {
     let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0)))
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &[])))
 }
 
 /// Máximo de "takes" que o Auditor de Originalidade pode pedir ao Diretor.
@@ -2113,7 +2190,7 @@ where
     F: Fn(),
 {
     let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0)))
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &[])))
 }
 
 /// Gera uma variação inédita: troca a seed do projeto e roda a equipe de novo.
@@ -2123,7 +2200,7 @@ where
 {
     reseed_project(bundle)?;
     let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0)))
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &[])))
 }
 
 fn run_team_attempt<F>(
@@ -2132,6 +2209,7 @@ fn run_team_attempt<F>(
     bundle: &Path,
     on_update: &F,
     variation: u32,
+    avoid: &[String],
 ) -> Result<ProjectState>
 where
     F: Fn(),
@@ -2179,10 +2257,16 @@ where
     let mut profile = build_sensation_profile(&sensation, &intensity);
     let mut digest = creative::review_history(&paths.catalog_db, Some(&info.project_id), 40)?;
     crate::memory::enrich(paths,&info.project_id,&mut digest.clip_usage)?;
+    // Gravações que reprovaram os takes anteriores vão para o fim de todas as filas.
+    for id in avoid {
+        *digest.clip_usage.entry(id.clone()).or_default() += 100;
+        *digest.clip_weight.entry(id.clone()).or_default() += narrative::REJECTED_WEIGHT;
+    }
     // Uma nova versão já procura outras fontes no primeiro passe.
     // O contador de tentativas do auditor permanece independente.
     let take = variation.saturating_add(info.variation_number.unwrap_or(1).saturating_sub(1));
-    let designer = saved_designer.map(|saved| saved.resolve(paths, roots, &plan, info.duration_sec, &digest, &mut rng, take)).transpose()?;
+    let mut designer = saved_designer.map(|saved| saved.resolve(paths, roots, &plan, info.duration_sec,
+        &format!("{}\n{}", info.title, info.description.as_deref().unwrap_or("")), &digest, &mut rng, take)).transpose()?;
     if designer.as_ref().is_some_and(designer::Prepared::has_tent_surface) {
         plan.suggested_occlusion_pct = 0.0;
     }
@@ -2297,11 +2381,11 @@ where
 
     // 2. Curador de Acervo (consulta SQLite honrando inclusões, exclusões e multi-clipe)
     let mut used_ids: HashSet<String> = HashSet::new();
-    let norm_brief = util::normalize_text(&format!(
+    let norm_brief = without_channel_habits(&util::normalize_text(&format!(
         "{}. {}",
         info.title,
         info.description.as_deref().unwrap_or("")
-    ));
+    )));
 
     // O curador automático não deve importar uma sirene como parte de uma
     // chuva "heavy rain". As gravações obrigatórias do usuário já foram resolvidas.
@@ -2312,15 +2396,14 @@ where
         automatic_exclusions.push("sirene".to_owned());
     }
     let excluded = &automatic_exclusions;
-    let base_query_root = if plan.included_elements.iter().any(|e| e == "barraca") || norm_brief.contains("barraca") {
-        "barraca tent chuva"
-    } else if plan.included_elements.iter().any(|e| e == "telhado") || norm_brief.contains("telhado") {
-        "telhado roof chuva"
-    } else if plan.environment_mode == "indoor" {
-        "janela window chuva fraca"
-    } else {
-        "chuva fraca rain light drizzle"
-    };
+    let surface = narrative::rain_surface(&info.title, info.description.as_deref().unwrap_or(""))
+        // Dentro de uma cabana sem janela citada, o que se ouve é o telhado.
+        .or_else(|| narrative::surface_in(if plan.environment_mode != "indoor" { "" }
+            else if creative::matches_keywords(&norm_brief, &["cabana", "cabin", "chale"]) { "telhado" } else { "janela" }));
+    let base_query_root = surface.map_or("chuva fraca rain light drizzle", |surface| surface.query);
+    let other_surface = |clip: &CatalogEntry| surface.is_some_and(|wanted| narrative::wrong_surface(wanted, clip)
+        // Pastas de mata guardam gravações sem chuva, que não servem de base.
+        || matches!(wanted.id, "folhas" | "aberta") && !narrative::names_rain(clip));
     let flavor = ["", " constante steady", " natural ambiente", " suave soft gentle"]
         [(brief.search_flavor as usize) % 4];
     let base_query_owned = format!("{}{}", base_query_root, flavor);
@@ -2349,21 +2432,22 @@ where
             && designer.as_ref().is_none_or(|plan| plan.allows_automatic_texture(c))
             && creative::matches_keywords(&hay, &["chuva", "rain", "raining", "drizzle"])
             && !narrative::brings_foreign_element(&scene_elements, c)
-            && !creative::matches_keywords(&hay, &["trovao", "trovoada", "thunder", "storm"])
+            && !other_surface(c)
+            && !creative::matches_keywords(&hay, &["trovao", "trovoada", "thunder", "thunde", "thun", "storm"])
     })
     .collect();
-    let perspective: &[&str] = match base_query_root {
-        "barraca tent chuva" => &["barraca", "tent"],
-        "telhado roof chuva" => &["telhado", "roof"],
-        "janela window chuva fraca" => &["janela", "window", "vidro", "glass"],
-        _ => &[],
-    };
+    let perspective: &[&str] = surface.map_or(&[], |surface| surface.files);
     let matches_perspective = |item: &CatalogEntry| {
         let hay = util::normalize_text(&format!("{} {} {}", item.category, item.filename, item.tags.join(" ")));
-        creative::matches_keywords(&hay, perspective) && !entry_matches_exclusion(item, excluded)
+        creative::matches_keywords(&hay, perspective) && !entry_matches_exclusion(item, excluded) && !other_surface(item)
     };
     if !perspective.is_empty() && base_pool.iter().any(matches_perspective) {
         base_pool.retain(matches_perspective);
+    } else if let Some(wanted) = surface.filter(|surface| !surface.files.is_empty()) {
+        emit("curador", "curation", format!("O acervo não tem gravação utilizável de chuva em {}. A base usa a chuva mais próxima.", wanted.id), 16.0);
+    }
+    if base_pool.iter().any(|item| !other_surface(item)) {
+        base_pool.retain(|item| !other_surface(item));
     }
     // Sem perspectiva definida, uma gravação de barraca ou de dentro do carro só serve
     // de base se a cena falar dela ("chuva forte" casava com "hard rain falling tent").
@@ -2488,6 +2572,7 @@ where
         let extra = available.saturating_sub(reserve);
         h_pool.retain(|clip| !used_ids.contains(&clip.clip_id)
             && !narrative::brings_foreign_element(&scene_elements, clip)
+            && !other_surface(clip)
             && designer.as_ref().is_none_or(|plan| plan.allows_automatic_texture(clip))
             && (extra > 0 || !rain_pool.iter().any(|c| c.clip_id == clip.clip_id)));
         let picked = pick_ranked_clips(
@@ -2543,7 +2628,7 @@ where
             used_ids.insert(c.clip_id.clone());
         }
         nature_clips.extend(picked);
-    } else if allow_forest && (!want_fire || plan.included_elements.iter().any(|e| e == "floresta" || e == "grilos")) {
+    } else if allow_forest && plan.included_elements.iter().any(|e| e == "floresta" || e == "grilos") {
         let n_pool = catalog::search_library(&paths.catalog_db, "floresta natureza grilos forest nature", &[], Some(10.0), None, 16)?;
         let picked = pick_ranked_clips(&n_pool, &used_ids, excluded, 1, &mut rng, &digest.clip_usage);
         for c in &picked {
@@ -2552,8 +2637,11 @@ where
         nature_clips.extend(picked);
     }
 
-    // Camada 4: Vento dinâmico (estritamente bloqueado se "vento" em excluded_elements)
-    let wind_clips = if !excluded.iter().any(|e| e == "vento") {
+    // Camada 4: Vento, só quando a cena o cita ou o ouvinte está ao ar livre (nunca se "vento" foi excluído).
+    // Dentro de um carro ou de um quarto ele tocava em todo vídeo sem a cena pedir.
+    let wants_wind = plan.environment_mode == "outdoor" || profile.id == "tempestade"
+        || plan.included_elements.iter().any(|e| e == "vento");
+    let wind_clips = if wants_wind && !excluded.iter().any(|e| e == "vento") {
         let w_pool: Vec<CatalogEntry> =
             catalog::search_library(&paths.catalog_db, "vento wind breeze", &[], Some(10.0), None, 24)?
                 .into_iter()
@@ -2571,16 +2659,21 @@ where
         Vec::new()
     };
 
-    // Camada 5: Trovões espaciais (bloqueado se "trovao" excluído OU sensação suprime trovões)
-    let thunder_pool = if !excluded.iter().any(|e| e == "trovao") && !profile.suppress_thunder {
-        let raw_t = catalog::search_library(
+    // Camada 5: Trovões espaciais. Sensações calmas não os colocam por conta própria, mas o trovão
+    // que o título ou a narrativa pede entra, mais raro e mais baixo.
+    let asked_thunder = plan.included_elements.iter().any(|e| e == "trovao");
+    let thunder_pool = if !excluded.iter().any(|e| e == "trovao") && brief.thunder_density > 0.0
+        && (asked_thunder || !profile.suppress_thunder) {
+        let mut raw_t = catalog::search_library(
             &paths.catalog_db,
             "trovoada thunder trovoes",
             &[],
             Some(3.0),
             Some(60.0),
-            18,
+            48,
         )?;
+        // Rodízio: os menos tocados nos vídeos anteriores primeiro (a ordem da busca desempata).
+        raw_t.sort_by_key(|c| digest.clip_usage.get(&c.clip_id).copied().unwrap_or(0));
         raw_t
             .into_iter()
             .filter(|c| !entry_matches_exclusion(c, excluded))
@@ -2590,21 +2683,20 @@ where
     };
 
     // Análise completa (full-clip em blocos de 2s, clean_zones e 4 bandas espectrais)
-    let mut analyses: HashMap<String, ClipDetailedAnalysis> = HashMap::new();
-    for c in base_clips
+    let analyzed: HashSet<String> = base_clips
         .iter()
         .chain(replacement.iter().map(|(_, clip)| clip)).chain(heavy_clips.iter())
         .chain(supporting_rain.iter())
         .chain(nature_clips.iter())
         .chain(wind_clips.iter())
-    {
-        crate::composition::check()?;
-        if !analyses.contains_key(&c.clip_id) {
-            if let Ok(ana) = analysis::analyze_clip_detailed(&paths.catalog_db, roots, &c.clip_id) {
-                analyses.insert(c.clip_id.clone(), ana);
-            }
-        }
-    }
+        .map(|c| c.clip_id.clone())
+        .collect();
+    let mut analyses = analyze_clips(paths, roots, &analyzed)?;
+    // O volume do catálogo é a medida rápida da indexação e erra vários dB. Vale o da análise.
+    let (mut heavy_clips, mut supporting_rain, mut nature_clips, mut wind_clips, mut replacement) =
+        (heavy_clips, supporting_rain, nature_clips, wind_clips, replacement);
+    base_clips.iter_mut().chain(&mut heavy_clips).chain(&mut supporting_rain).chain(&mut nature_clips).chain(&mut wind_clips)
+        .chain(replacement.iter_mut().map(|(_, clip)| clip)).for_each(|clip| use_measured_loudness(clip, &analyses));
     let primary_ana = analyses.get(&base_clips[0].clip_id).cloned();
 
     crate::composition::check()?;
@@ -2643,12 +2735,7 @@ where
     let mut tracks = Vec::new();
 
     // Faixa 1: Base Ambience (progressão multi-clipe através dos atos fisiológicos)
-    let base_name = match plan.environment_mode.as_str() {
-        "indoor" => "Chuva na Janela (Base)",
-        "sheltered" if norm_brief.contains("barraca") => "Chuva na Barraca (Base)",
-        "sheltered" => "Chuva no Telhado (Base)",
-        _ => "Chuva Natural (Base)",
-    };
+    let base_name = surface.map_or("Chuva Natural (Base)", |surface| surface.track);
     let base_profile = split_acts(&profile, base_clips.len());
     // Sem blocos para todas (ex.: ato único de indução), as sobras não entram.
     base_clips.truncate(base_profile.act_fractions.len().max(1));
@@ -2695,12 +2782,15 @@ where
         segments: base_segs,
     });
 
+    // Níveis e lados próprios deste vídeo, sempre abaixo da base.
+    let (body_gain, fill_gain) = (rng.gen_range(-8.0..=-5.0), rng.gen_range(-12.0..=-8.5));
+    let body_pan = rng.gen_range(0.03..=0.12) * if rng.gen::<bool>() { 1.0 } else { -1.0 };
     for (index, clip) in supporting_rain.iter().enumerate() {
         let is_body = needs_body && index == 0;
         let (prefix, name, start, gain, pan, seed) = if is_body {
-            ("body", "Corpo da Chuva", 0.0, -6.0, 0.04, 410)
+            ("body", "Corpo da Chuva", 0.0, body_gain, body_pan, 410)
         } else {
-            ("fill", "Preenchimento de Chuva", 7.0, -10.0, -0.12, 470)
+            ("fill", "Preenchimento de Chuva", 7.0, fill_gain, -2.0 * body_pan, 470)
         };
         tracks.push(Track {
             id: format!("trk_rain_{prefix}"),
@@ -2871,15 +2961,28 @@ where
         let base_count = if profile.id == "tempestade" {
             (raw_count.round() as usize).clamp(3, 26)
         } else {
-            (raw_count.round() as usize).clamp(1, 12)
+            (raw_count.round() as usize).clamp(1, if profile.suppress_thunder { 5 } else { 12 })
         };
+        let mut previous = usize::MAX;
         let avg_gap = (total_dur * 0.84) / base_count as f64;
         for i in 0..base_count {
             if cursor >= total_dur - 45.0 {
                 break;
             }
-            let tc = &thunder_pool[thunder_rng.gen_range(0..thunder_pool.len().min(8))];
+            // Nunca o mesmo trovão duas vezes seguidas.
+            let choices = thunder_pool.len().min(8);
+            let mut pick = thunder_rng.gen_range(0..choices);
+            if pick == previous { pick = (pick + 1) % choices; }
+            previous = pick;
+            let tc = &thunder_pool[pick];
             let clip_len = tc.duration_sec.min(34.0).max(0.5);
+            let end = (cursor + clip_len).min(total_dur - 2.0);
+            // Trovão cortado antes do fim some aos poucos, sem parar no meio do ronco.
+            let tail = (tc.duration_sec > clip_len + 0.1).then(|| vec![
+                AutomationPoint { time_sec: cursor, gain_db: 0.0 },
+                AutomationPoint { time_sec: cursor + (end - cursor) * 0.75, gain_db: 0.0 },
+                AutomationPoint { time_sec: end, gain_db: -36.0 },
+            ]);
             t_segs.push(Segment {
                 home_window_sec: None, stereo_width: None,
                 playback_trim: None,
@@ -2888,7 +2991,7 @@ where
                 source_start_sec: 0.0,
                 source_end_sec: clip_len,
                 timeline_start_sec: cursor,
-                timeline_end_sec: (cursor + clip_len).min(total_dur - 2.0),
+                timeline_end_sec: end,
                 remix_mode: RemixMode::OneShotEvent,
                 sub_slice_range_sec: None,
                 crossfade_ms: 500,
@@ -2900,7 +3003,7 @@ where
                 micro_pitch_cents_range: None,
                 micro_gain_db_range: None,
                 perlin_intensity_mod: Some(false),
-                automation_points: None,
+                automation_points: tail,
             });
             cursor += (avg_gap * thunder_rng.gen_range(0.45..=1.6)).max(clip_len + 20.0);
         }
@@ -2911,7 +3014,7 @@ where
                 name: "Trovões Distantes".into(),
                 role: TrackRole::EventDrama,
                 color_token: Some(ColorToken::ThunderAmber),
-                gain_db: (brief.thunder_gain_db + profile.thunder_gain_offset_db).clamp(-18.0, 2.0),
+                gain_db: (brief.thunder_gain_db + profile.thunder_gain_offset_db.max(-9.0)).clamp(-18.0, 2.0),
                 pan: 0.0,
                 mute: Some(false),
                 solo: Some(false),
@@ -2988,18 +3091,14 @@ where
     // v4 — Espacializador (agente independente)
     let stories = studio::apply_spatial_paths(&mut edl, &brief);
     studio::place_thunder_in_space(&mut edl, &brief);
-    if let Some(designer) = &designer {
+    if let Some(designer) = &mut designer {
         // Etapa 3: as camadas da cena também escolhem trecho casa por ato, então precisam
         // do mapa por trecho das suas gravações.
-        let missing: Vec<String> = designer.narrative_clip_ids()
+        let missing: HashSet<String> = designer.narrative_clip_ids()
             .filter(|id| !analyses.contains_key(*id)).map(str::to_owned).collect();
-        for id in missing {
-            crate::composition::check()?;
-            if let Ok(ana) = analysis::analyze_clip_detailed(&paths.catalog_db, roots, &id) {
-                analyses.insert(id, ana);
-            }
-        }
-        designer.apply(&mut edl, &analyses, &mut rng, base_clips.get(1..).unwrap_or(&[]))?;
+        analyses.extend(analyze_clips(paths, roots, &missing)?);
+        designer.use_measured_loudness(&analyses);
+        designer.apply(&mut edl, &analyses, &mut rng, base_clips.get(1..).unwrap_or(&[]), asked_thunder)?;
         markers.clone_from(&edl.chapter_markers);
         crate::composition::check()?;
         emit("diretor_criativo", "designer", "Gravações e automações do Designer aplicadas à timeline.".into(), 46.0);
@@ -3044,7 +3143,11 @@ where
     studio::upsert_micro_track(&mut edl, micro.map(|(t, _)| t));
     let fixed = designer.as_ref().map(|d| d.fixed_tracks()).unwrap_or_default();
     let changes = rotation::arrange(&mut edl, &fixed);
-    limit_events(&mut edl, &analyses);
+    let event_lufs: HashMap<String, f64> = edl.tracks.iter().filter(|t| t.role == TrackRole::EventDrama)
+        .flat_map(|t| &t.segments).map(|s| s.source_clip_id.clone()).collect::<HashSet<_>>().into_iter()
+        .filter_map(|id| Some((id.clone(), catalog::get_clip_by_id(&paths.catalog_db, &id).ok()?.entry.integrated_lufs)))
+        .filter(|(_, lufs)| lufs.is_finite() && (-70.0..0.0).contains(lufs)).collect();
+    limit_events(&mut edl, &analyses, &event_lufs);
     if changes.rotated > 0 || changes.peak > 6 {
         emit("microeventos", "events", format!(
             "Distribuição por janela narrativa · {} faixas alternadas · pico de {} simultâneas. Base, prioridades e eventos preservados.",
@@ -3087,7 +3190,8 @@ where
             58.0,
         );
         crate::composition::check()?;
-        return run_team_attempt(paths, roots, bundle, on_update, variation + 1);
+        let avoid: Vec<String> = avoid.iter().cloned().chain(originality.repeated_clips).collect();
+        return run_team_attempt(paths, roots, bundle, on_update, variation + 1, &avoid);
     }
     anyhow::ensure!(originality.approved,
         "Não encontrei um arranjo com reuso aceitável após {} tentativas. {} Confira as gravações protegidas ou amplie o acervo compatível.",
@@ -5109,7 +5213,7 @@ fn fmt_h(h: f64) -> String {
 }
 
 /// Palavras que identificam gravações de vento de verdade (não chuva com "wind" no meio).
-const WIND_WORDS: &[&str] = &["vento", "ventos", "ventania", "wind", "winds", "windy", "breeze", "brisa", "gust", "gusts", "rajada", "rajadas", "howling"];
+const WIND_WORDS: &[&str] = &["vento", "ventos", "ventania", "wind", "winds", "windy", "breeze", "brisa", "gust", "gusts", "rajada", "rajadas", "howling", "viento", "vientos", "rafaga", "rafagas"];
 
 /// Erro do intérprete local quando não reconhece o pedido (nada é alterado).
 pub const NOT_UNDERSTOOD: &str = "NAO_ENTENDI";
@@ -5320,6 +5424,36 @@ mod tests {
         assert!((at2(8000.0) - 4.0).abs() < 1e-9);
     }
 
+    /// Frases tiradas de projetos reais em que a 3.7 errava a cena.
+    #[test]
+    fn scene_reads_real_negations_and_metaphors() {
+        let read = |text: &str| parse_exclusions_and_inclusions(&util::normalize_text(text));
+        for (text, excluded) in [
+            ("Alguns escorridos, sem encobrir a água batendo nas agulhas.", vec![]),
+            ("Os filetes descem sem interromper o ruído da mata.", vec![]),
+            ("Nenhum trovão pode soar perto.", vec![]),
+            ("Quase nenhum trovão. Quase sem trovão.", vec![]),
+            ("Sem trovões, música, vozes ou veículos. Vento leve.", vec!["trovao", "carro"]),
+            ("Nenhum som de carro, sirene ou voz deve aparecer.", vec!["carro", "sirene"]),
+            ("Não há tempestade rondando nem trovão.", vec!["trovao"]),
+            ("Chuva sem mar e sem vento audível.", vec!["mar", "vento"]),
+            ("Chuva no quarto. Evitar trovoadas.", vec!["trovao"]),
+            ("Lluvia fuerte en el techo, sin truenos ni viento.", vec!["trovao", "vento"]),
+            ("Rain on the roof without thunder.", vec!["trovao"]),
+            ("Sem trovões, chuva forte e constante.", vec!["trovao"]),
+        ] {
+            assert_eq!(read(text).1, excluded, "{text}");
+        }
+        let included = read("Chuva no vidro. Uma trovoada passa em ondas lentas e a água escorre.").0;
+        assert_eq!(included, ["chuva_suave", "trovao"]);
+        // O rodízio do canal cita pastas do acervo, não sons da cena.
+        assert_eq!(read("chuva na janela. Variar as tomadas mais frequentes de chuva com agua, chuva forte com trovoada").0, ["chuva_suave"]);
+        let place = |title: &str, text: &str| analyze_scene_brief(None, Some(title), Some(text), None, None).environment_mode;
+        assert_eq!(place("Durma com chuva no vidro do carro", "Dá para sentir o tamanho do espaço aberto lá fora."), "indoor");
+        assert_eq!(place("Chuva forte no asfalto da rua", "Olhando as janelas amarelas da casa em frente."), "outdoor");
+        assert_eq!(place("Durma melhor", "O LUGAR\nVocê está sob o telhado."), "sheltered");
+    }
+
     #[test]
     fn track_number_reads_how_the_creator_names_a_layer() {
         assert_eq!(track_number("3"), Some(3));
@@ -5392,6 +5526,7 @@ mod tests {
             rain_entry("copia_em_outra_pasta", "janela", 15.0, 2100.0, -24.0),
             rain_entry("longa", "janela", 12.0, 2200.0, -21.0),
             rain_entry("curta_demais", "janela", 0.5, 2000.0, -24.0),
+            CatalogEntry { filename: "(USADO) ".to_owned() + &primary.filename.replace(".wav", ".mp3"), ..rain_entry("mp3_da_principal", "janela", 15.0, 2000.0, -24.0) },
         ];
         let hashes: HashMap<String, String> = [
             ("copia", "h1"), ("copia_em_outra_pasta", "h1"), ("longa", "h2"), ("principal", "h0"),
@@ -5403,6 +5538,7 @@ mod tests {
         let ids: Vec<_> = partners.iter().map(|clip| clip.clip_id.as_str()).collect();
         assert!(!ids.contains(&"outra_pasta"));
         assert!(!ids.contains(&"timbre_distante"));
+        assert!(!ids.contains(&"mp3_da_principal"));
         assert!(!ids.contains(&"curta_demais"));
         assert!(!(ids.contains(&"copia") && ids.contains(&"copia_em_outra_pasta")));
         assert!(ids.contains(&"longa"));
@@ -6348,27 +6484,43 @@ mod tests {
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &rotated);
         assert_eq!(result.layers[0].clip.filename, "gutter_rain_flow_a.wav");
         assert_eq!(result.layers[1].clip.filename, "tree_leaves_rain_b.wav");
+        // Só há gravações reprovadas para as folhas: a camada fica nas primeiras tentativas e sai
+        // na quarta. As outras continuam.
+        let rejected: HashMap<String, f64> = ["chuva/rain_on_leaves_tree.wav", "chuva/tree_leaves_rain_b.wav"]
+            .iter().map(|path| (id(path), narrative::REJECTED_WEIGHT)).collect();
+        for (retry, layers) in [(1, 3), (3, 2)] {
+            let wishes = narrative::Wishes { retry, priorities: &empty, pins: Vec::new(), recent_weight: &rejected };
+            let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &wishes);
+            assert_eq!(result.layers.len(), layers, "take {retry}");
+            assert_eq!(result.gaps.len(), 3 - layers);
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 }
 
 mod rotation;
 
-fn limit_events(edl: &mut Edl, analyses: &HashMap<String, ClipDetailedAnalysis>) {
-    let level=|s:&Segment|analyses.get(&s.source_clip_id).map_or(-23.,|a|a.integrated_lufs);
-    let mut limit=0f64;
-    for t in &edl.tracks {
-        if t.role!=TrackRole::EventDrama {continue}
-        for s in &t.segments {
+/// Mantém cada evento ao menos 2 dB abaixo do que a base toca naquele instante. O ajuste é do
+/// evento, não da faixa: um trovão num trecho calmo não apaga os outros.
+fn limit_events(edl: &mut Edl, analyses: &HashMap<String, ClipDetailedAnalysis>, catalog_lufs: &HashMap<String, f64>) {
+    let level=|s:&Segment|analyses.get(&s.source_clip_id).map(|a|a.integrated_lufs)
+        .or_else(||catalog_lufs.get(&s.source_clip_id).copied()).unwrap_or(-23.);
+    let beds: Vec<(f64, Segment)> = edl.tracks.iter().filter(|t|t.role==TrackRole::BaseAmbience)
+        .flat_map(|t|t.segments.iter().map(|s|(t.gain_db,s.clone()))).collect();
+    for t in edl.tracks.iter_mut().filter(|t|t.role==TrackRole::EventDrama) {
+        for s in &mut t.segments {
             let start=s.timeline_start_sec;
-            for bed in edl.tracks.iter().filter(|t|t.role==TrackRole::BaseAmbience){
-                for b in bed.segments.iter().filter(|b|b.timeline_start_sec<=start && start<b.timeline_end_sec){
-                    let base=bed.gain_db+level(b)+crate::remix::evaluate_automation_db(b.automation_points.as_ref(),start);
-                    let peak=s.automation_points.iter().flatten().map(|p|p.gain_db).fold(0.,f64::max);
-                    limit=limit.min(base-2.-(level(s)+t.gain_db+peak));
-                }
+            // Na emenda de dois trechos quem manda é o mais alto.
+            let base=beds.iter().filter(|(_,b)|b.timeline_start_sec<=start && start<b.timeline_end_sec)
+                .map(|(gain,b)|gain+level(b)+crate::remix::evaluate_automation_db(b.automation_points.as_ref(),start))
+                .fold(f64::NEG_INFINITY,f64::max);
+            if !base.is_finite() {continue}
+            let peak=s.automation_points.iter().flatten().map(|p|p.gain_db).reduce(f64::max).unwrap_or(0.);
+            let excess=level(s)+t.gain_db+peak-(base-2.);
+            if excess<=0. {continue}
+            for p in s.automation_points.get_or_insert_with(||vec![AutomationPoint{time_sec:start,gain_db:0.}]) {
+                p.gain_db=(p.gain_db-excess).max(-60.);
             }
         }
     }
-    for t in edl.tracks.iter_mut().filter(|t|t.role==TrackRole::EventDrama){t.gain_db+=limit}
 }

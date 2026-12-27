@@ -6,6 +6,9 @@ import type {
   LibraryProgress,
   LibraryStatus,
   AiModels,
+  ScenePreview,
+  SurfaceRecording,
+  LayerSuggestion,
   SoundDescription,
   AiSessionStart,
   AiStatus,
@@ -260,6 +263,9 @@ export const api = {
     isTauri() ? invoke("set_agent_model", { role, model }) : mockApi.set_agent_model(role, model),
 
   /** Prévia em segundos: título e narrativa só a partir da imagem (o mapa vem depois). */
+  previewLayers: (args: { title: string; description: string; durationSec: number }): Promise<ScenePreview> =>
+    isTauri() ? invoke("designer_preview_layers", args) : mockApi.preview_layers(args),
+
   describeImageQuick: (args: { imagePath: string; notes?: string; previousTitle?: string }): Promise<{ title: string; text: string }> =>
     isTauri() ? invoke("describe_image_quick", args) : Promise.reject(new Error("Prévia só no app.")),
 
@@ -289,7 +295,19 @@ export const api = {
   addRequestedLayer: (name: string, description: string): Promise<string> =>
     isTauri() ? invoke("add_requested_layer", { name, description }) : mockApi.add_requested_layer(name, description),
 
+  /** Gravações do acervo que servem de base para a superfície escolhida. */
+  surfaceRecordings: (surface: string): Promise<SurfaceRecording[]> =>
+    isTauri() ? invoke("surface_recordings", { surface }) : mockApi.surface_recordings(surface),
+  /** Ideias de camadas novas para o projeto aberto, fora as já vistas. */
+  suggestLayers: (seen: string[], useAi: boolean): Promise<{ source: string; items: LayerSuggestion[] }> =>
+    isTauri() ? invoke("suggest_layers", { seen, useAi }) : mockApi.suggest_layers(seen, useAi),
+  addSuggestedLayer: (suggestion: LayerSuggestion): Promise<string> =>
+    isTauri() ? invoke("add_suggested_layer", { suggestion }) : mockApi.add_requested_layer(suggestion.name, suggestion.why),
+
   /** v5: prévia da imagem como data URL (funciona com imagens de qualquer pasta). */
+  /** Vídeo de até 15 s: um quadro para a capa e a grade de quadros que a IA lê. */
+  prepareVideo: (path: string): Promise<{ cover: string; sheet: string; seconds: number; note: string }> =>
+    isTauri() ? invoke("prepare_video", { path }) : Promise.reject(new Error("A análise de vídeo só funciona no app.")),
   loadImagePreview: (path: string): Promise<string> =>
     isTauri() ? invoke("load_image_preview", { path }) : Promise.resolve(path),
 
@@ -327,6 +345,11 @@ export const api = {
 
   onProjectUpdated: (cb: () => void): Promise<UnlistenFn> =>
     isTauri() ? listen("project-updated", () => cb()) : Promise.resolve(() => {}),
+
+  onOpenRequest: (cb: () => void): Promise<UnlistenFn> =>
+    isTauri() ? listen("abrir-projeto", () => cb()) : Promise.resolve(() => {}),
+  takeOpenRequest: (): Promise<string | null> =>
+    isTauri() ? invoke("take_open_request") : Promise.resolve(null),
 
   onExportProgress: (cb: (p: ExportProgress) => void): Promise<UnlistenFn> =>
     isTauri() ? listen<ExportProgress>("export-progress", (e) => cb(e.payload)) : Promise.resolve(() => {}),

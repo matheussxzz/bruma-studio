@@ -34,6 +34,17 @@ pub fn eligible_recordings(db: &Path, roots: &[String], title: &str, description
     Ok(paths)
 }
 
+/// O que o motor entende do texto antes de compor: sons pedidos, sons recusados e as camadas
+/// que os atos da narrativa viram. Usa o mesmo código da composição, então a prévia não mente.
+pub fn preview_layers(title: &str, description: &str, duration_sec: f64) -> serde_json::Value {
+    let plan = super::analyze_scene_brief(None, Some(title), Some(description), None, None);
+    serde_json::json!({
+        "included": plan.included_elements, "excluded": plan.excluded_elements,
+        "surface": super::narrative::rain_surface(title, description).map(|surface| surface.id),
+        "layer_map": super::narrative::map_from_acts(&format!("{title}\n{description}"), duration_sec, &plan.excluded_elements),
+    })
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesignerPlan {
@@ -123,7 +134,7 @@ impl DesignerPlan {
     }
 
     pub(super) fn resolve(self, paths: &AppPaths, roots: &[String], brief: &ScenePlan, duration: u64,
-        history: &HistoryDigest, rng: &mut ChaCha8Rng, take: u32) -> Result<Prepared> {
+        description: &str, history: &HistoryDigest, rng: &mut ChaCha8Rng, take: u32) -> Result<Prepared> {
         let score = self.validate(duration)?;
         let resolve = |path: &str| -> Result<catalog::CatalogEntry> {
             let clip = catalog::find_by_relative_path(&paths.catalog_db, roots, path)
@@ -135,6 +146,21 @@ impl DesignerPlan {
             Ok(clip)
         };
         let assets = &score.selected_assets;
+        // Uma gravação que a interface escolheu sozinha e a cena recusa não derruba a composição:
+        // o curador escolhe outra. Só a protegida pelo usuário continua dando erro.
+        let mut swapped = Vec::new();
+        let (headline, rest) = description.split_once('\n').unwrap_or((description, ""));
+        let surface = super::narrative::rain_surface(headline, rest);
+        let mut resolve_slot = |slot: &str, path: &str| -> Result<Option<catalog::CatalogEntry>> {
+            let locked = format!("assets.{slot}");
+            let keep = self.locked_paths.iter().any(|item| item == "assets" || item == &locked || item.starts_with(&format!("{locked}.")));
+            if !keep && catalog::find_by_relative_path(&paths.catalog_db, roots, path).is_ok_and(|clip| entry_matches_exclusion(&clip, &brief.excluded_elements)
+                || slot == "close_surface" && surface.is_some_and(|wanted| super::narrative::wrong_surface(wanted, &clip))) {
+                swapped.push(format!("{path} não combina com a cena e foi trocada pelo curador."));
+                return Ok(None);
+            }
+            resolve(path).map(Some)
+        };
         let pins = self.priorities.pinned.iter()
             // A mensagem inteira numa linha só: a interface mostra só o texto do erro.
             .map(|pin| resolve(&pin.file).map(|clip| (pin.role, clip))
@@ -144,10 +170,10 @@ impl DesignerPlan {
         let base_pin = pins.iter().find(|(role, _)| *role == PinRole::Base).map(|(_, clip)| clip.clone());
         let close = match base_pin.clone() {
             Some(clip) => Some(clip),
-            None => assets.close_surface.as_ref().map(|asset| resolve(&asset.file)).transpose()?,
+            None => assets.close_surface.as_ref().map(|asset| resolve_slot("close_surface", &asset.file)).transpose()?.flatten(),
         };
-        let space = assets.space_acoustics.as_ref().map(|asset| resolve(&asset.ambient_stem)).transpose()?;
-        let distant = assets.distant_bed.as_ref().map(|asset| resolve(&asset.spectral_dna_source)).transpose()?;
+        let space = assets.space_acoustics.as_ref().map(|asset| resolve_slot("space_acoustics", &asset.ambient_stem)).transpose()?.flatten();
+        let distant = assets.distant_bed.as_ref().map(|asset| resolve_slot("distant_bed", &asset.spectral_dna_source)).transpose()?.flatten();
         let (close, space, distant) = if take > 0 {
             let mut chosen: HashSet<String> = [&close, &space, &distant].into_iter().filter_map(|item| {
                 item.as_ref().map(|clip| clip.clip_id.clone())
@@ -176,7 +202,10 @@ impl DesignerPlan {
             pins: pins.iter().filter(|(role, _)| *role != PinRole::Base).cloned().collect(),
             recent_weight: &history.clip_weight,
         };
-        let narrative = super::narrative::resolve(paths, roots, brief, duration_sec, self.layer_map.as_ref(), &reserved, &wishes);
+        // Sem o mapa da IA (etapa opcional), os atos escritos na narrativa viram as camadas.
+        let map = self.layer_map.clone().or_else(|| super::narrative::map_from_acts(description, duration_sec, &brief.excluded_elements));
+        let mut narrative = super::narrative::resolve(paths, roots, brief, duration_sec, map.as_ref(), &reserved, &wishes);
+        narrative.priority_notes.extend(swapped);
         super::narrative::validate_sources(&narrative)?;
         Ok(Prepared { score, act_names: self.act_names, close, space, distant, events, narrative, base_pinned: base_pin.is_some() })
     }
@@ -282,15 +311,22 @@ impl Prepared {
             .collect()
     }
 
+    /// Troca o volume rápido da indexação pelo da análise completa.
+    pub(super) fn use_measured_loudness(&mut self, analyses: &HashMap<String, crate::analysis::ClipDetailedAnalysis>) {
+        self.close.iter_mut().chain(&mut self.space).chain(&mut self.distant)
+            .chain(self.narrative.layers.iter_mut().flat_map(|layer| std::iter::once(&mut layer.clip).chain(&mut layer.partners)))
+            .for_each(|clip| super::use_measured_loudness(clip, analyses));
+    }
+
     /// Gravações que as camadas da narrativa vão usar (para a base não repeti-las).
     pub(super) fn narrative_clip_ids(&self) -> impl Iterator<Item = &str> {
-        self.narrative.layers.iter().map(|layer| layer.clip.clip_id.as_str())
+        self.narrative.layers.iter().flat_map(|layer| std::iter::once(&layer.clip).chain(&layer.partners)).map(|clip| clip.clip_id.as_str())
     }
 
     /// Linhas para o chat: cada camada da narrativa com a gravação escolhida, e as lacunas.
     pub(super) fn narrative_notes(&self) -> Vec<String> {
         let mut notes: Vec<String> = self.narrative.layers.iter().map(|layer| format!("{} → {}{}",
-            layer.som, layer.clip.filename, if layer.pinned { " (obrigatório)" } else if layer.from_ai { "" } else { " (busca)" })).collect();
+            layer.som, std::iter::once(&layer.clip).chain(&layer.partners).map(|clip| clip.filename.as_str()).collect::<Vec<_>>().join(" + "), if layer.pinned { " (obrigatório)" } else if layer.from_ai { "" } else { " (busca)" })).collect();
         notes.extend(self.narrative.gaps.iter().map(|gap| format!("{gap} → sem gravação adequada no acervo")));
         notes
     }
@@ -340,7 +376,7 @@ impl Prepared {
     /// próxima quando ela sozinha não alcança a meta de material distinto.
     pub(super) fn apply(
         &self, edl: &mut edl::Edl, analyses: &HashMap<String, crate::analysis::ClipDetailedAnalysis>, rng: &mut ChaCha8Rng,
-        close_partners: &[catalog::CatalogEntry],
+        close_partners: &[catalog::CatalogEntry], asked_thunder: bool,
     ) -> Result<()> {
         let duration = edl.total_duration_sec as f64;
         let starts: Vec<_> = self.score.keyframe_times().filter(|at| *at < duration).collect();
@@ -418,7 +454,7 @@ impl Prepared {
                 segments,
             });
         }
-        self.apply_narrative(edl, analyses, rng);
+        self.apply_narrative(edl, analyses, rng, asked_thunder);
         Ok(())
     }
 
@@ -426,7 +462,8 @@ impl Prepared {
     /// representada pela base; a que usa a gravação do Espaço ou do Fundo substitui essa
     /// faixa (que tocaria a noite toda). Com duas ou mais camadas contínuas, a narrativa
     /// já descreve a cama inteira e as faixas genéricas do modelo saem.
-    fn apply_narrative(&self, edl: &mut edl::Edl, analyses: &HashMap<String, crate::analysis::ClipDetailedAnalysis>, rng: &mut ChaCha8Rng) {
+    fn apply_narrative(&self, edl: &mut edl::Edl, analyses: &HashMap<String, crate::analysis::ClipDetailedAnalysis>, rng: &mut ChaCha8Rng,
+        asked_thunder: bool) {
         let close_id = self.close.as_ref().map(|clip| clip.clip_id.as_str());
         // Índices no mapa inteiro: a faixa de cada camada é `trk_narr_{índice}`, e a
         // conferência final acha cada camada por ele.
@@ -445,15 +482,23 @@ impl Prepared {
                 // Com a cama descrita pela narrativa, Espaço e Fundo genéricos também saem.
                 return beds < 2 && slot.1.as_ref().is_none_or(|clip| !narrative_ids.contains(clip.clip_id.as_str()));
             }
-            track.id.starts_with("trk_designer_") || beds < 2
+            // Trovão pedido no texto que a narrativa não transformou em evento próprio.
+            let thunder = asked_thunder && track.id == "trk_thunder" && !layers.iter().any(|layer| layer.event);
+            track.id.starts_with("trk_designer_") || beds < 2 || thunder
+                // Um mapa local curto ainda precisa do corpo e do preenchimento da chuva.
+                || (self.narrative.base_db.is_some() && beds < 4 && track.id.starts_with("trk_rain_"))
         });
-        let reference = self.close.as_ref().map(|clip| clip.integrated_lufs)
+        // No mapa local, ou sem gravação Close, a base tem várias gravações: vale o nível médio que
+        // ela entrega, porque a primeira pode ser bem mais baixa que as outras.
+        let reference = self.close.as_ref().filter(|_| self.narrative.base_db.is_none()).map(|clip| clip.integrated_lufs)
+            .or_else(|| edl.tracks.iter().find(|track| track.role == edl::TrackRole::BaseAmbience)
+                .and_then(|track| delivered_level(track, analyses)))
             .filter(|lufs| lufs.is_finite() && *lufs > -70.0 && *lufs < 0.0);
         // Os volumes do mapa são relativos entre si: a cama mais alta da narrativa fica no
         // nível em que a base estava, e as outras camadas (inclusive a própria base, quando
         // ela é uma camada do mapa) ficam abaixo dela pela diferença pedida.
         let top_bed = self.narrative.layers.iter().filter(|layer| !layer.event)
-            .map(|layer| layer.volume_db).fold(f64::NEG_INFINITY, f64::max);
+            .map(|layer| layer.volume_db).fold(self.narrative.base_db.unwrap_or(f64::NEG_INFINITY), f64::max);
         let base_layer = self.narrative.layers.iter()
             .find(|layer| Some(layer.clip.clip_id.as_str()) == close_id).map(|layer| layer.volume_db);
         let mut offset = 0.0;
@@ -582,14 +627,32 @@ impl Prepared {
     }
 }
 
+/// Nível médio de uma faixa antes do ganho dela: gravação + automação, ponderado pelo tempo.
+fn delivered_level(track: &edl::Track, analyses: &HashMap<String, crate::analysis::ClipDetailedAnalysis>) -> Option<f64> {
+    const POINTS: usize = 8;
+    let (power, time) = track.segments.iter().filter_map(|segment| Some((segment, analyses.get(&segment.source_clip_id)?.integrated_lufs)))
+        .filter(|(_, lufs)| lufs.is_finite() && *lufs > -70.0)
+        .fold((0.0, 0.0), |(power, time), (segment, lufs)| {
+            let length = segment.timeline_end_sec - segment.timeline_start_sec;
+            let mean = (0..POINTS).map(|n| {
+                let at = segment.timeline_start_sec + length * (n as f64 + 0.5) / POINTS as f64;
+                10f64.powf((lufs + crate::remix::evaluate_automation_db(segment.automation_points.as_ref(), at)) / 10.0)
+            }).sum::<f64>() / POINTS as f64;
+            (power + mean * length, time + length)
+        });
+    (time > 0.0).then(|| 10.0 * (power / time).log10())
+}
+
 fn make_segment(id: String, clip: &catalog::CatalogEntry, [source_start_sec, source_end_sec]: [f64; 2],
     [timeline_start_sec, timeline_end_sec]: [f64; 2], remix_mode: edl::RemixMode, seed: u64,
     automation_points: Option<Vec<edl::AutomationPoint>>) -> edl::Segment {
+    // Num evento o fade curto preserva o ataque do trovão ou da gota.
+    let crossfade_ms = if remix_mode == edl::RemixMode::OneShotEvent { 400 } else { 4000 };
     edl::Segment {
         home_window_sec: None, stereo_width: None,
         segment_id: id, source_clip_id: clip.clip_id.clone(), source_start_sec, source_end_sec,
         timeline_start_sec, timeline_end_sec, remix_mode, playback_trim: None, sub_slice_range_sec: None,
-        crossfade_ms: 4000, transition_in_crossfade_ms: Some(900_000),
+        crossfade_ms, transition_in_crossfade_ms: Some(900_000),
         crossfade_curve: Some(edl::CrossfadeCurve::EqualPower), zero_crossing_snap_ms: Some(12),
         segment_seed: Some(seed), slack_variation_pct: None, micro_pitch_cents_range: None,
         micro_gain_db_range: None, perlin_intensity_mod: None, automation_points,

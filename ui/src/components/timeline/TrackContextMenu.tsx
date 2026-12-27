@@ -1,21 +1,32 @@
 import { useEffect, useRef, useState } from "react";
-import type { Track } from "../../ipc/types";
+import type { Segment, Track } from "../../ipc/types";
 
-export type TrackMenuAt = { x: number; y: number; track: Track; number: number };
+export type TrackMenuAt = { x: number; y: number; track: Track; number: number;
+  /** Clipe e instante sob o ponteiro, quando o clique foi na timeline. */
+  clip?: Segment; time?: number; start?: "repeat" };
 
 interface Props {
   at: TrackMenuAt;
   totalHours: number;
   onExtend: (target: number) => Promise<void>;
   onClose: () => void;
+  canPaste: boolean;
+  onClip: {
+    copy: (ids: string[]) => void; paste: (at?: number) => void; remove: (ids: string[]) => void;
+    repeat: (trackId: string, clipId: string, copies: number, gapSec: number) => void; gain: (clipId: string, db: number) => void;
+  };
+  onDuplicateLayer: (track: Track) => void;
   onDelete: (track: Track) => void;
   /** Pedido em texto para o Diretor, já dizendo a camada pelo número. */
   onAsk: (text: string) => void;
 }
 
-/** Menu do botão direito numa camada: excluir, estender e editar a narrativa pelo Diretor. */
-export function TrackContextMenu({ at, totalHours, onExtend, onClose, onDelete, onAsk }: Props) {
-  const [mode, setMode] = useState<"menu" | "extend" | "story">("menu");
+/** Menu do botão direito: ações do clipe (copiar, repetir, volume) e da camada (duplicar, estender, excluir). */
+export function TrackContextMenu({ at, totalHours, onExtend, onClose, canPaste, onClip, onDuplicateLayer, onDelete, onAsk }: Props) {
+  const [mode, setMode] = useState<"menu" | "extend" | "story" | "repeat">(at.start ?? "menu");
+  const clip = at.clip;
+  const [copies, setCopies] = useState("3");
+  const [gap, setGap] = useState(clip?.remix_mode === "OneShot_Event" ? "5" : "0");
   const [hours, setHours] = useState(() => Math.min(totalHours, 7));
   const last = at.track.segments.reduce((t,s) => Math.max(t,s.timeline_end_sec),0);
   const limit = Math.round(totalHours*3600);
@@ -43,11 +54,26 @@ export function TrackContextMenu({ at, totalHours, onExtend, onClose, onDelete, 
   useEffect(() => { box.current?.querySelector<HTMLElement>("button, textarea, input")?.focus(); }, [mode]);
 
   const ask = (text: string) => { onAsk(text); onClose(); };
-  const style = { left: Math.min(at.x, window.innerWidth - 300), top: Math.min(at.y, window.innerHeight - 360) };
+  const act = (action: () => void) => () => { action(); onClose(); };
+  const repeat = (count: number) => {
+    try { onClip.repeat(at.track.id, clip!.segment_id, count, Math.max(0, Number(gap) || 0) * 60); onClose(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+  };
+  const style = { left: Math.min(at.x, window.innerWidth - 300), top: Math.min(at.y, window.innerHeight - (clip ? 460 : 360)) };
 
   return <div ref={box} className="pv-ctx" role="menu" aria-label={`Ações da ${label}`} style={style} onContextMenu={e => e.preventDefault()}>
     <div className="pv-ctx-title"><b>{at.number}</b>{at.track.name} · {at.track.segments.length} {at.track.segments.length===1?"clipe":"clipes"}</div>
     {mode === "menu" && <>
+      {clip && <>
+        <button type="button" role="menuitem" onClick={act(() => onClip.copy([clip.segment_id]))}>Copiar clipe</button>
+        <button type="button" role="menuitem" onClick={() => setMode("repeat")}>Repetir na camada…</button>
+        <button type="button" role="menuitem" onClick={act(() => onClip.gain(clip.segment_id, 2))}>Clipe mais alto (+2 dB)</button>
+        <button type="button" role="menuitem" onClick={act(() => onClip.gain(clip.segment_id, -2))}>Clipe mais baixo (−2 dB)</button>
+        <button type="button" role="menuitem" className="pv-ctx-danger" onClick={act(() => onClip.remove([clip.segment_id]))}>Excluir clipe</button>
+      </>}
+      {canPaste && <button type="button" role="menuitem" onClick={act(() => onClip.paste(at.time))}>{at.time === undefined ? "Colar no cursor" : "Colar aqui"}</button>}
+      {(clip || canPaste) && <hr />}
+      <button type="button" role="menuitem" onClick={act(() => onDuplicateLayer(at.track))}>Duplicar camada</button>
       <button type="button" role="menuitem" onClick={() => setMode("extend")}>Estender…</button>
       <button type="button" role="menuitem" onClick={() => setMode("story")}>Editar narrativa…</button>
       <hr />
@@ -55,6 +81,14 @@ export function TrackContextMenu({ at, totalHours, onExtend, onClose, onDelete, 
         title={at.track.role === "base_ambience" ? "A camada base não pode ser excluída" : undefined}
         onClick={() => { onDelete(at.track); onClose(); }}>Excluir camada</button>
     </>}
+    {mode === "repeat" && clip && <form className="pv-ctx-form" noValidate onSubmit={e => { e.preventDefault(); repeat(Math.max(1, Math.floor(Number(copies)) || 1)); }}>
+      <label>Cópias<input type="number" min={1} max={400} value={copies} onChange={e => setCopies(e.target.value)} /></label>
+      <label>Intervalo entre elas<span><input type="number" min={0} step={0.5} value={gap} onChange={e => setGap(e.target.value)} /> min</span></label>
+      <span>{Number(gap) > 0 ? "Silêncio entre uma cópia e outra." : "Sem intervalo, as cópias se emendam."}</span>
+      {error && <div role="alert">{error}</div>}
+      <button type="submit">Repetir</button>
+      <button type="button" onClick={() => repeat(Infinity)}>Até o fim da sessão</button>
+    </form>}
     {mode === "extend" && <form className="pv-ctx-form" noValidate onSubmit={async e => {
       e.preventDefault();
       if (!valid || pending) return;

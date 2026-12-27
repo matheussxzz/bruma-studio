@@ -215,6 +215,58 @@ export const contentEnd = (edl: Edl) => Math.max(1, ...edl.tracks.flatMap(track 
 
 const newSegmentId = () => `seg_${crypto.randomUUID().replaceAll("-", "")}`;
 
+/** Cópia com id novo. Som recriado ganha outro sorteio: repetir a chuva não repete as mesmas gotas. */
+const freshClip = (clip: Segment, n: number): Segment => ({
+  ...clip, segment_id: newSegmentId(),
+  ...(clip.segment_seed == null || clip.playback_trim || clip.remix_mode === "OneShot_Event" || clip.remix_mode === "Direct" ? {} : { segment_seed: clip.segment_seed % 1e9 + n }),
+});
+
+const MAX_COPIES = 400;
+
+/** Repete o clipe na mesma camada `copies` vezes, ou até o fim da sessão (`Infinity`).
+ *  `gapSec` é o silêncio entre as cópias; sem ele, sons contínuos se emendam com crossfade. */
+export function repeatClip(edl: Edl, trackId: string, clipId: string, copies: number, gapSec = 0): { edl: Edl; ids: string[] } {
+  const clip = edl.tracks.find(track => track.id === trackId)?.segments.find(seg => seg.segment_id === clipId);
+  if (!clip) throw new Error("O clipe não está mais na camada.");
+  const total = edl.total_duration_sec;
+  const put = (segments: Segment[]) => withDuration({ ...edl, tracks: edl.tracks.map(track => track.id === trackId
+    ? { ...track, segments: segments.sort((a, b) => a.timeline_start_sec - b.timeline_start_sec) } : track) }, total);
+  const others = edl.tracks.find(track => track.id === trackId)!.segments;
+  // Som recriado e inteiro cobre qualquer duração sozinho: estica em vez de empilhar cópias.
+  if (copies === Infinity && !gapSec && clip.timeline_end_sec < total && trimLimits(clip, "right", undefined, total)[1] === total - clip.timeline_end_sec) {
+    return { edl: put(others.map(seg => seg === clip ? trimClip(clip, "right", total - clip.timeline_end_sec) : seg)), ids: [clip.segment_id] };
+  }
+  const length = clipEnd(clip) - clip.timeline_start_sec;
+  const step = gapSec > 0 ? length + gapSec : clip.remix_mode === "OneShot_Event" ? length : length - Math.min(4, length * .4);
+  const added: Segment[] = [];
+  for (let n = 1; n <= copies; n++) {
+    const start = frameTime(clip.timeline_start_sec + step * n, edl.sample_rate);
+    // A emenda come 4 s: menos que isso no fim não seria uma cópia audível.
+    if (start >= total - (gapSec > 0 || clip.remix_mode === "OneShot_Event" ? 1 : 5)) break;
+    if (n > MAX_COPIES) throw new Error(`Seriam mais de ${MAX_COPIES} cópias. Use um intervalo maior ou um clipe mais longo.`);
+    added.push(freshClip(moveClip(clip, start), n));
+  }
+  if (!added.length) throw new Error("Não há espaço depois do clipe para outra cópia.");
+  return { edl: put([...others, ...added]), ids: added.map(seg => seg.segment_id) };
+}
+
+/** Camada nova com os mesmos clipes, logo abaixo da original. */
+export function duplicateTrack(edl: Edl, trackId: string): { edl: Edl; id: string } {
+  if (edl.tracks.length >= 16) throw new Error("O projeto já tem 16 camadas.");
+  const index = edl.tracks.findIndex(track => track.id === trackId);
+  if (index < 0) throw new Error("A camada não existe mais.");
+  const source = edl.tracks[index];
+  const id = `trk_copy_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  const copy: Track = { ...structuredClone(source), id, name: `${source.name.slice(0, 72)} (cópia)`,
+    role: source.role === "base_ambience" ? "secondary_texture" : source.role, segments: source.segments.map((seg, n) => freshClip(seg, n + 1)) };
+  return { edl: { ...edl, tracks: edl.tracks.toSpliced(index + 1, 0, copy) }, id };
+}
+
+/** Sobe ou desce só este clipe, mantendo o desenho de volume que ele já tem. */
+export const gainClip = (clip: Segment, db: number): Segment => ({ ...clip,
+  automation_points: (clip.automation_points?.length ? clip.automation_points : [{ time_sec: clip.timeline_start_sec, gain_db: 0 }])
+    .map(point => ({ ...point, gain_db: Math.max(-60, Math.min(12, point.gain_db + db)) })) });
+
 /** Move ou copia clipes `dt` segundos e `dRow` camadas (Alt+arrastar, 6.11.38).
  *  Sobreposições na mesma camada viram crossfade automático (continuousJoins / mixer). */
 export function placeGroup(edl: Edl, ids: string[], dt: number, dRow: number, copy: boolean): { edl: Edl; ids: string[] } {
@@ -232,18 +284,20 @@ export function placeGroup(edl: Edl, ids: string[], dt: number, dRow: number, co
     }),
   }));
   return {
-    edl: { ...edl, tracks: tracks.map((track, i) => ({ ...track, segments: [...track.segments, ...landed[i]].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec) })) },
+    // Uma cópia pode passar do fim: o que sobra é aparado.
+    edl: withDuration({ ...edl, tracks: tracks.map((track, i) => ({ ...track, segments: [...track.segments, ...landed[i]].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec) })) }, edl.total_duration_sec),
     ids: out,
   };
 }
 
-/** Limites de deslocamento para o grupo não sair da timeline nem das camadas. */
-export function groupLimits(edl: Edl, ids: string[]) {
+/** Limites de deslocamento para o grupo não sair da timeline nem das camadas. Uma cópia só precisa
+ *  começar dentro da sessão: uma camada de ponta a ponta não teria para onde ir. */
+export function groupLimits(edl: Edl, ids: string[], copying = false) {
   let first = Infinity, end = 0, rowLo = Infinity, rowHi = -Infinity;
   edl.tracks.forEach((track, i) => track.segments.forEach(seg => {
     if (!ids.includes(seg.segment_id)) return;
     first = Math.min(first, seg.timeline_start_sec); end = Math.max(end, seg.timeline_end_sec);
     rowLo = Math.min(rowLo, i); rowHi = Math.max(rowHi, i);
   }));
-  return { dtLo: -first, dtHi: edl.total_duration_sec - end, rowLo: -rowLo, rowHi: edl.tracks.length - 1 - rowHi, first };
+  return { dtLo: -first, dtHi: copying ? Math.max(0, edl.total_duration_sec - first - 1) : edl.total_duration_sec - end, rowLo: -rowLo, rowHi: edl.tracks.length - 1 - rowHi, first };
 }

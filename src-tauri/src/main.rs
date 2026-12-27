@@ -4,9 +4,11 @@ mod ai;
 mod connections;
 mod ambient_bridge;
 mod visual_narrative;
+mod video;
 mod keys;
 mod intelligence;
 mod direction;
+mod agente;
 use audion_engine::memory;
 mod rain_ui;
 
@@ -517,6 +519,18 @@ async fn open_project(slug: String, state: State<'_, AppState>) -> Result<Projec
     Ok(st)
 }
 
+/// A tela chama quando pode trocar de projeto. Entrega o pedido uma vez e traz a janela para a frente.
+#[tauri::command]
+fn take_open_request(app: AppHandle, state: State<'_, AppState>) -> Option<String> {
+    let slug = agente::pedido_de_abertura(&state.paths)?;
+    std::fs::remove_file(agente::arquivo_de_abertura(&state.paths)).ok()?;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    Some(slug)
+}
+
 #[tauri::command]
 async fn get_project_state(state: State<'_, AppState>) -> Result<Option<ProjectState>, String> {
     let bundle = state.active_bundle.lock().unwrap().clone();
@@ -880,7 +894,7 @@ fn estimate_export(opts: ExportOptions, state: State<AppState>) -> Result<Export
 
 #[tauri::command]
 async fn start_export(
-    mut opts: ExportOptions,
+    opts: ExportOptions,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let bundle = state
@@ -889,32 +903,9 @@ async fn start_export(
         .unwrap()
         .clone()
         .ok_or_else(|| "nenhum projeto aberto".to_string())?;
-    // Snapshot only the mix and metadata. Loading the editor here would regenerate
-    // missing waveform peaks for the entire library before the job could be queued.
-    let info = project::project_info_at(&bundle).map_err(|e|e.to_string())?;
-    opts.loop_tail_seconds = info.loop_tail_seconds;
-    let edl: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json")).map_err(|e|e.to_string())?)
-        .map_err(|e|e.to_string())?;
     let roots = state.settings.lock().unwrap().vault_roots.clone();
     let out_dir = export_dir_for(&opts, &state);
-    let title = info.title;
-    let slug = info.slug;
-    let cover = info.image_path.map(PathBuf::from);
-
-    let formats=[(opts.wav,"WAV"),(opts.mp3,"MP3"),(opts.m4a,"AAC")].into_iter().filter_map(|(on,name)|on.then_some(name)).collect::<Vec<_>>().join(" + ");
-    if formats.is_empty(){return Err("Selecione um formato".into())}
-    std::fs::create_dir_all(&out_dir).map_err(|e|e.to_string())?;
-    let base=slug.clone();
-    let mut slug=base.clone();
-    for index in 2.. {
-        match std::fs::create_dir(out_dir.join(&slug)){
-            Ok(())=>break,
-            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>slug=format!("{base}-{index}"),
-            Err(e)=>return Err(e.to_string())
-        }
-    }
-    encoder::submit(&state.paths, encoder::Request {channel:memory::channel(&state.paths,&edl.project_id).map_err(|e|e.to_string())?,narrative:project::project_info_at(&bundle).ok().and_then(|i|i.description).unwrap_or_default(),title,slug,formats,edl,opts,roots,out_dir,cover,bundle})
-
+    encoder::enqueue(&state.paths, bundle, opts, roots, out_dir, false).map(|_| ())
 }
 
 /// Salvar como → Sessão do Adobe Audition (.sesx), em segundo plano com o mesmo progresso da exportação.
@@ -1231,6 +1222,65 @@ fn chat_via_model(
 
 const LOCAL_HELP: &str = "Exemplos que funcionam sem IA: \"aumentar lareira\", \"diminuir vento\", \"adicionar trovões de 2h a 6h\", \"remover vento\", \"adicionar riacho de 0h a 3h\". Para pedidos livres, escolha um modelo em Ajustes → Modelos de IA.";
 
+/// Aplica um pedido em texto à mistura: a IA do chat tenta primeiro, o motor local cobre a falha.
+fn ajustar_mistura(paths: &AppPaths, settings: &Settings, bundle: &Path, text: &str, avisar: impl Fn()) -> Result<(), String> {
+    let edl_path = bundle.join("edl.json");
+    let before = std::fs::read(&edl_path).map_err(|e| format!("Não consegui ler o projeto: {e}"))?;
+    let norm = util::normalize_text(text);
+    let variation = ["nova combinacao", "novo sorteio", "re-sortear", "nova variacao", "outra variacao"]
+        .iter().any(|phrase| norm.contains(phrase));
+    let models = ai_models::load_models(&paths.data_dir);
+    let chat_model_id = ai_models::model_for("chat", settings.ai_models.as_ref(), &models);
+    let model = models.iter().find(|m| m.id == chat_model_id && ai::runtime_available(m));
+    let roots = &settings.vault_roots;
+
+    post_chat(bundle, "user", "user", "chat", text.to_owned());
+    let (role, activity) = match (variation, model) {
+        (true, _) => ("system", "Criando uma variação da montagem…".into()),
+        (false, Some(m)) => (m.provider.as_str(), format!("{} está lendo a mistura e preparando o ajuste…", m.label)),
+        (false, None) => ("system", "O motor local está aplicando o pedido…".into()),
+    };
+    post_chat(bundle, "system", role, "thinking", activity);
+    avisar();
+
+    if variation {
+        project::new_variation(paths, roots, bundle, &avisar)
+            .map_err(|e| format!("Não consegui criar a variação: {e}"))?;
+    } else {
+        let model_issue = if let Some(m) = model {
+            match chat_via_model(paths, roots, bundle, m, text) {
+                Ok(()) if std::fs::read(&edl_path).is_ok_and(|after| after != before) => return Ok(()),
+                Ok(()) => Some("O modelo não aplicou um ajuste de áudio.".to_string()),
+                Err(e) if std::fs::read(&edl_path).is_ok_and(|after| after != before) => {
+                    return Err(format!("Parte do ajuste foi aplicada. Uma etapa falhou: {e}"));
+                }
+                Err(e) => Some(e),
+            }
+        } else {
+            None
+        };
+        match project::apply_chat_instruction(paths, roots, bundle, text) {
+            Ok(_) if model_issue.is_some() => {
+                post_chat(bundle, "system", "system", "info", "O motor local aplicou o ajuste.".into());
+            }
+            Ok(_) => {}
+            Err(e) => {
+                let why = if e.to_string() == project::NOT_UNDERSTOOD {
+                    format!("Não consegui aplicar esse pedido. {LOCAL_HELP}")
+                } else {
+                    format!("Não consegui aplicar o ajuste: {e}")
+                };
+                return Err(model_issue.map_or(why.clone(), |issue| format!("{issue} {why}")));
+            }
+        }
+    }
+    if std::fs::read(&edl_path).is_ok_and(|after| after != before) {
+        Ok(())
+    } else {
+        Err("O pedido não mudou a mistura. Tente indicar a camada e o ajuste desejado.".into())
+    }
+}
+
 #[tauri::command]
 async fn send_chat_message(
     text: String,
@@ -1256,62 +1306,8 @@ async fn send_chat_message(
     let settings = state.settings.lock().unwrap().clone();
     let app_bg = app.clone();
     let job_bundle = bundle.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let before = std::fs::read(&edl_path).map_err(|e| format!("Não consegui ler o projeto: {e}"))?;
-        let norm = util::normalize_text(&text);
-        let variation = ["nova combinacao", "novo sorteio", "re-sortear", "nova variacao", "outra variacao"]
-            .iter().any(|phrase| norm.contains(phrase));
-        let models = ai_models::load_models(&paths.data_dir);
-        let chat_model_id = ai_models::model_for("chat", settings.ai_models.as_ref(), &models);
-        let model = models.iter().find(|m| m.id == chat_model_id && ai::runtime_available(m));
-        let roots = &settings.vault_roots;
-
-        post_chat(&job_bundle, "user", "user", "chat", text.clone());
-        let (role, activity) = match (variation, model) {
-            (true, _) => ("system", "Criando uma variação da montagem…".into()),
-            (false, Some(m)) => (m.provider.as_str(), format!("{} está lendo a mistura e preparando o ajuste…", m.label)),
-            (false, None) => ("system", "O motor local está aplicando o pedido…".into()),
-        };
-        post_chat(&job_bundle, "system", role, "thinking", activity);
-        let _ = app_bg.emit("project-updated", ());
-
-        if variation {
-            project::new_variation(&paths, roots, &job_bundle, || { let _ = app_bg.emit("project-updated", ()); })
-                .map_err(|e| format!("Não consegui criar a variação: {e}"))?;
-        } else {
-            let model_issue = if let Some(m) = model {
-                match chat_via_model(&paths, roots, &job_bundle, m, &text) {
-                    Ok(()) if std::fs::read(&edl_path).is_ok_and(|after| after != before) => return Ok(()),
-                    Ok(()) => Some("O modelo não aplicou um ajuste de áudio.".to_string()),
-                    Err(e) if std::fs::read(&edl_path).is_ok_and(|after| after != before) => {
-                        return Err(format!("Parte do ajuste foi aplicada. Uma etapa falhou: {e}"));
-                    }
-                    Err(e) => Some(e),
-                }
-            } else {
-                None
-            };
-            match project::apply_chat_instruction(&paths, roots, &job_bundle, &text) {
-                Ok(_) if model_issue.is_some() => {
-                    post_chat(&job_bundle, "system", "system", "info", "O motor local aplicou o ajuste.".into());
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    let why = if e.to_string() == project::NOT_UNDERSTOOD {
-                        format!("Não consegui aplicar esse pedido. {LOCAL_HELP}")
-                    } else {
-                        format!("Não consegui aplicar o ajuste: {e}")
-                    };
-                    return Err(model_issue.map_or(why.clone(), |issue| format!("{issue} {why}")));
-                }
-            }
-        }
-        if std::fs::read(&edl_path).is_ok_and(|after| after != before) {
-            Ok(())
-        } else {
-            Err("O pedido não mudou a mistura. Tente indicar a camada e o ajuste desejado.".into())
-        }
-    }).await.unwrap_or_else(|_| Err("O processamento da edição foi interrompido.".into()));
+    let result = tokio::task::spawn_blocking(move || ajustar_mistura(&paths, &settings, &job_bundle, &text, || { let _ = app_bg.emit("project-updated", ()); }))
+        .await.unwrap_or_else(|_| Err("O processamento da edição foi interrompido.".into()));
 
     if let Err(message) = &result {
         post_chat(&bundle, "system", "system", "error", message.clone());
@@ -1535,6 +1531,13 @@ async fn designer_eligible_recordings(title: String, description: String, image_
     }).await.map_err(|error| error.to_string())?
 }
 
+/// Prévia das camadas que o texto da cena vira, sem compor nada.
+#[tauri::command]
+async fn designer_preview_layers(title: String, description: String, duration_sec: f64) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(move || project::designer::preview_layers(&title, &description, duration_sec))
+        .await.map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn describe_image_quick(
     image_path: String,
@@ -1720,6 +1723,53 @@ fn extend_layer(mut edl: Edl, track_id: String, target: f64) -> Result<Edl, Stri
 
 #[tauri::command]
 async fn add_requested_layer(name: String, description: String, app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    add_layer_with(app, state, move |paths, roots, bundle| project::add_requested_layer(paths, roots, bundle, &name, &description)).await
+}
+
+/// Põe no projeto uma camada sugerida (ver `suggest_layers`).
+#[tauri::command]
+async fn add_suggested_layer(suggestion: LayerSuggestion, app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    add_layer_with(app, state, move |paths, roots, bundle| project::suggest::add_suggested_layer(paths, roots, bundle,
+        &suggestion.clip_id, &suggestion.name, suggestion.per_hour, suggestion.level_db, suggestion.pan)).await
+}
+
+#[derive(serde::Deserialize)]
+struct LayerSuggestion { clip_id: String, name: String, per_hour: f64, level_db: f64, pan: f64 }
+
+/// Ideias de camadas novas para o projeto aberto. Com `use_ai`, quem escolhe é o modelo do chat.
+#[tauri::command]
+async fn suggest_layers(seen: Vec<String>, use_ai: bool, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let bundle = state.active_bundle.lock().unwrap().clone().ok_or_else(|| "Abra um projeto primeiro.".to_string())?;
+    let paths = state.paths.clone();
+    let settings = state.settings.lock().unwrap().clone();
+    tokio::task::spawn_blocking(move || {
+        let roots = &settings.vault_roots;
+        if !use_ai {
+            let items = project::suggest::suggest_layers(&paths, roots, &bundle, &seen).map_err(|error| error.to_string())?;
+            return Ok(serde_json::json!({ "source": "Bruma", "items": items }));
+        }
+        let models = ai_models::load_models(&paths.data_dir);
+        let id = ai_models::model_for("chat", settings.ai_models.as_ref(), &models);
+        let model = models.iter().find(|model| model.id == id && ai::runtime_available(model))
+            .ok_or_else(|| "Escolha um modelo de IA para o Chat em Ajustes → Modelos de IA.".to_string())?;
+        let (prompt, options, usage) = project::suggest::ai_request(&paths, roots, &bundle, &seen).map_err(|error| error.to_string())?;
+        let reply = ai::run_model(model, &prompt, None, std::time::Duration::from_secs(150))?;
+        let items = project::suggest::read_ai_reply(&reply, &options, &usage).map_err(|error| error.to_string())?;
+        Ok(serde_json::json!({ "source": model.label, "items": items }))
+    }).await.map_err(|error| error.to_string())?
+}
+
+/// Gravações do acervo para a superfície escolhida ao criar.
+#[tauri::command]
+async fn surface_recordings(surface: String, state: State<'_, AppState>) -> Result<Vec<project::suggest::SurfaceRecording>, String> {
+    let paths = state.paths.clone();
+    let roots = state.settings.lock().unwrap().vault_roots.clone();
+    tokio::task::spawn_blocking(move || project::suggest::surface_recordings(&paths, &roots, &surface).map_err(|error| error.to_string()))
+        .await.map_err(|error| error.to_string())?
+}
+
+async fn add_layer_with(app: AppHandle, state: State<'_, AppState>,
+    add: impl FnOnce(&AppPaths, &[String], &Path) -> anyhow::Result<String> + Send + 'static) -> Result<String, String> {
     let bundle = state.active_bundle.lock().unwrap().clone().ok_or_else(|| "Abra um projeto primeiro.".to_string())?;
     if state.session_running.swap(true, Ordering::AcqRel) {
         return Err("A equipe ainda está trabalhando. Aguarde para adicionar a camada.".into());
@@ -1727,7 +1777,7 @@ async fn add_requested_layer(name: String, description: String, app: AppHandle, 
     let paths = state.paths.clone();
     let roots = state.settings.lock().unwrap().vault_roots.clone();
     let work = bundle.clone();
-    let result = tokio::task::spawn_blocking(move || project::add_requested_layer(&paths, &roots, &work, &name, &description)).await;
+    let result = tokio::task::spawn_blocking(move || add(&paths, &roots, &work)).await;
     state.session_running.store(false, Ordering::Release);
     let id = result.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
     if state.active_bundle.lock().unwrap().as_ref() == Some(&bundle) {
@@ -1974,6 +2024,9 @@ fn spawn_bundle_watcher(app: AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(600));
             let st = app.state::<AppState>();
+            if agente::pedido_de_abertura(&st.paths).is_some() && !st.session_running.load(Ordering::Acquire) {
+                let _ = app.emit("abrir-projeto", ());
+            }
             let bundle = st.active_bundle.lock().unwrap().clone();
             let Some(b) = bundle else {
                 last_bundle = None;
@@ -2141,6 +2194,10 @@ fn main() {
             settings.vault_roots.insert(0, l);
         }
     }
+    // Antes de gravar os ajustes: o agente roda ao lado da janela aberta e não pode mexer neles.
+    if let Some(pedido) = agente::pedido() {
+        std::process::exit(agente::executar(&paths, &settings, &pedido));
+    }
     let _ = settings.save(&paths);
 
     // Suporte a execução CLI utilitária para pré-indexar o acervo ou testar composição sem abrir janela
@@ -2195,10 +2252,12 @@ fn main() {
                 .build()?;
             #[cfg(windows)]
             set_shell_icons(&window);
+            // Enquanto a trava existe, o modo agente sabe que há janela para receber o projeto.
+            app.manage(agente::travar_janela(&app.state::<AppState>().paths));
             spawn_bundle_watcher(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![intelligence::creative_action,channel_peaks,label_session,session_snapshot,import_recording,
+        .invoke_handler(tauri::generate_handler![intelligence::creative_action,take_open_request,channel_peaks,label_session,session_snapshot,import_recording,
             translate_clip_names,
             ambient_bridge::import_ambient_wav_to_layer,
             ambient_bridge::export_project_tracks_for_ambient,
@@ -2269,15 +2328,17 @@ fn main() {
             set_agent_model,
             describe_image_sound,
             designer_eligible_recordings,
+            designer_preview_layers,
             list_studio_agents,
             run_studio_agent,
             new_variation,
             cancel_variation,
             set_project_loop,
             extend_layer,
-            add_requested_layer,
+            suggest_layers, add_suggested_layer, surface_recordings, add_requested_layer,
             set_headphone_mode,
             load_image_preview,
+            video::prepare_video,
             compose_internal,
             library_status,
             copy_library_to_local,

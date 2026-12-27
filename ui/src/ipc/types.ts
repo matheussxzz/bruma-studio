@@ -400,11 +400,30 @@ export interface AiModels {
 export interface SoundDescription {
   text: string;
   act_starts?: number[];
-  layer_map?: { duracao_total: string; posicao_ouvinte: string; curvas_chuva?: { density: number; intensity: number; wetness: number; distance: number }[]; nomes_atos?: string[]; camadas: { som: string; tipo: string; arquivo?: string; trechos?:{de:string;ate:string;origem:string|string[]}[]; entrada?:{fade_min:number;precursor_antes_min?:number}; saida?:{fade_min:number}; inicio?: string; fim?: string; automacao?: {tempo:string; fade_min:number; volume_db:number}[] }[] };
+  layer_map?: { duracao_total: string; posicao_ouvinte: string; curvas_chuva?: { density: number; intensity: number; wetness: number; distance: number }[]; nomes_atos?: string[]; camadas: { som: string; tipo: string; arquivo?: string; distancia?: string; frequencia_eventos?: string | null; trechos?:{de:string;ate:string;origem:string|string[]}[]; entrada?:{fade_min:number;precursor_antes_min?:number}; saida?:{fade_min:number}; inicio?: string; fim?: string; automacao?: {tempo:string; fade_min:number; volume_db:number}[] }[] };
   title?: string | null;
   source: "claude" | "codex" | "gemini" | "local" | string;
   model?: string | null;
   warning?: string | null;
+}
+
+/** O que o motor entende do texto antes de compor. */
+export interface ScenePreview {
+  /** Onde a chuva bate, como o motor leu (id de `SURFACES`). */
+  surface: string | null;
+  included: string[];
+  excluded: string[];
+  layer_map: Pick<NonNullable<SoundDescription["layer_map"]>, "camadas"> | null;
+}
+
+export interface SurfaceRecording { clip_id: string; file: string; filename: string; category: string; duration_sec: number; used_in: number }
+
+/** Uma ideia de camada nova, com a gravação do acervo que a toca. */
+export interface LayerSuggestion {
+  clip_id: string; filename: string; name: string; why: string; used_in: number;
+  /** Vezes por hora; 0 é uma camada contínua. */
+  per_hour: number;
+  level_db: number; pan: number;
 }
 
 export interface AiStatus {

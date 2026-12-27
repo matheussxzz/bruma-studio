@@ -7,8 +7,8 @@ export type Draft={titulo:string;titulos:string[];narrativa:string;model:string;
 export const initialTeam={enabled:false,preview:true,writer:'claude-sonnet-5-5',planner:'gpt-6.3-astra',response:''}
 type Team=typeof initialTeam
 export type Request={path:string;notes:string;previous:string;seconds:number}
-export function TeamPanel({team,update,locked,host,prompt,drafts,choose,active,title,error}:{
- team:Team;update:(t:Team)=>void;locked:boolean;host:string;prompt:()=>Promise<string>
+export function TeamPanel({team,update,locked,host,sheet,prompt,drafts,choose,active,title,error}:{
+ team:Team;update:(t:Team)=>void;locked:boolean;host:string;/** A cena veio de um vídeo: o assistente recebe a grade de quadros. */sheet:boolean;prompt:()=>Promise<string>
  drafts:Draft[];choose:(value:string)=>void;active:boolean;title:string;error:(message:string)=>void
 }){
  const models=useStudio(s=>s.aiModels?.models)??[]
@@ -29,11 +29,11 @@ export function TeamPanel({team,update,locked,host,prompt,drafts,choose,active,t
    {team.enabled&&<>
     <div className="direction-roles">{modelSelect('writer','Narrativa · Claude Code','claude')}{modelSelect('planner','Revisão e mapa','codex')}</div>
     <label className="direction-check"><input disabled={locked} type="checkbox" checked={team.preview} onChange={e=>patch({preview:e.target.checked})}/> Pré-análise local com Qwen 4B</label>
-    <p>Ao analisar, o redator e o revisor recebem a imagem e as propostas. O revisor também recebe os nomes do acervo elegível. A equipe substitui o descritor individual nesta análise.</p>
+    <p>Ao analisar, o redator e o revisor recebem a imagem (ou os quadros do vídeo) e as propostas. O revisor também recebe os nomes do acervo elegível. A equipe substitui o descritor individual nesta análise.</p>
    </>}
    {(team.enabled||host)&&<details open={!!host&&!team.enabled}>
     <summary>{team.enabled?'Antigravity · contribuição opcional':host+' · importar análise'}</summary>
-    <p>Copie o pedido e envie com a mesma imagem no chat do assistente. Cole o JSON abaixo e clique em Analisar imagem.</p>
+    <p>Copie o pedido e envie {sheet?"com a imagem aberta em Ver quadros":"com a mesma imagem"} no chat do assistente. Cole o JSON abaixo e clique em Analisar {sheet?"vídeo":"imagem"}.</p>
     <button type="button" disabled={locked} onClick={async()=>{try{await navigator.clipboard.writeText(await prompt());mark(true);setTimeout(()=>mark(false),2000)}catch(e){error(String(e))}}}>{copied?'Pedido copiado':'Copiar pedido'}</button>
     <textarea aria-label="Resposta externa" rows={3} placeholder="Cole o JSON da resposta" value={team.response} disabled={locked} onChange={e=>patch({response:e.target.value})}/>
    </details>}

@@ -62,6 +62,9 @@ pub fn matches_keywords(normalized_text: &str, keywords: &[&str]) -> bool {
     keywords.iter().any(|kw| {
         if let Some(stem) = kw.strip_suffix('*') {
             stem.len() >= 5 && tokens.iter().any(|t| t.starts_with(stem))
+        } else if kw.contains(' ') {
+            let phrase: Vec<&str> = kw.split(' ').collect();
+            tokens.windows(phrase.len()).any(|window| window == phrase)
         } else {
             tokens.iter().any(|t| t == kw)
         }
@@ -187,6 +190,10 @@ fn random_path(layer: &str, rng: &mut ChaCha8Rng) -> SpatialPath {
     fracs[0] = 0.0;
     if let Some(l) = fracs.last_mut() {
         *l = 1.0;
+    }
+    // Pontos quase juntos viravam um salto de lado: metade do caminho é espaçada por igual.
+    for (i, f) in fracs.iter_mut().enumerate() {
+        *f = 0.5 * *f + 0.5 * i as f64 / (n - 1) as f64;
     }
     let mut pan: f64 = rng.gen_range(-pan_range..=pan_range);
     let mut dist: f64 = rng.gen_range(0.0..=dist_max);
@@ -471,6 +478,9 @@ pub struct OriginalityReport {
     #[serde(default)] pub creative_similarity: f64,
     pub approved: bool,
     pub notes: Vec<String>,
+    /// Gravações desta EDL que repetem o vídeo mais parecido (o próximo take as evita).
+    #[serde(skip)]
+    pub repeated_clips: Vec<String>,
 }
 
 fn overlap(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -589,18 +599,23 @@ pub fn audit_originality(
     }
     for (pid, clips) in &prev {
         let mut reused = 0.0;
+        let mut repeated: HashSet<&String> = HashSet::new();
         for (cid, wins) in &mine {
             if let Some(pw) = clips.get(cid) {
                 for (w, weight) in wins {
                     let len = (w[1] - w[0]).max(1e-6);
                     let ov: f64 = pw.iter().map(|p| overlap(*w, *p)).sum::<f64>().min(len);
                     reused += weight * ov / len;
+                    if ov > 0.0 { repeated.insert(cid); }
                 }
             }
         }
         let pct = 100.0 * reused / total_w;
         if pct > rep.max_source_reuse_pct {
             rep.max_source_reuse_pct = pct;
+            rep.repeated_clips = edl.tracks.iter().flat_map(|t| &t.segments).map(|s| &s.source_clip_id)
+                .filter(|id| identities.get(*id).is_some_and(|key| repeated.contains(key)))
+                .collect::<HashSet<_>>().into_iter().cloned().collect();
             rep.closest_video = titles.get(pid).cloned().or_else(|| Some(pid.clone()));
         }
     }

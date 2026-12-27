@@ -12,7 +12,7 @@ export function retimeLayers(map:MapData, source:number|undefined, duration:numb
     return clock(Math.min(duration,Math.round(seconds*ratio)))
   }
   return {...map,duracao_total:clock(Math.round(duration)),camadas:map.camadas.map(layer=>({
-    ...layer,inicio:layer.inicio&&scale(layer.inicio),fim:layer.fim&&scale(layer.fim),
+    ...layer,inicio:layer.inicio&&scale(layer.inicio),fim:layer.fim&&scale(layer.fim),frequencia_eventos:layer.frequencia_eventos?.replace(/\d+:\d{2}:\d{2}/g,scale),
     trechos:layer.trechos?.map(t=>({...t,de:scale(t.de),ate:scale(t.ate)})),
     entrada:layer.entrada&&{...layer.entrada,fade_min:Math.min(60,layer.entrada.fade_min*ratio),precursor_antes_min:Math.min(60,(layer.entrada.precursor_antes_min??0)*ratio)},
     saida:layer.saida&&{...layer.saida,fade_min:Math.min(60,layer.saida.fade_min*ratio)},

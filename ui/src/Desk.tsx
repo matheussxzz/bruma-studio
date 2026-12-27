@@ -3,6 +3,7 @@ import {Capsule,StartMenu,Synth,WindowDots,importSound} from './Glass'
 import {EncoderButton} from "./Encoder"
 import {Mixer} from "./Multi"
 import {useRef,useState,useEffect} from 'react'
+import {LayerIdeas} from './LayerIdeas'
 import {useStudio} from './stores/studioStore'
 import {TimelineStage} from './components/timeline/TimelineStage'
 import {RightDock} from './components/ai-dock/RightDock'
@@ -38,6 +39,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
  const [speed,setSpeed]=useState(1)
  const [mix,setMix]=useState(false)
  const s=useStudio(), edl=s.project?.edl, [note,M]=useState(''),[busy,B]=useState(false),[dock,P]=useState(false)
+ const [adding,setAdding]=useState(false)
  const layer=useRef<HTMLDialogElement>(null),end=useRef<number|null>(null)
  useEffect(()=>{if(end.current!==null&&s.playheadSec>=end.current){end.current=null;stop()}},[s.playheadSec,stop])
  useEffect(()=>{function fresh(){home();setTimeout(()=>window.dispatchEvent(new Event(fileNewEvent)),150)}
@@ -172,7 +174,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
     </nav>
 {edl?<>{note&&<button className="notice" onClick={()=>M('')}>{note} ×</button>}
 <main className="workspace-wrap"><section className="main-stage glass-panel">
-{mix?<div className="view-pane" id="view-mixer"><Synth stop={stop}/><Mixer onError={M}/></div>:<div className="view-pane" id="view-editor"><TimelineStage key={edl.project_id} theme={document.documentElement.dataset.mode} onSeekPlay={seek} onScrub={scrub} onAuditionJoin={audition} onAddLayer={()=>{M('');layer.current?.showModal()}} addLayerDisabled={busy||s.variationBusy||!!s.agentBusy}/><div className="master-strip-row">
+{mix?<div className="view-pane" id="view-mixer"><Synth stop={stop}/><Mixer onError={M}/></div>:<div className="view-pane" id="view-editor"><TimelineStage key={edl.project_id} theme={document.documentElement.dataset.mode} onSeekPlay={seek} onScrub={scrub} onAuditionJoin={audition} onAddLayer={()=>{M('');setAdding(true);layer.current?.showModal()}} addLayerDisabled={busy||s.variationBusy||!!s.agentBusy}/><div className="master-strip-row">
               <div className="master-head">
                 <div className="master-head-top">
                   <div>
@@ -232,7 +234,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
         </div>
       </div></footer></>:<article><h2>{s.composing?'Compondo a paisagem sonora…':'Projeto sem mixagem'}</h2><p>{s.timelineCompositionError||s.project?.chat.at(-1)?.message}</p>
  {!s.composing&&<button onClick={()=>job(s.composeWithInternalEngine)}>Compor localmente</button>}{note}</article>}
- </div><dialog ref={layer} className="layer29" onCancel={e=>{if(busy)e.preventDefault()}}><form onSubmit={e=>{
+ </div><dialog ref={layer} className="layer29" onClose={()=>setAdding(false)} onCancel={e=>{if(busy)e.preventDefault()}}><form onSubmit={e=>{
     e.preventDefault()
     const form=e.currentTarget, f=new FormData(form)
     if(!busy)void job(async()=>{
@@ -242,6 +244,8 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
     },'Camada adicionada.')
  }}>
  <h2>Adicionar camada</h2>
+ {adding&&<LayerIdeas busy={!!busy} add={item=>void job(async()=>{await s.addSuggestedLayer(item);layer.current?.close()},'Camada adicionada.')}/>}
+ <strong>Ou descreva o som</strong>
  <label>Nome<input name="name" required maxLength={80} placeholder="Chuva forte"/></label>
  <label>Narrativa sonora<textarea required name="desc" rows={4} maxLength={1200} placeholder="Do início até 5 horas, mais fraca no meio e depois mais forte."/></label>
  <div className="ideas" aria-label="Ideias de evolução">

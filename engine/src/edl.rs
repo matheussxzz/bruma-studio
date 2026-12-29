@@ -9,6 +9,8 @@ use std::path::Path;
 /// Intervalo do fader de faixa. Não altera limites da composição ou da automação.
 pub const TRACK_GAIN_MIN_DB: f64 = -48.0;
 pub const TRACK_GAIN_MAX_DB: f64 = 12.0;
+/// Teto da timeline. A composição automática continua em até 16 camadas.
+pub const MAX_TRACKS: usize = 24;
 
 pub fn validate_track_gain(track: &Track) -> Result<()> {
     if !(TRACK_GAIN_MIN_DB..=TRACK_GAIN_MAX_DB).contains(&track.gain_db) {
@@ -24,6 +26,9 @@ pub fn validate_track_gain(track: &Track) -> Result<()> {
 pub struct AutomationPoint {
     pub time_sec: f64,
     pub gain_db: f64,
+    /// Reta até o próximo ponto. Sem ele, a curva é suave (cosseno), como sempre foi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linear: Option<bool>,
 }
 
 /// Ponto de automação espacial v4: posição estéreo (-1 esquerda .. +1 direita) no tempo.
@@ -31,6 +36,9 @@ pub struct AutomationPoint {
 pub struct PanPoint {
     pub time_sec: f64,
     pub pan: f64,
+    /// Reta até o próximo ponto. Sem ele, a curva é suave (cosseno), como sempre foi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linear: Option<bool>,
 }
 
 /// Ponto de automação de distância v4: 0 = colado ao ouvinte, 1 = bem distante
@@ -66,7 +74,7 @@ pub enum RemixMode {
     TextureWeave,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrossfadeCurve {
     #[serde(rename = "equal_power")]
     EqualPower,
@@ -74,6 +82,30 @@ pub enum CrossfadeCurve {
     Linear,
     #[serde(rename = "s_curve")]
     SCurve,
+    #[serde(rename = "logarithmic")]
+    Logarithmic,
+}
+
+/// O que a pessoa ajustou à mão num clipe. Sem ele, valem as rampas automáticas.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct ClipEdit {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fade_in_sec: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fade_out_sec: Option<f64>,
+    /// Curvatura das rampas: -1 = começa rápido, 0 = reta, 1 = começa devagar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fade_in_curve: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fade_out_curve: Option<f64>,
+    /// Emenda com o clipe anterior: curva e duração.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub join_curve: Option<CrossfadeCurve>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub join_sec: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pan_points: Option<Vec<PanPoint>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -87,6 +119,8 @@ pub struct PlaybackTrim {
 pub struct Segment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playback_trim: Option<PlaybackTrim>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<ClipEdit>,
     pub segment_id: String,
     pub source_clip_id: String,
     pub source_start_sec: f64,
@@ -224,6 +258,9 @@ pub struct DspChain {
     /// O que os atos da narrativa fazem com esta faixa (somado aos ajustes fixos).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene_automation: Option<Vec<ScenePoint>>,
+    /// Parâmetros que a pessoa mexeu: "Limpar som" não muda estes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_locked: Option<Vec<String>>,
 }
 
 /// Janela, largura e distância num instante da narrativa.
@@ -280,6 +317,9 @@ pub struct Track {
     /// Respiração orgânica: o volume deriva até ±1,5 dB em ciclos de 6 a 18 min (`dsp::meander_db`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meander: Option<bool>,
+    /// Envelope de volume da faixa inteira, somado ao fader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain_automation: Option<Vec<AutomationPoint>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dsp_chain: Option<DspChain>,
     pub segments: Vec<Segment>,
@@ -364,6 +404,9 @@ pub struct Edl {
     pub bass_mono_hz: Option<f64>,
     pub tracks: Vec<Track>,
     pub chapter_markers: Vec<ChapterMarker>,
+    /// Marcadores de trabalho da pessoa. Não são atos: ficam fora dos capítulos e da originalidade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_markers: Option<Vec<ChapterMarker>>,
 }
 
 impl Edl {
@@ -389,12 +432,21 @@ fn valid_track_id(id: &str) -> bool {
             .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-'))
 }
 
+fn valid_gain_points(points: Option<&[AutomationPoint]>) -> bool {
+    points.is_none_or(|points| points.len() <= 2000
+        && points.iter().all(|p| p.time_sec.is_finite() && p.time_sec >= 0.0 && (-60.0..=24.0).contains(&p.gain_db))
+        && points.windows(2).all(|w| w[0].time_sec <= w[1].time_sec))
+}
+
 /// Valida o contrato estrito + invariantes semânticas de segurança/áudio.
 /// Se `db_path` for informado, verifica também se todo `source_clip_id` existe no catálogo.
 pub fn validate_edl(edl: &mut Edl, db_path: Option<&Path>) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
     if !matches!(edl.schema_version.as_str(), "1.0.0" | "3.0.0" | "4.0.0") {
         bail!("schema_version inválido: esperado '1.0.0', '3.0.0' ou '4.0.0'");
+    }
+    if edl.user_markers.as_ref().is_some_and(|marks| marks.len() > 1000 || marks.iter().any(|m| !m.time_sec.is_finite() || m.time_sec < 0.0 || m.label.chars().count() > 120)) {
+        bail!("Marcador inválido na timeline.");
     }
     if edl.uniqueness_seed < 1 {
         bail!("uniqueness_seed deve ser >= 1");
@@ -426,8 +478,8 @@ pub fn validate_edl(edl: &mut Edl, db_path: Option<&Path>) -> Result<Vec<String>
             bail!("binaural_sleep inválido: portadora 110..180 Hz, batida 0,25..4 Hz, volume -36..-24 dB, duração 5..45 min");
         }
     }
-    if edl.tracks.is_empty() || edl.tracks.len() > 16 {
-        bail!("tracks deve ter entre 1 e 16 faixas");
+    if edl.tracks.is_empty() || edl.tracks.len() > MAX_TRACKS {
+        bail!("tracks deve ter entre 1 e {MAX_TRACKS} faixas");
     }
 
     let conn = match db_path {
@@ -569,7 +621,23 @@ pub fn validate_edl(edl: &mut Edl, db_path: Option<&Path>) -> Result<Vec<String>
             }
         }
 
+        if !valid_gain_points(trk.gain_automation.as_deref()) {
+            bail!("Envelope de volume inválido na faixa '{}'.", trk.name);
+        }
         for seg in &mut trk.segments {
+            if let Some(edit) = &seg.edit {
+                let span = seg.timeline_end_sec - seg.timeline_start_sec;
+                let fades = edit.fade_in_sec.unwrap_or(0.0) + edit.fade_out_sec.unwrap_or(0.0);
+                if [edit.fade_in_sec, edit.fade_out_sec].into_iter().flatten().any(|v| !v.is_finite() || v < 0.0) || fades > span + 0.01
+                    || [edit.fade_in_curve, edit.fade_out_curve].into_iter().flatten().any(|v| !(-1.0..=1.0).contains(&v))
+                    || edit.join_sec.is_some_and(|v| !(0.02..=1800.0).contains(&v))
+                    || edit.pan_points.as_ref().is_some_and(|points| points.len() > 512
+                        || points.iter().any(|p| !p.time_sec.is_finite() || p.time_sec < 0.0 || !(-1.0..=1.0).contains(&p.pan))
+                        || points.windows(2).any(|w| w[1].time_sec < w[0].time_sec))
+                {
+                    bail!("Rampa, emenda ou pan inválido no clipe {}", seg.segment_id);
+                }
+            }
             if !valid_clip_id(&seg.source_clip_id) {
                 bail!(
                     "source_clip_id inválido ou contendo path bloqueado: '{}'",
@@ -726,10 +794,10 @@ pub(crate) mod tests {
                 gain_db: -1.5,
                 pan: 0.0,
                 mute: Some(false),
-                solo: Some(false), meander: None,
+                solo: Some(false), meander: None, gain_automation: None,
                 dsp_chain: None,
                 segments: vec![Segment {
-                    home_window_sec: None, stereo_width: None,
+                    edit: None, home_window_sec: None, stereo_width: None,
                     playback_trim: None,
                     segment_id: "seg_1".into(),
                     source_clip_id: "clip_0123456789abcdef".into(),
@@ -752,7 +820,7 @@ pub(crate) mod tests {
                 }],
             }],
             chapter_markers: vec![],
-            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
+            headphone_binaural: None, headphone_bs2b: None, user_markers: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,

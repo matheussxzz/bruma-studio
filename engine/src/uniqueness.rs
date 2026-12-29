@@ -635,10 +635,10 @@ pub(crate) mod tests {
             gain_db: -2.0,
             pan: 0.0,
             mute: Some(false),
-            solo: Some(false), meander: None,
+            solo: Some(false), meander: None, gain_automation: None,
             dsp_chain: None,
             segments: vec![Segment {
-                home_window_sec: None, stereo_width: None,
+                edit: None, home_window_sec: None, stereo_width: None,
                 playback_trim: None,
                 segment_id: format!("seg_{}", id),
                 source_clip_id: clip_id.into(),
@@ -667,7 +667,7 @@ pub(crate) mod tests {
             schema_version: "4.0.0".into(), project_id: project.into(), uniqueness_seed: 1, total_duration_sec: 36000,
             sample_rate: 48000, target_lufs: -18.0, true_peak_max_dbtp: -1.0, cached_calibration_gain: None, sensation: None,
             tracks: vec![make_track("trk_base", TrackRole::BaseAmbience, clip, from, to)], chapter_markers: vec![],
-            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None, creative_brief: None, master_automation: None, bass_mono_hz: None,
+            headphone_binaural: None, headphone_bs2b: None, user_markers: None, acoustic_bed: None, binaural_sleep: None, creative_brief: None, master_automation: None, bass_mono_hz: None,
         }
     }
 
@@ -778,7 +778,7 @@ pub(crate) mod tests {
                 make_track("trk_wind", TrackRole::SecondaryTexture, "clip_dddd4444dddd4444", 0.0, 90.0),
             ],
             chapter_markers: vec![],
-            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
+            headphone_binaural: None, headphone_bs2b: None, user_markers: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,

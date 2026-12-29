@@ -1,3 +1,5 @@
+import { copyOf } from "../components/timeline/tools";
+import { keepsManual } from "../KeepManual";
 import { listen } from "@tauri-apps/api/event"
 import type { ChatMsg } from "../ipc/types"
 import { create } from "zustand";
@@ -40,6 +42,8 @@ const EMPTY_METER: LiveMeterState = {
 };
 
 let edlEditSeq = 0;
+/** Muda a cada edição, desfazer ou refazer, mas não quando uma gravação só devolve o próprio resultado. */
+export const edlRevision = () => edlEditSeq;
 let queuedPreview: Edl | undefined;
 let previewFrame: number | undefined;
 let sendingPreview: Promise<void> | undefined;
@@ -371,7 +375,7 @@ export const useStudio = create<StudioStore>((set, get) => ({
       if (isTauri()) unlisten = await listen<ChatMsg[]>("variation-progress", ({payload}) => {
         if (get().variationProgress?.start === start) set({variationProgress:{title,start,chat:payload}});
       });
-      const variant = await api.newVariation(avoidRepeats);
+      const variant = await api.newVariation(!!avoidRepeats, keepsManual());
       if (get().project?.info.project_id === origin) {
         await get().openProjectBySlug(variant.slug);
         const progress=get().variationProgress;
@@ -626,8 +630,10 @@ async function restoreTimelineHistory(action: () => Promise<ProjectState>) {
     if (edit === edlEditSeq && projectId === useStudio.getState().project?.info.project_id) {
       useStudio.setState(s => {
         const clips = project.edl?.tracks.find(track => track.id === s.selectedTrackId)?.segments;
+        const has = (id: string | null | undefined) => !!id && !!clips?.some(clip => clip.segment_id === id);
+        const origin = copyOf.get(s.selectedSegmentId ?? "");
         return { project, overviews, historyRevision: s.historyRevision + 1,
-          selectedSegmentId: clips?.some(clip => clip.segment_id === s.selectedSegmentId) ? s.selectedSegmentId : null };
+          selectedSegmentId: has(s.selectedSegmentId) ? s.selectedSegmentId : has(origin) ? origin! : null };
       });
     }
   } finally {

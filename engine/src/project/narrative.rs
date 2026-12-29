@@ -7,7 +7,7 @@
 
 use super::{continuous_source, entry_matches_exclusion, surface_not_in_scene, ScenePlan};
 use crate::{catalog, creative::matches_keywords, edl, paths::AppPaths, util};
-use rand::Rng;
+use rand::{seq::SliceRandom, Rng};
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -203,6 +203,8 @@ pub(super) struct Wishes<'a> {
     pub pins: Vec<(super::designer::PinRole, catalog::CatalogEntry)>,
     /// clip_id -> uso nos vídeos anteriores, ponderado pela recência.
     pub recent_weight: &'a HashMap<String, f64>,
+    /// Sensação de sono: trovão de estalo nunca entra.
+    pub sleep: bool,
 }
 
 /// Resultado da leitura do mapa: camadas com gravação e camadas sem gravação adequada.
@@ -700,6 +702,10 @@ pub(super) fn resolve(
         // gravação só serve se acertar o assunto pedido (calha, folhas, metal...); sem
         // nenhuma que acerte, a camada vira lacuna em vez de um som errado.
         let fits = |clip: &catalog::CatalogEntry| if event { (0.5..=EVENT_MAX_SEC).contains(&clip.duration_sec) } else { clip.duration_sec >= BED_MIN_SEC };
+        let thunder = event && matches_keywords(&util::normalize_text(&som), &["trovao", "trovoes", "trovoada", "trovoadas", "relampago", "raio"]);
+        let calm_thunder = thunder && (wishes.sleep || matches_keywords(&util::normalize_text(&som), &["distante", "distantes", "longe", "ao longe", "fundo", "abafado", "abafados", "suave"]));
+        let gentle = |clip: &catalog::CatalogEntry| !(calm_thunder && is_close_crack(clip));
+        let from_ai = from_ai.filter(|clip| gentle(clip));
         // A busca só roda quando a IA não indicou gravação válida (ou o pedido do usuário
         // a recusou). Ela é estrita: a gravação não pode tocar assunto que a camada não
         // pede (gaivotas, mar, carro...) nem ser chuva quando a camada não fala de chuva.
@@ -712,7 +718,7 @@ pub(super) fn resolve(
                 .filter(|clip| !retry || (!reserved.contains(&clip.clip_id)
                     && !pinned_ids.contains(clip.clip_id.as_str())
                     && from_ai.as_ref().is_none_or(|old| sound_key(old) != sound_key(clip))))
-                .filter(|clip| fits(clip) && acceptable(clip) && !busy(clip) && strictly_fits(&som, clip))
+                .filter(|clip| fits(clip) && acceptable(clip) && !busy(clip) && gentle(clip) && strictly_fits(&som, clip))
                 .filter_map(|clip| Some((concept_score(&som, clip)?, clip)))
                 .filter(|((subject, general, asked), _)| if *asked > 0 { *subject > 0 } else { *general > 0 })
                 .collect();
@@ -929,7 +935,7 @@ impl Layer {
         times.retain(|t| *t >= start && *t <= end);
         times.sort_by(f64::total_cmp);
         times.dedup_by(|a, b| (*a - *b).abs() < 0.5);
-        times.into_iter().map(|time_sec| edl::AutomationPoint { time_sec, gain_db: self.gain_at(time_sec).clamp(-48.0, 12.0) }).collect()
+        times.into_iter().map(|time_sec| edl::AutomationPoint { time_sec, gain_db: self.gain_at(time_sec).clamp(-48.0, 12.0), linear: None }).collect()
     }
 }
 
@@ -968,6 +974,104 @@ fn read_acts(description: &str) -> Vec<Act> {
     }
     acts.retain(|act| act.end > act.start);
     acts
+}
+
+pub(super) fn has_acts(description: &str) -> bool { !read_acts(description).is_empty() }
+
+/// Reescreve os atos da narrativa em outra ordem e com outras durações, mantendo a abertura e o
+/// desfecho. Cada ato leva o próprio texto e o trecho de onde veio. `None` com menos de 3 atos.
+pub(super) fn reorder_acts(description: &str, duration: f64, past: &[Vec<String>], rng: &mut ChaCha8Rng) -> Option<(String, Vec<super::variation::Act>)> {
+    let header = |line: &str| {
+        let mut words = line.trim().splitn(4, ' ');
+        let start = words.next().and_then(clock)?;
+        if words.next()? != "a" { return None; }
+        let end = words.next().and_then(|word| clock(word.trim_end_matches('.')))?;
+        (end > start).then(|| (start, end, words.next().unwrap_or("").to_owned()))
+    };
+    let (mut before, mut blocks, mut after) = (Vec::new(), Vec::<(f64, f64, String, Vec<&str>)>::new(), Vec::new());
+    for line in description.lines() {
+        let trimmed = line.trim();
+        if !after.is_empty() || !blocks.is_empty() && (trimmed.starts_with("NOTAS DE") || trimmed.starts_with("Pedidos extras")) {
+            after.push(line);
+        } else if let Some((start, end, rest)) = header(line) {
+            blocks.push((start, end, rest, Vec::new()));
+        } else if let Some(block) = blocks.last_mut() {
+            block.3.push(line);
+        } else {
+            before.push(line);
+        }
+    }
+    let n = blocks.len();
+    if n < 3 || blocks.windows(2).any(|w| w[1].0 < w[0].1 - 1.0) { return None; }
+    let scale = duration / blocks[n - 1].1.max(1.0);
+    let name = |rest: &str, index: usize| if rest.starts_with('·') { rest.trim_start_matches(['·', ' ']).to_owned() } else { format!("Ato {}", index + 1) };
+    let mut order: Vec<usize> = (0..n).collect();
+    for _ in 0..30 {
+        order[1..n - 1].shuffle(rng);
+        let names: Vec<String> = order.iter().map(|&i| name(&blocks[i].2, i)).collect();
+        if !past.contains(&names) && (n == 3 || order[1..n - 1].windows(2).any(|w| w[1] < w[0])) { break; }
+    }
+    let weights: Vec<f64> = order.iter().map(|&i| (blocks[i].1 - blocks[i].0) * if i == 0 { 1.0 } else { rng.gen_range(0.75..=1.3) }).collect();
+    let total: f64 = weights.iter().sum();
+    let grid = if duration > 1200.0 { 60.0 } else { 5.0 };
+    let (mut acts, mut text, mut at) = (Vec::new(), before.iter().map(|line| line.to_string()).collect::<Vec<_>>(), 0.0);
+    for (slot, &i) in order.iter().enumerate() {
+        let (start, end, rest, body) = &blocks[i];
+        let next = if slot + 1 == n { duration } else { ((at + duration * weights[slot] / total) / grid).round() * grid };
+        if next <= at { return None; }
+        text.push(format!("{} a {} {rest}", util::fmt_hms(at), util::fmt_hms(next)).trim_end().to_owned());
+        text.extend(body.iter().map(|line| line.to_string()));
+        acts.push(super::variation::Act { name: name(rest, i), start: at, end: next, from: [start * scale, end * scale], gain_db: 0.0 });
+        at = next;
+    }
+    text.extend(after.iter().map(|line| line.to_string()));
+    Some((text.join("\n"), acts))
+}
+
+/// Palavras do nome e das etiquetas que contam a força e a distância da gravação.
+const HEAVY: &[&str] = &["heavy", "hard", "downpour", "strong", "intense", "pouring", "torrential", "forte", "pesada", "intensa", "temporal"];
+const LIGHT: &[&str] = &["light", "soft", "gentle", "drizzle", "calm", "fine", "leve", "fraca", "suave", "garoa", "mansa"];
+const NEAR: &[&str] = &["close", "crack", "cracks", "clap", "claps", "loud", "thunderclap", "estalo", "proximo", "proxima"];
+const FAR: &[&str] = &["distant", "rumble", "rumbles", "rumbling", "far", "low", "soft", "distante", "longe"];
+
+/// Nome com as palavras separadas ("CloseCrack" e "Close_Crack" valem o mesmo) e as etiquetas.
+fn strength_words(clip: &catalog::CatalogEntry) -> String {
+    let mut name = String::new();
+    let mut lower = false;
+    for c in clip.filename.chars() {
+        if c.is_uppercase() && lower { name.push(' '); }
+        lower = c.is_lowercase();
+        name.push(c);
+    }
+    format!("{} {}", spaced_name(&name), clip_words(clip))
+}
+
+pub(super) fn is_heavy(clip: &catalog::CatalogEntry) -> bool {
+    let words = strength_words(clip);
+    matches_keywords(&words, HEAVY) && !matches_keywords(&words, LIGHT)
+}
+pub(super) fn is_light(clip: &catalog::CatalogEntry) -> bool {
+    let words = strength_words(clip);
+    matches_keywords(&words, LIGHT) && !matches_keywords(&words, HEAVY)
+}
+/// Trovão de estalo ou de perto. "Close" vale mais que "rumble": o ataque é que assusta.
+pub(crate) fn is_close_crack(clip: &catalog::CatalogEntry) -> bool {
+    let words = strength_words(clip);
+    matches_keywords(&words, NEAR) && !matches_keywords(&words, &["distant", "far", "distante", "longe"])
+}
+pub(super) fn is_far(clip: &catalog::CatalogEntry) -> bool { matches_keywords(&strength_words(clip), FAR) && !is_close_crack(clip) }
+
+/// Força que o texto pede: `Some(true)` forte, `Some(false)` leve, `None` quando não diz ou diz as duas.
+pub(super) fn asked_strength(text: &str) -> Option<bool> {
+    let (wanted, _) = split_negations(text);
+    let says = |strong: bool| CONCEPTS.iter().any(|(words, _, _)| words[0] == if strong { "forte" } else { "fraca" } && matches_keywords(&wanted, words))
+        || !strong && matches_keywords(&wanted, &["chuvinha", "leves", "chuva calma"]);
+    match (says(true), says(false)) { (true, false) => Some(true), (false, true) => Some(false), _ => None }
+}
+
+/// Deixa só o que combina, quando há algo que combine.
+pub(super) fn keep_fitting(pool: &mut Vec<catalog::CatalogEntry>, fits: impl Fn(&catalog::CatalogEntry) -> bool) {
+    if pool.iter().any(&fits) { pool.retain(fits); }
 }
 
 /// Quanto a frase faz a camada crescer ou recuar naquele ato (dB).
@@ -1145,7 +1249,7 @@ fn segment(id: String, clip: &catalog::CatalogEntry, source: [f64; 2], timeline:
     seed: u64, points: Vec<edl::AutomationPoint>, transition_ms: Option<u32>) -> edl::Segment {
     let crossfade_ms = if mode == edl::RemixMode::OneShotEvent { 400 } else { 4000 };
     edl::Segment {
-        home_window_sec: None, stereo_width: None,
+        edit: None, home_window_sec: None, stereo_width: None,
         segment_id: id, source_clip_id: clip.clip_id.clone(), source_start_sec: source[0], source_end_sec: source[1],
         timeline_start_sec: timeline[0], timeline_end_sec: timeline[1], remix_mode: mode, playback_trim: None,
         sub_slice_range_sec: None, crossfade_ms,
@@ -1201,13 +1305,13 @@ pub(super) fn track(
             let offset = if clip.duration_sec > length && !thunder { rng.gen_range(0.0..(clip.duration_sec - length)) } else { 0.0 };
             let jitter = rng.gen_range(-3.0..=1.5);
             let mut points = vec![
-                edl::AutomationPoint { time_sec: at, gain_db: layer.gain_at(at) + jitter },
-                edl::AutomationPoint { time_sec: at + length, gain_db: layer.gain_at(at + length) + jitter },
+                edl::AutomationPoint { time_sec: at, gain_db: layer.gain_at(at) + jitter, linear: None },
+                edl::AutomationPoint { time_sec: at + length, gain_db: layer.gain_at(at + length) + jitter, linear: None },
             ];
             // Gravação cortada antes do fim: a cauda some aos poucos em vez de parar.
             if thunder && clip.duration_sec > length + 0.1 {
                 points[1].gain_db -= 36.0;
-                points.insert(1, edl::AutomationPoint { time_sec: at + length * 0.75, gain_db: points[0].gain_db });
+                points.insert(1, edl::AutomationPoint { time_sec: at + length * 0.75, gain_db: points[0].gain_db, linear: None });
             }
             Some(segment(format!("seg_narr_{index}_{n}"), clip, [offset, offset + length], [at, at + length],
                 edl::RemixMode::OneShotEvent, rng.gen(), points, None))
@@ -1268,7 +1372,7 @@ pub(super) fn track(
         gain_db: (layer.volume_db + level_offset_db + loudness).clamp(-48.0, 6.0),
         pan: layer.pan,
         mute: None,
-        solo: None, meander: None,
+        solo: None, meander: None, gain_automation: None,
         dsp_chain: Some(edl::DspChain {
             spatial_enabled: Some(true),
             distance_automation: Some(vec![edl::DistancePoint { time_sec: layer.start, distance: layer.distance }]),

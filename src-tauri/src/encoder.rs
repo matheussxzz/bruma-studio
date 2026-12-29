@@ -407,8 +407,8 @@ impl Queue {
                         }
                     }
                     let ch=if req.channel.is_empty(){"main"}else{&req.channel};
-                    let published=audion_engine::uniqueness::record_publication(db,&req.title,&req.edl,ch)
-                        .and_then(|_|audion_engine::uniqueness::set_acoustic_fingerprint(db,&req.edl.project_id,&done.fingerprint));
+                    let published=AppPaths::resolve(Some(self.dir.parent().unwrap().to_owned()))
+                        .and_then(|paths|memory::publish_export(&paths,&req.title,&req.edl,ch,&done.fingerprint));
                     let saved=(||->anyhow::Result<()>{
                        let paths=AppPaths::resolve(Some(self.dir.parent().unwrap().to_owned()))?;
                        let mut data=memory::snapshot(&paths,&req.edl,&req.title,&req.narrative,ch)?;
@@ -438,7 +438,7 @@ impl Queue {
                             done.integrated_lufs, done.true_peak_dbtp, done.elapsed_sec
                         );
                         for warning in &done.warnings{job.message.push_str(&format!(" · {warning}"))}
-                        if let Some(e)=issue{job.message.push_str(&format!(" · Memória pendente: {e}"))}
+                        if let Some(e)=issue{job.message.push_str(&format!(" · Memória pendente: {e:#}"))}
                     }
                     Err(e) => {
                         job.status = if flag.load(Ordering::Relaxed) {

@@ -4,6 +4,8 @@
 pub mod designer;
 pub mod suggest;
 mod narrative;
+mod variation;
+pub(crate) use narrative::is_close_crack as close_thunder;
 mod layer_request;
 pub use narrative::{NarrativeCheck, NarrativeCheckItem};
 
@@ -318,7 +320,7 @@ pub struct SensationProfile {
     pub suppress_thunder: bool,
     pub thunder_gain_offset_db: f64,
     pub secondary_gain_offset_db: f64,
-    pub act_labels: Vec<&'static str>,
+    pub act_labels: Vec<String>,
     pub act_fractions: Vec<f64>,
     pub act_gain_offsets_db: Vec<f64>,
 }
@@ -345,13 +347,13 @@ pub fn build_sensation_profile(sensation: &str, intensity: &str) -> SensationPro
             thunder_gain_offset_db: -6.5,
             secondary_gain_offset_db: -2.8 + sec_delta,
             // 5 atos assimétricos com curva de indução ao sono nos primeiros ~35–45 min
-            act_labels: vec![
+            act_labels: [
                 "Indução ao Sono",
                 "Sono Leve",
                 "Delta Profundo",
                 "Respiração Noturna",
                 "Alvorada Suave",
-            ],
+            ].map(str::to_owned).into(),
             act_fractions: vec![0.07, 0.25, 0.34, 0.22, 0.12],
             act_gain_offsets_db: vec![0.3, -1.0, -1.8, -1.3, -2.6],
         },
@@ -366,12 +368,12 @@ pub fn build_sensation_profile(sensation: &str, intensity: &str) -> SensationPro
             suppress_thunder: inten == "suave",
             thunder_gain_offset_db: -4.0,
             secondary_gain_offset_db: -1.4 + sec_delta,
-            act_labels: vec![
+            act_labels: [
                 "Acolhimento",
                 "Fluxo Aconchegante",
                 "Brisa Dourada",
                 "Descanso Contínuo",
-            ],
+            ].map(str::to_owned).into(),
             act_fractions: vec![0.18, 0.34, 0.30, 0.18],
             act_gain_offsets_db: vec![-0.5, 0.6, -0.4, -1.6],
         },
@@ -386,13 +388,13 @@ pub fn build_sensation_profile(sensation: &str, intensity: &str) -> SensationPro
             suppress_thunder: true, // zero sobressaltos
             thunder_gain_offset_db: -12.0,
             secondary_gain_offset_db: -2.4 + sec_delta,
-            act_labels: vec![
+            act_labels: [
                 "Aterramento",
                 "Alívio Respiratório",
                 "Refúgio Estável",
                 "Abraço Sonoro",
                 "Horizonte Sereno",
-            ],
+            ].map(str::to_owned).into(),
             act_fractions: vec![0.14, 0.24, 0.28, 0.20, 0.14],
             act_gain_offsets_db: vec![-0.6, 0.2, -0.5, -0.8, -1.8],
         },
@@ -407,12 +409,12 @@ pub fn build_sensation_profile(sensation: &str, intensity: &str) -> SensationPro
             suppress_thunder: true, // mantém mascaramento cognitivo uniforme
             thunder_gain_offset_db: -12.0,
             secondary_gain_offset_db: -1.8 + sec_delta,
-            act_labels: vec![
+            act_labels: [
                 "Imersão Cognitiva",
                 "Fluxo Constante",
                 "Clareza Sustentada",
                 "Fechamento Focado",
-            ],
+            ].map(str::to_owned).into(),
             act_fractions: vec![0.20, 0.32, 0.30, 0.18],
             act_gain_offsets_db: vec![-0.3, 0.2, 0.1, -0.4],
         },
@@ -427,13 +429,13 @@ pub fn build_sensation_profile(sensation: &str, intensity: &str) -> SensationPro
             suppress_thunder: true,
             thunder_gain_offset_db: -12.0,
             secondary_gain_offset_db: -2.0 + sec_delta,
-            act_labels: vec![
+            act_labels: [
                 "Presença Inicial",
                 "Espaço Aberto",
                 "Silêncio Vivo",
                 "Maré Lenta",
                 "Retorno Sereno",
-            ],
+            ].map(str::to_owned).into(),
             act_fractions: vec![0.15, 0.26, 0.26, 0.20, 0.13],
             act_gain_offsets_db: vec![-0.8, 0.4, -0.2, 0.2, -1.6],
         },
@@ -448,14 +450,14 @@ pub fn build_sensation_profile(sensation: &str, intensity: &str) -> SensationPro
             suppress_thunder: false,
             thunder_gain_offset_db: 0.5 + sec_delta * 0.6,
             secondary_gain_offset_db: 1.8 + sec_delta,
-            act_labels: vec![
+            act_labels: [
                 "Nuvens Pesadas",
                 "Rajada Crescente",
                 "Ápice da Tempestade",
                 "Ecos Distantes",
                 "Segunda Frente",
                 "Chuva Pós-Tormenta",
-            ],
+            ].map(str::to_owned).into(),
             act_fractions: vec![0.14, 0.18, 0.24, 0.16, 0.16, 0.12],
             act_gain_offsets_db: vec![-1.2, 0.6, 2.0, -0.5, 1.2, -1.8],
         },
@@ -1203,13 +1205,14 @@ pub fn save_loop_preference(bundle: &Path, seconds: Option<u32>) -> Result<Proje
     Ok(info)
 }
 
-pub fn create_variation_bundle(paths: &AppPaths, source: &Path) -> Result<ProjectInfo> {
+/// `keep_manual`: efeitos, faixas extras e nomes de atos mexidos à mão passam para a versão nova.
+pub fn create_variation_bundle(paths: &AppPaths, source: &Path, keep_manual: bool) -> Result<ProjectInfo> {
     anyhow::ensure!(source.join("edl.json").is_file(), "Aguarde a primeira composição.");
     let mut info: ProjectInfo = serde_json::from_slice(&std::fs::read(source.join("manifest.json"))?)?;
     let group = info.variation_group.clone().unwrap_or_else(|| info.project_id.clone());
-    let number = list_projects(paths)?.iter()
-        .filter(|item| item.variation_group.as_deref().unwrap_or(&item.project_id) == group)
-        .map(|item| item.variation_number.unwrap_or(1)).max().unwrap_or(1) + 1;
+    let family: Vec<ProjectInfo> = list_projects(paths)?.into_iter()
+        .filter(|item| item.variation_group.as_deref().unwrap_or(&item.project_id) == group).collect();
+    let number = family.iter().map(|item| item.variation_number.unwrap_or(1)).max().unwrap_or(1) + 1;
     let id = Uuid::new_v4();
     let slug = format!("{}-v{}-{}", util::slugify(&info.title), number, &id.simple().to_string()[..8]);
     let bundle = paths.projects_dir.join(format!("{slug}.audionproj"));
@@ -1234,6 +1237,8 @@ pub fn create_variation_bundle(paths: &AppPaths, source: &Path) -> Result<Projec
     designer::copy_plan(source, &bundle)?;
     info.variation_group = Some(group);
     info.variation_number = Some(number);
+    let family: Vec<PathBuf> = family.into_iter().map(|item| item.bundle_path.into()).collect();
+    variation::prepare(&bundle, &mut info, source, &family, keep_manual)?;
     util::atomic_write(&bundle.join("manifest.json"), &serde_json::to_vec_pretty(&info)?)?;
     Ok(info)
 }
@@ -1918,21 +1923,21 @@ fn build_act_segments(
         if profile.id == "dormir_profundo" && act_idx == 0 {
             let induction_peak = cursor + (next_end - cursor) * 0.25;
             let induction_settle = cursor + (next_end - cursor) * 0.85;
-            pts.push(AutomationPoint { time_sec: cursor, gain_db: -0.6 });
-            pts.push(AutomationPoint { time_sec: induction_peak, gain_db: 0.4 });
-            pts.push(AutomationPoint { time_sec: induction_settle, gain_db: -1.4 });
-            pts.push(AutomationPoint { time_sec: next_end, gain_db: act_gain });
+            pts.push(AutomationPoint { time_sec: cursor, gain_db: -0.6, linear: None });
+            pts.push(AutomationPoint { time_sec: induction_peak, gain_db: 0.4, linear: None });
+            pts.push(AutomationPoint { time_sec: induction_settle, gain_db: -1.4, linear: None });
+            pts.push(AutomationPoint { time_sec: next_end, gain_db: act_gain, linear: None });
         } else {
             let mid = 0.5 * (cursor + next_end);
             let prev_g = if act_idx == 0 { -0.5 } else { profile.act_gain_offsets_db[act_idx - 1] };
-            pts.push(AutomationPoint { time_sec: cursor, gain_db: prev_g });
-            pts.push(AutomationPoint { time_sec: mid, gain_db: act_gain });
+            pts.push(AutomationPoint { time_sec: cursor, gain_db: prev_g, linear: None });
+            pts.push(AutomationPoint { time_sec: mid, gain_db: act_gain, linear: None });
             let end_g = if act_idx + 1 == act_count {
                 (act_gain - 1.2).max(-6.0)
             } else {
                 0.5 * (act_gain + profile.act_gain_offsets_db[act_idx + 1])
             };
-            pts.push(AutomationPoint { time_sec: next_end, gain_db: end_g });
+            pts.push(AutomationPoint { time_sec: next_end, gain_db: end_g, linear: None });
         }
         // Uma gravação parceira entra no mesmo nível da principal.
         if clip_idx > 0 {
@@ -1965,7 +1970,7 @@ fn build_act_segments(
             micro_gain_db_range: Some(if profile.id == "foco" { [-0.4, 0.4] } else { [-0.8, 0.8] }),
             perlin_intensity_mod: Some(true),
             automation_points: Some(pts),
-            home_window_sec: home,
+            edit: None, home_window_sec: home,
             stereo_width: home.map(|_| target.stereo_width()),
         });
         cursor = next_end;
@@ -2042,12 +2047,13 @@ fn base_partner_chain(
     excluded: &[String],
     hashes: &HashMap<String, String>,
     needed_sec: f64,
+    min_recordings: usize,
     max_partners: usize,
     recent_usage: &HashMap<String, u32>,
     accept: impl Fn(&CatalogEntry) -> bool,
 ) -> Vec<CatalogEntry> {
     let mut have = usable_seconds(primary);
-    if have >= needed_sec || max_partners == 0 {
+    if have >= needed_sec && min_recordings <= 1 || max_partners == 0 {
         return Vec::new();
     }
     let hash_of = |clip: &CatalogEntry| hashes.get(&clip.clip_id).cloned().unwrap_or_else(|| clip.clip_id.clone());
@@ -2086,7 +2092,7 @@ fn base_partner_chain(
     pool.sort_by(|a, b| same(b).cmp(&same(a)).then(score(b).total_cmp(&score(a))));
     let mut chosen = Vec::new();
     for clip in pool {
-        if chosen.len() >= max_partners || have >= needed_sec {
+        if chosen.len() >= max_partners || have >= needed_sec && chosen.len() + 1 >= min_recordings {
             break;
         }
         if !seen.insert(hash_of(clip)) || !sounds.insert(util::sound_key(&clip.filename)) {
@@ -2096,6 +2102,14 @@ fn base_partner_chain(
         chosen.push(clip.clone());
     }
     chosen
+}
+
+/// Tira do sorteio da base as gravações que nem com as parceiras chegam a `needed_sec`.
+/// Se nenhuma chega, ficam as que passam de 60% da melhor, para ainda haver sorteio.
+fn keep_reaching(pool: &mut Vec<CatalogEntry>, reach: &HashMap<String, f64>, needed_sec: f64) {
+    let best = reach.values().copied().fold(0.0, f64::max);
+    let goal = if best >= needed_sec { needed_sec } else { 0.6 * best };
+    narrative::keep_fitting(pool, |clip| reach.get(&clip.clip_id).is_some_and(|sec| *sec >= goal));
 }
 
 /// Pasta aceita para parceira da base: a mesma da principal ou outra pasta de chuva sem
@@ -2110,9 +2124,9 @@ fn rain_folder(clip: &CatalogEntry, primary: &CatalogEntry) -> bool {
 }
 
 /// Teto de gravações da base (principal + parceiras): até 3 por ato, sem blocos menores
-/// que 20 min. Acima do número de atos, os atos são repartidos (`split_acts`).
+/// que 20 min (10 min em vídeos de até 1 h). Acima do número de atos, os atos são repartidos (`split_acts`).
 pub(crate) fn base_clip_cap(acts: usize, total_dur: f64) -> usize {
-    (acts * 3).min((total_dur / 1200.0) as usize).max(acts).max(1)
+    (acts * 3).min((total_dur / if total_dur <= 3600.0 { 600.0 } else { 1200.0 }) as usize).max(acts).max(1)
 }
 
 /// Reparte os atos para caber `clips` gravações, uma por bloco. Os blocos extras vão para
@@ -2139,7 +2153,7 @@ pub(crate) fn split_acts(profile: &SensationProfile, clips: usize) -> SensationP
         for _ in 0..parts[act] {
             out.act_fractions.push(profile.act_fractions[act] / parts[act] as f64);
             out.act_gain_offsets_db.push(profile.act_gain_offsets_db[act]);
-            out.act_labels.push(profile.act_labels.get(act).copied().unwrap_or(""));
+            out.act_labels.push(profile.act_labels.get(act).cloned().unwrap_or_default());
         }
     }
     out
@@ -2246,6 +2260,11 @@ where
     F: Fn(),
 {
     reseed_project(bundle)?;
+    if bundle.join("edl.json").is_file() {
+        let mut info = project_info_at(bundle)?;
+        variation::prepare(bundle, &mut info, bundle, &[bundle.to_path_buf()], true)?;
+        util::atomic_write(&bundle.join("manifest.json"), &serde_json::to_vec_pretty(&info)?)?;
+    }
     let job = crate::composition::Worker::enter(bundle)?;
     job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &[])))
 }
@@ -2303,7 +2322,7 @@ where
         .unwrap_or_else(|| "equilibrada".into());
     let mut profile = build_sensation_profile(&sensation, &intensity);
     let mut digest = crate::memory::channel_history(paths, &info.project_id)?;
-    let originality_rules = crate::memory::originality_rules(paths)?;
+    let originality_rules = crate::memory::originality_rules(paths, &digest.channel_id)?;
     crate::memory::enrich(paths,&info.project_id,&mut digest.clip_usage)?;
     digest.apply_channel_cooldown();
     // Gravações que reprovaram os takes anteriores vão para o fim de todas as filas.
@@ -2311,11 +2330,30 @@ where
         *digest.clip_usage.entry(id.clone()).or_default() += creative::REJECTED_USAGE;
         *digest.clip_weight.entry(id.clone()).or_default() += narrative::REJECTED_WEIGHT;
     }
+    let mut history = variation::load(bundle).unwrap_or_default();
+    // Cópias da mesma gravação (mp3 e wav) contam como a mesma base.
+    let stale: HashSet<String> = if history.bases.is_empty() { HashSet::new() } else {
+        let all = catalog::all_entries(&paths.catalog_db, None)?;
+        let sounds: HashSet<String> = all.iter().filter(|clip| history.bases.contains(&clip.clip_id)).map(|clip| util::sound_key(&clip.filename)).collect();
+        all.into_iter().filter(|clip| sounds.contains(&util::sound_key(&clip.filename))).map(|clip| clip.clip_id).collect()
+    };
+    let sleep = studio::needs_sleep_safe(Some(&sensation));
+    let asked_strength = narrative::asked_strength(&format!("{}. {}", info.title, info.description.as_deref().unwrap_or("")));
+    let strength = asked_strength.or(match sensation.as_str() { "tempestade" => Some(true), _ => sleep.then_some(false) });
+    let fits_strength = |clip: &CatalogEntry| match strength {
+        Some(true) => !narrative::is_light(clip), Some(false) => !narrative::is_heavy(clip), None => true };
+    if let Some(acts) = &history.acts {
+        profile.act_labels = acts.iter().map(|act| act.name.clone()).collect();
+        profile.act_fractions = acts.iter().map(|act| (act.end - act.start) / total_dur).collect();
+        profile.act_gain_offsets_db = acts.iter().map(|act| act.gain_db).collect();
+    }
     // Uma nova versão já procura outras fontes no primeiro passe.
     // O contador de tentativas do auditor permanece independente.
-    let take = variation.saturating_add(info.variation_number.unwrap_or(1).saturating_sub(1));
+    let take = variation.saturating_add(info.variation_number.unwrap_or(1).saturating_sub(1).max(u32::from(!stale.is_empty())));
     let mut designer = saved_designer.map(|saved| saved.resolve(paths, roots, &plan, info.duration_sec,
-        &format!("{}\n{}", info.title, info.description.as_deref().unwrap_or("")), &digest, &mut rng, take)).transpose()?;
+        &format!("{}\n{}", info.title, info.description.as_deref().unwrap_or("")), &digest, &mut rng, take, &stale)).transpose()?;
+    if let Some(plan) = &mut designer { plan.acts = history.acts.take(); }
+    let own_arc = designer.is_none() && history.acts.is_some();
     if designer.as_ref().is_some_and(designer::Prepared::has_tent_surface) {
         plan.suggested_occlusion_pct = 0.0;
     }
@@ -2334,8 +2372,11 @@ where
     if let Some(o) = &ai_direction {
         creative::apply_override(&mut brief, o);
     }
+    if !history.vectors.is_empty() {
+        brief = creative::choose_novel_brief(brief, &history.vectors, ai_direction.as_ref(), variation::MIN_NOVELTY);
+    }
     // Os atos da sensação continuam guiando a curva, mas com tamanhos e ganhos próprios deste vídeo.
-    {
+    if !own_arc {
         // Exceção fisiológica: em "dormir profundo" o Ato 1 é a indução (30–45 min) e só varia ±8%.
         let lock_first = profile.id == "dormir_profundo" && !profile.act_fractions.is_empty();
         let mut fr: Vec<f64> = profile
@@ -2506,9 +2547,75 @@ where
     if base_pool.iter().any(|item| !narrative::brings_foreign_element(&scene_elements, item)) {
         base_pool.retain(|item| !narrative::brings_foreign_element(&scene_elements, item));
     }
+    narrative::keep_fitting(&mut base_pool, &fits_strength);
+    if base_pool.iter().all(|clip| stale.contains(&clip.clip_id)) {
+        // A busca só trouxe a gravação das outras versões: procura mais fundo no acervo.
+        base_pool.extend(rain_pool.iter().filter(|clip| !stale.contains(&clip.clip_id) && fits_strength(clip)
+            && (perspective.is_empty() || matches_perspective(clip)) && (!perspective.is_empty() || !surface_not_in_scene(clip, &norm_brief))).cloned());
+    }
+    narrative::keep_fitting(&mut base_pool, |clip| !stale.contains(&clip.clip_id));
+    if asked_strength == Some(false) { narrative::keep_fitting(&mut base_pool, narrative::is_light); }
+    let needed_sec = originality_rules.base_needed_sec(total_dur);
+    let act_count = designer.as_ref().map_or(profile.act_fractions.len(), |plan| plan.act_count(total_dur));
+    let mut candidates = base_pool.clone();
+    for clip in catalog::all_entries(&paths.catalog_db, Some(60.0)).unwrap_or_default() {
+        if !candidates.iter().any(|known| known.clip_id == clip.clip_id) {
+            candidates.push(clip);
+        }
+    }
+    let hashes = {
+        let ids: Vec<&str> = candidates.iter().map(|clip| clip.clip_id.as_str())
+            .chain(designer.iter().flat_map(|plan| plan.narrative_clip_ids()))
+            .collect();
+        catalog::content_hashes(&paths.catalog_db, &ids).unwrap_or_default()
+    };
+    let partner_chain = |primary: &CatalogEntry, used: &HashSet<String>, from_past: bool, needed: f64, taken: usize| base_partner_chain(
+        primary,
+        &candidates,
+        used,
+        excluded,
+        &hashes,
+        needed,
+        // Vídeo longo troca de gravação a cada ato, até onde o acervo deixar.
+        if total_dur > 3600.0 { originality_rules.base_min_recordings.max(act_count).saturating_sub(taken) } else { 1 },
+        // No Designer, os atos vêm do plano da cena, não do modelo da sensação.
+        // Base obrigatória do usuário: toca sozinha, sem parceiras.
+        if designer.as_ref().is_some_and(designer::Prepared::base_pinned) { 0 } else {
+            base_clip_cap(act_count, total_dur).saturating_sub(1 + taken)
+        },
+        &digest.clip_usage,
+        |clip| {
+            (perspective.is_empty() || matches_perspective(clip)) && fits_strength(clip) && (from_past || !stale.contains(&clip.clip_id))
+                && designer.as_ref().is_none_or(|plan| plan.allows_automatic_texture(clip))
+                && narrative::shares_subjects(primary, clip)
+                && !narrative::brings_foreign_element(&scene_elements, clip)
+        },
+    );
+    // Uma versão nova muda a gravação principal. As parceiras vêm primeiro das inéditas; as das
+    // outras versões só completam o que faltar, para a base não virar um loop curto.
+    let partners_of = |primary: &CatalogEntry, used: &HashSet<String>| {
+        let mut partners = partner_chain(primary, used, false, needed_sec, 0);
+        if !stale.is_empty() {
+            let have: f64 = partners.iter().map(usable_seconds).sum();
+            let mut used = used.clone();
+            used.extend(partners.iter().map(|clip| clip.clip_id.clone()));
+            let sounds: HashSet<String> = partners.iter().map(|clip| util::sound_key(&clip.filename)).collect();
+            partners.extend(partner_chain(primary, &used, true, needed_sec - have, partners.len())
+                .into_iter().filter(|clip| !sounds.contains(&util::sound_key(&clip.filename))));
+        }
+        partners
+    };
     let base_clips = if let Some(clip) = designer.as_ref().and_then(designer::Prepared::close) {
         vec![clip.clone()]
     } else {
+        // Uma gravação curta e sem parceiras parecidas se repetiria o vídeo inteiro: só entram no
+        // sorteio as que, com as parceiras, chegam à meta. As de takes reprovados ficam de fora.
+        let reserved: HashSet<String> = designer.iter().flat_map(|plan| plan.narrative_clip_ids().map(str::to_owned)).collect();
+        let reach: HashMap<String, f64> = base_pool.iter().filter(|clip| !avoid.contains(&clip.clip_id)).map(|clip| {
+            let partners = partners_of(clip, &reserved);
+            (clip.clip_id.clone(), usable_seconds(clip) + partners.iter().map(usable_seconds).sum::<f64>())
+        }).collect();
+        keep_reaching(&mut base_pool, &reach, needed_sec);
         pick_ranked_clips(&base_pool, &used_ids, excluded, 1, &mut rng, &digest.clip_usage)
     };
     if base_clips.is_empty() {
@@ -2546,50 +2653,16 @@ where
     // crossfade longo entre atos. Uma troca pedida pelo usuário tem prioridade.
     let mut base_clips = base_clips;
     if replacement.is_none() {
-        let needed_sec = BASE_DISTINCT_MIN_PER_HOUR * 60.0 * (total_dur / 3600.0);
-        let mut candidates = base_pool.clone();
-        let more = catalog::all_entries(&paths.catalog_db, Some(60.0)).unwrap_or_default();
-        for clip in more {
-            if !candidates.iter().any(|known| known.clip_id == clip.clip_id) {
-                candidates.push(clip);
-            }
-        }
-        let hashes = {
-            let ids: Vec<&str> = candidates.iter().map(|clip| clip.clip_id.as_str())
-                .chain(used_ids.iter().map(String::as_str))
-                .collect();
-            catalog::content_hashes(&paths.catalog_db, &ids).unwrap_or_default()
-        };
-        let partners = base_partner_chain(
-            &base_clips[0],
-            &candidates,
-            &used_ids,
-            excluded,
-            &hashes,
-            needed_sec,
-            // No Designer, os atos vêm do plano da cena, não do modelo da sensação.
-            // Base obrigatória do usuário: toca sozinha, sem parceiras.
-            if designer.as_ref().is_some_and(designer::Prepared::base_pinned) { 0 } else {
-                base_clip_cap(designer.as_ref().map_or(profile.act_fractions.len(), |plan| plan.act_count(total_dur)), total_dur)
-                    .saturating_sub(1)
-            },
-            &digest.clip_usage,
-            |clip| {
-                (perspective.is_empty() || matches_perspective(clip))
-                    && designer.as_ref().is_none_or(|plan| plan.allows_automatic_texture(clip))
-                    && narrative::shares_subjects(&base_clips[0], clip)
-                    && !narrative::brings_foreign_element(&scene_elements, clip)
-            },
-        );
+        let partners = partners_of(&base_clips[0], &used_ids);
         if !partners.is_empty() {
             crate::composition::check()?;
             emit(
                 "curador",
                 "curation",
                 format!(
-                    "Base com {} gravações da mesma perspectiva para alcançar {:.0} min de material distinto por hora: {}.",
+                    "Base com {} gravações da mesma perspectiva para alcançar {:.0} min de material distinto: {}.",
                     partners.len() + 1,
-                    BASE_DISTINCT_MIN_PER_HOUR,
+                    needed_sec / 60.0,
                     std::iter::once(&base_clips[0]).chain(partners.iter())
                         .map(|clip| clip.filename.as_str()).collect::<Vec<_>>().join(", ")
                 ),
@@ -2606,7 +2679,8 @@ where
         * brief.heavy_start_frac.max(if profile.id == "dormir_profundo" { 0.06 } else { 0.0 });
 
     // Camada 2: Textura de chuva secundária (só se "chuva_forte" não estiver excluída)
-    let heavy_clips = if !excluded.iter().any(|e| e == "chuva_forte") {
+    // Garoa pedida não ganha camada de chuva forte por conta própria.
+    let heavy_clips = if !excluded.iter().any(|e| e == "chuva_forte") && asked_strength != Some(false) {
         let h_query = if plan.environment_mode == "indoor" {
             "telhado roof chuva forte heavy"
         } else {
@@ -2625,6 +2699,7 @@ where
             && !other_surface(clip)
             && designer.as_ref().is_none_or(|plan| plan.allows_automatic_texture(clip))
             && (extra > 0 || !rain_pool.iter().any(|c| c.clip_id == clip.clip_id)));
+        narrative::keep_fitting(&mut h_pool, &fits_strength);
         let picked = pick_ranked_clips(
             &h_pool, &used_ids, excluded, 1,
             &mut rng, &digest.clip_usage,
@@ -2639,7 +2714,8 @@ where
 
     // O fundo contínuo usa gravações independentes; não duplica nenhuma das chuvas já escolhidas.
     let needs_body = heavy_clips.is_empty() || heavy_start > 0.001;
-    let rain_pool: Vec<_> = rain_pool.into_iter().filter(|c| !used_ids.contains(&c.clip_id)).collect();
+    let mut rain_pool: Vec<_> = rain_pool.into_iter().filter(|c| !used_ids.contains(&c.clip_id)).collect();
+    if asked_strength == Some(false) { rain_pool.retain(&fits_strength); } else { narrative::keep_fitting(&mut rain_pool, &fits_strength); }
     let supporting_rain = pick_ranked_clips(
         &rain_pool, &used_ids, excluded, if needs_body { 2 } else { 1 }, &mut rng, &digest.clip_usage,
     );
@@ -2724,10 +2800,16 @@ where
         )?;
         // Rodízio: os menos tocados nos vídeos anteriores primeiro (a ordem da busca desempata).
         raw_t.sort_by_key(|c| digest.clip_usage.get(&c.clip_id).copied().unwrap_or(0));
+        // Fora da tempestade, o trovão que ronca longe vem primeiro.
+        if profile.id != "tempestade" { raw_t.sort_by_key(|c| !narrative::is_far(c)); }
+        raw_t.retain(|c| !entry_matches_exclusion(c, excluded));
+        let found = raw_t.len();
+        if sleep { raw_t.retain(|c| !narrative::is_close_crack(c)); }
+        else if profile.id != "tempestade" { narrative::keep_fitting(&mut raw_t, |c| !narrative::is_close_crack(c)); }
+        if sleep && raw_t.is_empty() && found > 0 {
+            emit("curador", "curation", "O acervo só tem trovões de estalo, que assustam quem dorme: deixei sem trovão. Adicione gravações de trovão distante (distant, rumble).".into(), 32.0);
+        }
         raw_t
-            .into_iter()
-            .filter(|c| !entry_matches_exclusion(c, excluded))
-            .collect()
     } else {
         Vec::new()
     };
@@ -2819,7 +2901,7 @@ where
         gain_db: brief.base_gain_db,
         pan: brief.base_pan,
         mute: Some(false),
-        solo: Some(false), meander: None,
+        solo: Some(false), meander: None, gain_automation: None,
         dsp_chain: Some(build_transparent_dsp(
             &plan,
             &profile,
@@ -2850,7 +2932,7 @@ where
             gain_db: gain,
             pan,
             mute: Some(false),
-            solo: Some(false), meander: None,
+            solo: Some(false), meander: None, gain_automation: None,
             dsp_chain: Some(build_transparent_dsp(
                 &plan, &profile, analyses.get(&clip.clip_id), primary_ana.as_ref(), true, false, false,
             )),
@@ -2889,7 +2971,7 @@ where
             gain_db: (brief.heavy_gain_db + profile.secondary_gain_offset_db).clamp(-16.0, 2.0),
             pan: brief.heavy_pan,
             mute: Some(false),
-            solo: Some(false), meander: None,
+            solo: Some(false), meander: None, gain_automation: None,
             dsp_chain: Some(build_transparent_dsp(
                 &plan,
                 &profile,
@@ -2946,7 +3028,7 @@ where
                 .clamp(-18.0, 2.0),
             pan: brief.nature_pan,
             mute: Some(false),
-            solo: Some(false), meander: None,
+            solo: Some(false), meander: None, gain_automation: None,
             dsp_chain: Some(build_transparent_dsp(
                 &plan,
                 &profile,
@@ -2985,7 +3067,7 @@ where
             gain_db: (brief.wind_gain_db + profile.secondary_gain_offset_db * 0.6).clamp(-18.0, 2.0),
             pan: brief.wind_pan,
             mute: Some(false),
-            solo: Some(false), meander: None,
+            solo: Some(false), meander: None, gain_automation: None,
             dsp_chain: Some(build_transparent_dsp(
                 &plan,
                 &profile,
@@ -3001,6 +3083,9 @@ where
 
     // Faixa 5: Trovões Espaciais (apenas se não excluído e não suprimido pela sensação)
     if !thunder_pool.is_empty() {
+        let acts = designer.as_ref().map_or(profile.act_fractions.len(), |plan| plan.act_count(total_dur));
+        // Pelo menos um por ato, enquanto couberem com folga.
+        let floor = acts.min((total_dur / 60.0) as usize).max(1);
         let mut t_segs = Vec::new();
         let mut cursor = total_dur * thunder_rng.gen_range(0.04..=0.14);
         let raw_count = if profile.id == "tempestade" {
@@ -3009,16 +3094,15 @@ where
             (total_dur / 3600.0) * brief.thunder_density
         };
         let base_count = if profile.id == "tempestade" {
-            (raw_count.round() as usize).clamp(3, 26)
+            (raw_count.round() as usize).clamp(floor.max(3), 26.max(floor))
         } else {
-            (raw_count.round() as usize).clamp(1, if profile.suppress_thunder { 5 } else { 12 })
+            (raw_count.round() as usize).clamp(floor, floor.max(if profile.suppress_thunder { 5 } else { 12 }))
         };
         let mut previous = usize::MAX;
         let avg_gap = (total_dur * 0.84) / base_count as f64;
         for i in 0..base_count {
-            if cursor >= total_dur - 45.0 {
-                break;
-            }
+            // `spread_thunder` põe cada um no ato certo; aqui só precisam caber.
+            cursor = cursor.min(total_dur - 45.0).max(0.0);
             // Nunca o mesmo trovão duas vezes seguidas.
             let choices = thunder_pool.len().min(8);
             let mut pick = thunder_rng.gen_range(0..choices);
@@ -3029,12 +3113,12 @@ where
             let end = (cursor + clip_len).min(total_dur - 2.0);
             // Trovão cortado antes do fim some aos poucos, sem parar no meio do ronco.
             let tail = (tc.duration_sec > clip_len + 0.1).then(|| vec![
-                AutomationPoint { time_sec: cursor, gain_db: 0.0 },
-                AutomationPoint { time_sec: cursor + (end - cursor) * 0.75, gain_db: 0.0 },
-                AutomationPoint { time_sec: end, gain_db: -36.0 },
+                AutomationPoint { time_sec: cursor, gain_db: 0.0, linear: None },
+                AutomationPoint { time_sec: cursor + (end - cursor) * 0.75, gain_db: 0.0, linear: None },
+                AutomationPoint { time_sec: end, gain_db: -36.0, linear: None },
             ]);
             t_segs.push(Segment {
-                home_window_sec: None, stereo_width: None,
+                edit: None, home_window_sec: None, stereo_width: None,
                 playback_trim: None,
                 segment_id: format!("seg_thunder_{:02}", i + 1),
                 source_clip_id: tc.clip_id.clone(),
@@ -3061,13 +3145,13 @@ where
         if !t_segs.is_empty() {
             tracks.push(Track {
                 id: "trk_thunder".into(),
-                name: "Trovões Distantes".into(),
+                name: if thunder_pool.iter().take(8).any(narrative::is_close_crack) { "Trovões da Tempestade" } else { "Trovões Distantes" }.into(),
                 role: TrackRole::EventDrama,
                 color_token: Some(ColorToken::ThunderAmber),
                 gain_db: (brief.thunder_gain_db + profile.thunder_gain_offset_db.max(-9.0)).clamp(-18.0, 2.0),
                 pan: 0.0,
                 mute: Some(false),
-                solo: Some(false), meander: None,
+                solo: Some(false), meander: None, gain_automation: None,
                 dsp_chain: Some(build_transparent_dsp(
                     &plan,
                     &profile,
@@ -3097,7 +3181,7 @@ where
     // Marcadores de capítulos alinhados aos atos fisiológicos
     let mut markers = Vec::new();
     let mut t_acc = 0.0f64;
-    for (idx, (&lbl, &frac)) in profile
+    for (idx, (lbl, &frac)) in profile
         .act_labels
         .iter()
         .zip(profile.act_fractions.iter())
@@ -3132,7 +3216,7 @@ where
         sensation: Some(sensation.clone()),
         tracks,
         chapter_markers: markers.clone(),
-        headphone_binaural: None, headphone_bs2b: None, binaural_sleep: None,
+        headphone_binaural: None, headphone_bs2b: None, user_markers: None, binaural_sleep: None,
         // Sono profundo ganha uma cama marrom quase inaudível, que cobre as pequenas variações.
         acoustic_bed: (sensation == "dormir_profundo").then_some(edl::AcousticBed { kind: edl::BedKind::Brown, level_db: -28.0 }),
         creative_brief: Some(brief.clone()),
@@ -3142,7 +3226,6 @@ where
 
     // v4 — Espacializador (agente independente)
     let stories = studio::apply_spatial_paths(&mut edl, &brief);
-    studio::place_thunder_in_space(&mut edl, &brief);
     if let Some(designer) = &mut designer {
         // Etapa 3: as camadas da cena também escolhem trecho casa por ato, então precisam
         // do mapa por trecho das suas gravações.
@@ -3165,6 +3248,9 @@ where
             emit("curador", "curation", format!("Prioridades do projeto: {}", priorities.join(" ")), 46.6);
         }
     }
+    // Os atos só são definitivos aqui: agora cada trovão vai para o seu e ganha lugar no espaço.
+    variation::spread_thunder(&mut edl, &mut thunder_rng);
+    studio::place_thunder_in_space(&mut edl, &brief, Some("trk_thunder"));
     crate::composition::check()?;
     emit(
         "espacializador",
@@ -3195,6 +3281,7 @@ where
     studio::upsert_micro_track(&mut edl, micro.map(|(t, _)| t));
     let fixed = designer.as_ref().map(|d| d.fixed_tracks()).unwrap_or_default();
     let changes = rotation::arrange(&mut edl, &fixed);
+    variation::individual_curves(&mut edl);
     let event_lufs: HashMap<String, f64> = edl.tracks.iter().filter(|t| t.role == TrackRole::EventDrama)
         .flat_map(|t| &t.segments).map(|s| s.source_clip_id.clone()).collect::<HashSet<_>>().into_iter()
         .filter_map(|id| Some((id.clone(), catalog::get_clip_by_id(&paths.catalog_db, &id).ok()?.entry.integrated_lufs)))
@@ -3239,7 +3326,7 @@ where
 
     // v4 — Auditor de Originalidade: se repetir demais um vídeo anterior, devolve ao Diretor.
     let originality = creative::audit_originality(&paths.catalog_db, &edl, &digest, &originality_rules)?;
-    if !originality.approved && variation < MAX_ORIGINALITY_RETAKES {
+    if originality.blocks && variation < MAX_ORIGINALITY_RETAKES {
         crate::composition::check()?;
         emit(
             "auditor_originalidade",
@@ -3254,7 +3341,7 @@ where
         let avoid: Vec<String> = avoid.iter().cloned().chain(originality.repeated_clips).collect();
         return run_team_attempt(paths, roots, bundle, on_update, variation + 1, &avoid);
     }
-    if !originality.approved {
+    if originality.blocks {
         let rejected: Vec<String> = avoid.iter().cloned().chain(originality.repeated_clips).collect();
         let missing = creative::missing_recordings(&paths.catalog_db, &rejected, &digest)?;
         let total: usize = missing.iter().map(|(_, count)| count).sum();
@@ -3268,6 +3355,18 @@ where
         };
         anyhow::bail!("Não encontrei um arranjo com reuso aceitável após {} tentativas. {advice} {}",
             variation + 1, originality.notes.join(" "));
+    }
+    // O trabalho manual entra depois da auditoria: é escolha da pessoa e não pede outro take.
+    let composed = edl.clone();
+    let mut originality = originality;
+    if let Some(manual) = &history.manual {
+        let kept = manual.apply(&mut edl)?;
+        if kept > 0 {
+            edl::validate_edl(&mut edl, Some(&paths.catalog_db)).context("Não consegui trazer o trabalho manual da versão anterior. Desligue \"manter meu trabalho manual\" e tente de novo.")?;
+            originality = creative::audit_originality(&paths.catalog_db, &edl, &digest, &originality_rules)?;
+            markers.clone_from(&edl.chapter_markers);
+            emit("system", "manual", format!("Trouxe {kept} ajuste(s) feitos à mão na versão anterior."), 59.0);
+        }
     }
     crate::composition::check()?;
     emit(
@@ -3338,6 +3437,7 @@ where
     }
     crate::composition::begin_save(bundle)?;
     crate::director_cache::publish();
+    variation::save_composed(bundle, &composed)?;
     save_edl_versioned(bundle, &edl)?;
     let _ = uniqueness::record_project_edl(&paths.catalog_db, &info.title, &edl);
     let _ = creative::record_brief(&paths.catalog_db, &info.project_id, &info.title, &brief);
@@ -3720,7 +3820,7 @@ fn catalog_segment(
     automation_points: Option<Vec<AutomationPoint>>,
 ) -> Segment {
     Segment {
-        home_window_sec: None, stereo_width: None,
+        edit: None, home_window_sec: None, stereo_width: None,
         playback_trim: None, segment_id: String::new(), source_clip_id: clip.clip_id.clone(),
         source_start_sec: 0.0, source_end_sec: clip.duration_sec, timeline_start_sec: start, timeline_end_sec: end,
         remix_mode: if one_shot {
@@ -3768,12 +3868,12 @@ pub fn place_library_clip(
             id.to_string()
         }
         None => {
-            anyhow::ensure!(edl.tracks.len() < 16, "O projeto já tem 16 camadas.");
+            anyhow::ensure!(edl.tracks.len() < crate::edl::MAX_TRACKS, "O projeto já tem {} camadas.", crate::edl::MAX_TRACKS);
             let id = format!("trk_custom_{}", &short_id[..16]);
             let name: String = clip.filename.rsplit_once('.').map_or(clip.filename.as_str(), |(n, _)| n).chars().take(80).collect();
             edl.tracks.push(Track {
                 id: id.clone(), name, role: TrackRole::SecondaryTexture, color_token: Some(ColorToken::NatureSage),
-                gain_db: -12.0, pan: 0.0, mute: Some(false), solo: Some(false), meander: None, dsp_chain: None,
+                gain_db: -12.0, pan: 0.0, mute: Some(false), solo: Some(false), meander: None, gain_automation: None, dsp_chain: None,
                 segments: vec![seg.clone()],
             });
             id
@@ -3792,7 +3892,7 @@ pub fn add_requested_layer(
     anyhow::ensure!(!description.is_empty() && description.chars().count() <= 1200, "Descreva o som em até 1.200 caracteres.");
     let state = load_project_state(paths, bundle)?;
     let mut edl = state.edl.clone().ok_or_else(|| anyhow!("Componha o áudio antes de adicionar uma camada."))?;
-    anyhow::ensure!(edl.tracks.len() < 16, "O projeto já tem 16 camadas.");
+    anyhow::ensure!(edl.tracks.len() < crate::edl::MAX_TRACKS, "O projeto já tem {} camadas.", crate::edl::MAX_TRACKS);
     let old = edl.clone();
     let norm = util::normalize_text(description);
     let name_norm = util::normalize_text(name);
@@ -3843,9 +3943,9 @@ pub fn add_requested_layer(
             color_token: Some(kind.as_ref().map_or(ColorToken::NatureSage, |kind| kind.color.clone())),
             gain_db: kind.as_ref().map_or(-12.0, |kind| kind.default_gain_db),
             pan: kind.as_ref().map_or(0.0, |kind| kind.default_pan),
-            mute: Some(false), solo: Some(false), meander: None, dsp_chain: kind.map(|kind| (kind.dsp)()),
+            mute: Some(false), solo: Some(false), meander: None, gain_automation: None, dsp_chain: kind.map(|kind| (kind.dsp)()),
             segments: vec![Segment {
-                home_window_sec: None, stereo_width: None,
+                edit: None, home_window_sec: None, stereo_width: None,
                 playback_trim: None, segment_id: String::new(), source_clip_id: clip.clip_id.clone(),
                 source_start_sec: 0.0, source_end_sec: clip.duration_sec, timeline_start_sec: start, timeline_end_sec: end_clip,
                 remix_mode: if one_shot {
@@ -4468,14 +4568,14 @@ fn apply_single_clause(
                     let span = (tl_end - tl_start).max(10.0);
                     let fade_edge = (span * 0.08).clamp(4.0, 90.0);
                     auto_pts = Some(vec![
-                        AutomationPoint { time_sec: tl_start, gain_db: 0.0 },
-                        AutomationPoint { time_sec: (tl_end - fade_edge).max(tl_start), gain_db: 0.0 },
-                        AutomationPoint { time_sec: tl_end, gain_db: -16.0 },
+                        AutomationPoint { time_sec: tl_start, gain_db: 0.0, linear: None },
+                        AutomationPoint { time_sec: (tl_end - fade_edge).max(tl_start), gain_db: 0.0, linear: None },
+                        AutomationPoint { time_sec: tl_end, gain_db: -16.0, linear: None },
                     ]);
                 }
 
                 let new_seg = Segment {
-                    home_window_sec: None, stereo_width: None,
+                    edit: None, home_window_sec: None, stereo_width: None,
                     playback_trim: None,
                     segment_id: seg_id,
                     source_clip_id: chosen.clip_id.clone(),
@@ -4528,7 +4628,7 @@ fn apply_single_clause(
                         gain_db: tpl.default_gain_db,
                         pan: tpl.default_pan,
                         mute: Some(false),
-                        solo: Some(false), meander: None,
+                        solo: Some(false), meander: None, gain_automation: None,
                         dsp_chain: Some((tpl.dsp)()),
                         segments: vec![new_seg],
                     };
@@ -4648,22 +4748,22 @@ fn apply_single_clause(
                             let t_mid = (*at).clamp(seg.timeline_start_sec, seg.timeline_end_sec);
                             let mut pts = seg.automation_points.take().unwrap_or_else(|| {
                                 vec![
-                                    AutomationPoint { time_sec: seg.timeline_start_sec, gain_db: 0.0 },
-                                    AutomationPoint { time_sec: seg.timeline_end_sec, gain_db: 0.0 },
+                                    AutomationPoint { time_sec: seg.timeline_start_sec, gain_db: 0.0, linear: None },
+                                    AutomationPoint { time_sec: seg.timeline_end_sec, gain_db: 0.0, linear: None },
                                 ]
                             });
                             let left = (t_mid - 600.0).max(seg.timeline_start_sec);
                             let right = (t_mid + 2400.0).min(seg.timeline_end_sec);
-                            pts.push(AutomationPoint { time_sec: left, gain_db: 0.0 });
+                            pts.push(AutomationPoint { time_sec: left, gain_db: 0.0, linear: None });
                             pts.push(AutomationPoint {
                                 time_sec: t_mid,
-                                gain_db: (delta * 1.25).clamp(-12.0, 5.5),
+                                gain_db: (delta * 1.25).clamp(-12.0, 5.5), linear: None
                             });
                             pts.push(AutomationPoint {
                                 time_sec: (t_mid + 1200.0).min(right),
-                                gain_db: delta.clamp(-12.0, 5.5),
+                                gain_db: delta.clamp(-12.0, 5.5), linear: None
                             });
-                            pts.push(AutomationPoint { time_sec: right, gain_db: 0.0 });
+                            pts.push(AutomationPoint { time_sec: right, gain_db: 0.0, linear: None });
                             pts.sort_by(|a, b| {
                                 a.time_sec
                                     .partial_cmp(&b.time_sec)
@@ -4691,8 +4791,8 @@ fn apply_single_clause(
                             let s0 = start.max(seg.timeline_start_sec);
                             let s1 = end.min(seg.timeline_end_sec);
                             let mut pts = seg.automation_points.take().unwrap_or_default();
-                            pts.push(AutomationPoint { time_sec: s0, gain_db: delta });
-                            pts.push(AutomationPoint { time_sec: s1, gain_db: delta });
+                            pts.push(AutomationPoint { time_sec: s0, gain_db: delta, linear: None });
+                            pts.push(AutomationPoint { time_sec: s1, gain_db: delta, linear: None });
                             pts.sort_by(|a, b| {
                                 a.time_sec
                                     .partial_cmp(&b.time_sec)
@@ -5012,7 +5112,7 @@ fn shape_span(points: Option<Vec<AutomationPoint>>, a: f64, b: f64, gain_db: f64
     let after = crate::remix::evaluate_automation_db(Some(&old), b + ramp);
     let mut pts: Vec<AutomationPoint> = old.into_iter().filter(|p| p.time_sec < a - ramp || p.time_sec > b + ramp).collect();
     for (time_sec, gain_db) in [(a - ramp, before), (a, gain_db), (b, gain_db), (b + ramp, after)] {
-        pts.push(AutomationPoint { time_sec: time_sec.max(0.0), gain_db });
+        pts.push(AutomationPoint { time_sec: time_sec.max(0.0), gain_db, linear: None });
     }
     pts.sort_by(|x, y| x.time_sec.total_cmp(&y.time_sec));
     pts
@@ -5056,7 +5156,7 @@ fn extend_track(track: &mut Track, last: usize, target: f64) -> Result<()> {
             timeline_end_sec: end,
             source_end_sec: seg.source_start_sec + (end - start),
             automation_points: seg.automation_points.as_ref()
-                .map(|pts| pts.iter().map(|p| AutomationPoint { time_sec: p.time_sec + shift, gain_db: p.gain_db }).collect()),
+                .map(|pts| pts.iter().map(|p| AutomationPoint { time_sec: p.time_sec + shift, gain_db: p.gain_db, linear: None }).collect()),
             ..seg.clone()
         });
         start = end;
@@ -5353,7 +5453,7 @@ pub fn run_studio_agent_reporting(paths: &AppPaths, roots: &[String], bundle: &P
     let mut edl = st.edl.ok_or_else(|| anyhow!("EDL ainda não gerada para este projeto"))?;
 
     if role == "auditor_originalidade" {
-        let rep = creative::audit_originality(&paths.catalog_db, &edl, &digest, &crate::memory::originality_rules(paths)?)?;
+        let rep = creative::audit_originality(&paths.catalog_db, &edl, &digest, &crate::memory::originality_rules(paths, &digest.channel_id)?)?;
         let msg = rep.notes.join(" ");
         agent_chat(bundle, "auditor_originalidade", "originality", msg.clone())?;
         if let Some(mut r) = st.report {
@@ -5389,7 +5489,7 @@ pub fn run_studio_agent_reporting(paths: &AppPaths, roots: &[String], bundle: &P
                 }
             }
             let stories = studio::apply_spatial_paths(&mut edl, &brief);
-            studio::place_thunder_in_space(&mut edl, &brief);
+            studio::place_thunder_in_space(&mut edl, &brief, None);
             format!("Nova narrativa espacial: {}.", if stories.is_empty() { "camadas fixas".into() } else { stories.join("; ") })
         }
         "microeventos" => {
@@ -5618,7 +5718,7 @@ mod tests {
         ].into_iter().map(|(id, hash)| (id.to_string(), hash.to_string())).collect();
         let used: HashSet<String> = ["principal".to_string()].into_iter().collect();
         let partners = base_partner_chain(
-            &primary, &candidates, &used, &[], &hashes, 40.0 * 60.0, 4, &HashMap::new(), |_| true,
+            &primary, &candidates, &used, &[], &hashes, 40.0 * 60.0, 1, 4, &HashMap::new(), |_| true,
         );
         let ids: Vec<_> = partners.iter().map(|clip| clip.clip_id.as_str()).collect();
         assert!(!ids.contains(&"outra_pasta"));
@@ -5631,8 +5731,22 @@ mod tests {
         // Uma gravação principal que já cumpre a meta continua sozinha.
         let long_primary = rain_entry("principal", "janela", 45.0, 2000.0, -24.0);
         assert!(base_partner_chain(
-            &long_primary, &candidates, &used, &[], &hashes, 40.0 * 60.0, 4, &HashMap::new(), |_| true,
+            &long_primary, &candidates, &used, &[], &hashes, 40.0 * 60.0, 1, 4, &HashMap::new(), |_| true,
         ).is_empty());
+    }
+
+    #[test]
+    fn base_draw_skips_recordings_that_cannot_fill_the_video() {
+        let pool: Vec<_> = ["curta", "media", "longa", "reprovada"].map(|id| rain_entry(id, "telhado", 1.0, 2000.0, -24.0)).into();
+        let reach: HashMap<String, f64> = [("curta", 36.0), ("media", 400.0), ("longa", 600.0)].map(|(id, sec)| (id.to_owned(), sec)).into();
+        let kept = |needed: f64, reach: &HashMap<String, f64>| {
+            let mut pool = pool.clone();
+            keep_reaching(&mut pool, reach, needed);
+            pool.into_iter().map(|clip| clip.clip_id).collect::<Vec<_>>()
+        };
+        assert_eq!(kept(540.0, &reach), ["longa"]);
+        assert_eq!(kept(2400.0, &reach), ["media", "longa"], "ninguém chega: ficam as mais próximas");
+        assert_eq!(kept(540.0, &HashMap::new()).len(), 4, "todas reprovadas: o sorteio continua");
     }
 
     #[test]
@@ -5673,7 +5787,7 @@ mod tests {
         };
         let track = |segments: Vec<Segment>| Track {
             id: "trk_rain_base".into(), name: "Base".into(), role: TrackRole::BaseAmbience,
-            color_token: None, gain_db: 0.0, pan: 0.0, mute: None, solo: None, meander: None, dsp_chain: None, segments,
+            color_token: None, gain_db: 0.0, pan: 0.0, mute: None, solo: None, meander: None, gain_automation: None, dsp_chain: None, segments,
         };
         let solo_segs = build(&solo);
         let chain_segs = build(&chain);
@@ -5739,7 +5853,7 @@ mod tests {
         }
         let track = Track {
             id: "trk_rain_base".into(), name: "Base".into(), role: TrackRole::BaseAmbience,
-            color_token: None, gain_db: 0.0, pan: 0.0, mute: None, solo: None, meander: None, dsp_chain: None, segments,
+            color_token: None, gain_db: 0.0, pan: 0.0, mute: None, solo: None, meander: None, gain_automation: None, dsp_chain: None, segments,
         };
         assert!((distinct_source_minutes(&track) - 2.0).abs() < 1e-9);
     }
@@ -6302,14 +6416,14 @@ mod tests {
         assert_eq!(clip.timeline_end_sec, 36_000.0);
         let original = std::fs::read(bundle.join("edl.json")).unwrap();
         save_loop_preference(&bundle, Some(180)).unwrap();
-        let variant = create_variation_bundle(&paths, &bundle).unwrap();
+        let variant = create_variation_bundle(&paths, &bundle, true).unwrap();
         assert_eq!(variant.variation_number, Some(2));
         assert_eq!(variant.variation_group.as_deref(), Some(info.project_id.as_str()));
         assert_eq!(variant.loop_tail_seconds, Some(180));
         let mut alternate = latest;
         alternate.project_id.clone_from(&variant.project_id);
         save_edl_versioned(Path::new(&variant.bundle_path), &alternate).unwrap();
-        let third = create_variation_bundle(&paths, &bundle).unwrap();
+        let third = create_variation_bundle(&paths, &bundle, true).unwrap();
         assert_eq!(third.variation_number, Some(3));
         assert_eq!(std::fs::read(bundle.join("edl.json")).unwrap(), original);
 
@@ -6392,6 +6506,81 @@ mod tests {
     }
 
 
+    /// Acervo com gravações leves, pesadas e trovões dos dois tipos.
+    fn mood_vault(name: &str) -> (PathBuf, AppPaths, Vec<String>) {
+        let root = std::env::temp_dir().join(format!("audion_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let vault = root.join("vault");
+        for (i, file) in ["Rain_Light_Soft_A", "Rain_Light_Soft_B", "Drizzle_Gentle_C", "Rain_Light_D", "Rain_Light_E",
+            "Rain_Heavy_Close_F", "Heavy_Rain_Hard_G", "Rain_Heavy_H", "Heavy_Rain_I", "Rain_Heavy_J"].iter().enumerate() {
+            write_test_wav(&vault.join("chuva").join(format!("{file}.wav")), 25, 210.0 + 13.0 * i as f64, 0.22);
+        }
+        for (i, file) in ["Thunder_Close_Crack_1", "ThunderCloseCrack2", "Thunder_Distant_Rumble_1", "Thunder_Distant_Rumble_2", "Thunder_Low_Rumble_3"].iter().enumerate() {
+            write_test_wav(&vault.join("trovao").join(format!("{file}.wav")), 6, 60.0 + 9.0 * i as f64, 0.3);
+        }
+        let paths = AppPaths::resolve(Some(root.join("data"))).unwrap();
+        let roots = vec![vault.to_string_lossy().into_owned()];
+        catalog::scan_vault(&paths.catalog_db, &roots, |_| {}).unwrap();
+        (root, paths, roots)
+    }
+
+    fn files_of(paths: &AppPaths, edl: &Edl) -> Vec<(String, String)> {
+        edl.tracks.iter().flat_map(|t| t.segments.iter().map(|s| (t.name.clone(), s.source_clip_id.clone()))).collect::<HashSet<_>>().into_iter()
+            .map(|(name, id)| (name, catalog::get_clip_by_id(&paths.catalog_db, &id).unwrap().entry.filename)).collect()
+    }
+
+    fn thunder_in_every_act(edl: &Edl) {
+        let times: Vec<f64> = edl.tracks.iter().filter(|t| t.id == "trk_thunder").flat_map(|t| &t.segments).map(|s| s.timeline_start_sec).collect();
+        let mut starts: Vec<f64> = edl.chapter_markers.iter().map(|m| m.time_sec).collect();
+        starts[0] = 0.0;
+        starts.push(edl.total_duration_sec as f64);
+        assert!(starts.windows(2).all(|act| times.iter().any(|t| *t >= act[0] && *t < act[1])), "atos {starts:?} trovões {times:?}");
+    }
+
+    #[test]
+    fn drizzle_for_sleep_never_gets_heavy_rain_or_close_cracks() {
+        let (root, paths, roots) = mood_vault("garoa");
+        for n in 0..4 {
+            let info = create_project(&paths, &format!("Garoa leve na janela {n}"), Some("Garoa leve com trovões distantes"), Some("dormir_profundo"), None, None, 600, None).unwrap();
+            let edl = run_team(&paths, &roots, Path::new(&info.bundle_path), || {}).unwrap().edl.unwrap();
+            let files = files_of(&paths, &edl);
+            assert!(files.iter().all(|(_, file)| !file.contains("Heavy") && !file.contains("Crack")), "{files:?}");
+            assert!(files.iter().any(|(_, file)| file.contains("Thunder")), "{files:?}");
+            thunder_in_every_act(&edl);
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn three_variations_change_the_recording_the_arc_and_the_recipe() {
+        let (root, paths, roots) = mood_vault("variacoes");
+        for (title, sensation, text) in [
+            ("Tempestade na serra", "tempestade", None),
+            ("Chuva leve", "relaxar", Some("00:00:00 a 00:04:00 · Chegada\nPerto — chuva leve\n00:04:00 a 00:08:00 · Quintal\nPerto — chuva fina\n00:08:00 a 00:11:00 · Pausa\nPerto — garoa\n00:11:00 a 00:15:00 · Fim\nPerto — garoa se afasta")),
+        ] {
+            let info = create_project(&paths, title, text, Some(sensation), None, None, 900, None).unwrap();
+            let bundle = PathBuf::from(&info.bundle_path);
+            let mut versions = vec![run_team(&paths, &roots, &bundle, || {}).unwrap().edl.unwrap()];
+            for _ in 0..3 {
+                let next = create_variation_bundle(&paths, &bundle, true).unwrap();
+                versions.push(run_team(&paths, &roots, Path::new(&next.bundle_path), || {}).unwrap().edl.unwrap());
+            }
+            let base = |e: &Edl| e.tracks.iter().find(|t| t.role == TrackRole::BaseAmbience).unwrap().segments[0].source_clip_id.clone();
+            let arc = |e: &Edl| e.chapter_markers.iter().map(|m| m.label.trim_start_matches(|c: char| c.is_ascii_digit() || c == 'h' || c == ' ').to_owned()).collect::<Vec<_>>();
+            for (i, one) in versions.iter().enumerate().skip(1) {
+                let novelty = one.creative_brief.as_ref().unwrap().novelty_score;
+                assert!(novelty >= 0.5, "{title} variação {i}: {novelty}");
+                for other in &versions[..i] {
+                    // Quatro atos escritos só têm duas ordens com a abertura e o desfecho no lugar.
+                    let (sound, acts) = (base(one) != base(other), arc(one) != arc(other));
+                    assert!(if sensation == "tempestade" { sound && acts } else { sound || acts }, "{title}: {:?}", arc(one));
+                }
+                if sensation == "tempestade" { thunder_in_every_act(one); }
+            }
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn history_is_rebuilt_from_saved_projects() {
         let root = uniqueness::tests::tempfile_dir("reconstruir");
@@ -6437,12 +6626,12 @@ mod tests {
         twin.project_id = "publicado".into();
         uniqueness::record_publication(&paths.catalog_db, "Publicado", &twin, "main").unwrap();
         let rejected = crate::memory::originality_now(&paths, &edl).unwrap();
-        assert!(!rejected.approved && !rejected.repeated_clips.is_empty());
+        assert!(rejected.blocks && !rejected.repeated_clips.is_empty());
 
-        let variant = create_variation_bundle(&paths, Path::new(&project.bundle_path)).unwrap();
+        let variant = create_variation_bundle(&paths, Path::new(&project.bundle_path), true).unwrap();
         let swapped = run_team_avoiding(&paths, &roots, Path::new(&variant.bundle_path), &rejected.repeated_clips, || {}).unwrap().edl.unwrap();
         assert!(swapped.tracks.iter().flat_map(|t| &t.segments).all(|s| !rejected.repeated_clips.contains(&s.source_clip_id)));
-        assert!(crate::memory::originality_now(&paths, &swapped).unwrap().approved);
+        assert!(!crate::memory::originality_now(&paths, &swapped).unwrap().blocks);
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -6593,7 +6782,7 @@ mod tests {
         // As folhas do vídeo de ontem: a IA as escolheu mesmo assim (ela vê o uso no catálogo
         // e decide pela cena); o rodízio do motor vale para a busca.
         let recent: HashMap<String, f64> = [(id("chuva/rain_on_leaves_tree.wav"), 1.0)].into_iter().collect();
-        let wishes = narrative::Wishes { retry: 0, priorities: &priorities, pins, recent_weight: &recent };
+        let wishes = narrative::Wishes { retry: 0, priorities: &priorities, pins, recent_weight: &recent, sleep: false };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&map), &HashSet::new(), &wishes);
         let chosen: Vec<(&str, bool)> = result.layers.iter().map(|layer| (layer.clip.filename.as_str(), layer.pinned)).collect();
         assert_eq!(chosen, [
@@ -6610,7 +6799,7 @@ mod tests {
         assert_eq!(kept, [2, 3]);
         // Sem prioridades, a escolha da IA vale (só o rodízio age).
         let empty = designer::Priorities::default();
-        let plain = narrative::Wishes { retry: 0, priorities: &empty, pins: Vec::new(), recent_weight: &HashMap::new() };
+        let plain = narrative::Wishes { retry: 0, priorities: &empty, pins: Vec::new(), recent_weight: &HashMap::new(), sleep: false };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&map), &HashSet::new(), &plain);
         let chosen: Vec<&str> = result.layers.iter().map(|layer| layer.clip.filename.as_str()).collect();
         assert_eq!(chosen, ["gutter_drain_flow_b.wav", "rain_on_leaves_tree.wav", "thunder_roll_far.wav"]);
@@ -6621,7 +6810,7 @@ mod tests {
         searched["camadas"][0]["arquivo"] = serde_json::Value::Null;
         searched["camadas"][1]["arquivo"] = serde_json::Value::Null;
         let folders = designer::Priorities { folders: vec!["Calha Boa".into()], pinned: Vec::new() };
-        let rotated = narrative::Wishes { retry: 0, priorities: &folders, pins: Vec::new(), recent_weight: &recent };
+        let rotated = narrative::Wishes { retry: 0, priorities: &folders, pins: Vec::new(), recent_weight: &recent, sleep: false };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &rotated);
         assert_eq!(result.layers[0].clip.filename, "gutter_rain_flow_a.wav");
         assert_eq!(result.layers[1].clip.filename, "tree_leaves_rain_b.wav");
@@ -6630,7 +6819,7 @@ mod tests {
         let rejected: HashMap<String, f64> = ["chuva/rain_on_leaves_tree.wav", "chuva/tree_leaves_rain_b.wav"]
             .iter().map(|path| (id(path), narrative::REJECTED_WEIGHT)).collect();
         for (retry, layers) in [(1, 3), (3, 2)] {
-            let wishes = narrative::Wishes { retry, priorities: &empty, pins: Vec::new(), recent_weight: &rejected };
+            let wishes = narrative::Wishes { retry, priorities: &empty, pins: Vec::new(), recent_weight: &rejected, sleep: false };
             let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &wishes);
             assert_eq!(result.layers.len(), layers, "take {retry}");
             assert_eq!(result.gaps.len(), 3 - layers);
@@ -6659,7 +6848,7 @@ fn limit_events(edl: &mut Edl, analyses: &HashMap<String, ClipDetailedAnalysis>,
             let peak=s.automation_points.iter().flatten().map(|p|p.gain_db).reduce(f64::max).unwrap_or(0.);
             let excess=level(s)+t.gain_db+peak-(base-2.);
             if excess<=0. {continue}
-            for p in s.automation_points.get_or_insert_with(||vec![AutomationPoint{time_sec:start,gain_db:0.}]) {
+            for p in s.automation_points.get_or_insert_with(||vec![AutomationPoint{time_sec:start,gain_db:0., linear: None }]) {
                 p.gain_db=(p.gain_db-excess).max(-60.);
             }
         }

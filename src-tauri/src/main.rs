@@ -845,6 +845,12 @@ fn native_seek(position_sec: f64, state: State<AppState>) -> bool {
     state.player.seek(position_sec)
 }
 
+/// Trecho em escuta: com `repeat` volta ao começo; sem ele, para no fim. Sem começo e fim, escuta normal.
+#[tauri::command]
+fn native_span(start_sec: Option<f64>, end_sec: Option<f64>, repeat: bool, state: State<AppState>) {
+    state.player.set_span(start_sec.zip(end_sec).map(|(start, end)| audion_engine::realtime::PlaySpan { start, end, repeat }));
+}
+
 /// Prepara o mixer do projeto aberto em segundo plano, para o play sair na hora.
 #[tauri::command]
 fn native_prepare(start_sec: f64, state: State<AppState>) -> Result<(), String> {
@@ -913,7 +919,7 @@ async fn start_export(
     let out_dir = export_dir_for(&opts, &state);
     if confirm_repeats != Some(true) {
         let report = encoder::originality(&state.paths, &bundle)?;
-        if !report.approved {
+        if report.blocks {
             return Err(format!("Originalidade reprovada. {}", report.notes.join(" ")));
         }
     }
@@ -1677,7 +1683,7 @@ async fn cancel_variation(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn new_variation(avoid_repeats: Option<bool>, app: AppHandle, state: State<'_, AppState>) -> Result<ProjectInfo, String> {
+async fn new_variation(avoid_repeats: Option<bool>, keep_manual: Option<bool>, app: AppHandle, state: State<'_, AppState>) -> Result<ProjectInfo, String> {
     let bundle = state
         .active_bundle
         .lock()
@@ -1697,7 +1703,7 @@ async fn new_variation(avoid_repeats: Option<bool>, app: AppHandle, state: State
         } else {
             Vec::new()
         };
-        let variant = project::create_variation_bundle(&paths, &bundle)?;
+        let variant = project::create_variation_bundle(&paths, &bundle, keep_manual.unwrap_or(true))?;
         memory::bind(&paths,&variant.project_id,&memory::channel(&paths,&project::project_info_at(&bundle)?.project_id)?)?;
         let target = PathBuf::from(&variant.bundle_path);
         let draft = audion_engine::director_draft::Draft::capture(&paths, &variant)?;
@@ -1717,7 +1723,8 @@ async fn new_variation(avoid_repeats: Option<bool>, app: AppHandle, state: State
                 audion_engine::composition::cancel(&target, &variant.project_id)?;
             }
             if let Err(err) = draft.discard(&paths, &target, &variant.project_id) {
-                anyhow::bail!("Não foi possível concluir a variação. Pasta preservada em {}. {err}", target.display());
+                let cause = outcome.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+                anyhow::bail!("{cause} A pasta da tentativa ficou em {}. {err}", target.display());
             }
         }
         outcome
@@ -2339,6 +2346,7 @@ fn main() {
             native_preview_pause,
             native_stop,
             native_seek,
+            native_span,
             describe_image_quick,
             native_volume,
             native_prepare,

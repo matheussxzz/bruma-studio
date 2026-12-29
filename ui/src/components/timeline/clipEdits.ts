@@ -1,5 +1,8 @@
 import type { Edl, Segment, Track } from "../../ipc/types";
 
+/** O mesmo limite de `edl.rs`. */
+export const MAX_TRACKS = 24;
+
 export const clipLength = (clip: Segment) => clip.timeline_end_sec - clip.timeline_start_sec;
 export const clipEnd = (clip: Segment) => clip.remix_mode === "OneShot_Event" || clip.remix_mode === "Direct"
   ? Math.min(clip.timeline_end_sec, clip.timeline_start_sec + Math.max(0, clip.source_end_sec - clip.source_start_sec - (clip.playback_trim?.offset_sec ?? 0)))
@@ -8,12 +11,27 @@ export const frameTime = (second: number, rate: number) => Math.round(second * r
 
 export function moveClip(clip: Segment, start: number): Segment {
   const delta = start - clip.timeline_start_sec;
+  const pan_points = clip.edit?.pan_points?.map(point => ({ ...point, time_sec: Math.max(0, point.time_sec + delta) }));
   return {
     ...clip,
+    ...(pan_points && { edit: { ...clip.edit, pan_points } }),
     timeline_start_sec: start,
     timeline_end_sec: clip.timeline_end_sec + delta,
     automation_points: clip.automation_points?.map(point => ({ ...point, time_sec: Math.max(0, point.time_sec + delta) })),
   };
+}
+
+/** Rampas manuais nunca passam do tamanho do clipe (o motor recusaria a timeline). */
+function fitFades(clip: Segment): Segment {
+  const { fade_in_sec = 0, fade_out_sec = 0 } = clip.edit ?? {}, sum = fade_in_sec + fade_out_sec, length = clipLength(clip);
+  if (sum <= length) return clip;
+  return { ...clip, edit: { ...clip.edit, fade_in_sec: fade_in_sec * length / sum, fade_out_sec: fade_out_sec * length / sum } };
+}
+/** O corte cria uma borda nova: rampa e emenda ficam só na metade a que pertencem. */
+function splitEdit(clip: Segment): [Pick<Segment, "edit">, Pick<Segment, "edit">] {
+  if (!clip.edit) return [{}, {}];
+  const { fade_in_sec, fade_in_curve, join_curve, join_sec, fade_out_sec, fade_out_curve, pan_points } = clip.edit;
+  return [{ edit: { fade_in_sec, fade_in_curve, join_curve, join_sec, pan_points } }, { edit: { fade_out_sec, fade_out_curve, pan_points } }];
 }
 
 export function placeClip(edl: Edl, track: Track, clip: Segment, start: number, snap: number): number {
@@ -66,6 +84,12 @@ export function continuousJoins(segments: Segment[]): Join[] {
     const requested = (b.transition_in_crossfade_ms ?? b.crossfade_ms) / 1000;
     const sharedSpan = Math.min(clipLength(a), clipLength(b));
     const long = (mode: string) => mode === "SourceLoop" || mode === "Texture_Weave";
+    const manual = b.edit?.join_sec;
+    if (manual && clipEnd(b) > clipEnd(a) && intersect - start >= -0.001) {
+      const pointed = a.remix_mode === "OneShot_Event" || a.remix_mode === "Direct";
+      const length = Math.min(manual, pointed ? intersect - start : Math.max(intersect - start, sharedSpan * .5));
+      if (length > .01) { joins.push({ ...region, end: start + length }); a = b; continue; }
+    }
     if (long(a.remix_mode) && long(b.remix_mode) && sharedSpan >= 1800
       && clipEnd(b) > clipEnd(a) && intersect - start >= -0.001 && intersect - start <= 6.001) {
       joins.push({ ...region, end: start + Math.min((requested >= 180 && requested <= 900 ? requested : Math.max(900, Math.min(1800, requested))), sharedSpan * 0.5) });
@@ -104,8 +128,8 @@ export function linearClipFades(segments: Segment[], joins: Join[], duration: nu
     const end = clipEnd(ordered[last]);
     const cap = Math.max(0, end - start) * 0.25;
     const short = ordered[first].remix_mode === "OneShot_Event";
-    const fadeIn = start <= 1e-6 || incoming.has(ordered[first].segment_id) ? 0 : short ? Math.min(cap, 0.35) : end - start >= 900 ? 900 : Math.min(cap, 3);
-    const fadeOut = end >= duration - 1e-6 || outgoing.has(ordered[last].segment_id) ? 0 : Math.min(cap, short ? 2 : 5);
+    const fadeIn = start <= 1e-6 || ordered[first].edit?.fade_in_sec !== undefined || incoming.has(ordered[first].segment_id) ? 0 : short ? Math.min(cap, 0.35) : end - start >= 900 ? 900 : Math.min(cap, 3);
+    const fadeOut = end >= duration - 1e-6 || ordered[last].edit?.fade_out_sec !== undefined || outgoing.has(ordered[last].segment_id) ? 0 : Math.min(cap, short ? 2 : 5);
     for (let i = first; i <= last; i++) {
       result.set(ordered[i].segment_id, { start, end, fadeIn, fadeOut });
     }
@@ -121,20 +145,21 @@ export function splitClip(clip: Segment, position: number, sampleRate: number): 
   }
   const time = clip.timeline_start_sec + offset;
   const id = `seg_${crypto.randomUUID().replaceAll("-", "")}`;
+  const [before, after] = splitEdit(clip);
   if (clip.remix_mode === "Direct") {
     const source = clip.source_start_sec + offset;
     return [
-      { ...clip, timeline_end_sec: time, source_end_sec: source },
-      { ...clip, segment_id: id, timeline_start_sec: time, source_start_sec: source },
+      fitFades({ ...clip, ...before, timeline_end_sec: time, source_end_sec: source }),
+      fitFades({ ...clip, ...after, segment_id: id, timeline_start_sec: time, source_start_sec: source }),
     ];
   }
   const origin = clip.playback_trim ?? {
     origin_id: clip.segment_id, offset_sec: 0, duration_sec: clipLength(clip),
   };
   return [
-    { ...clip, timeline_end_sec: time, playback_trim: origin },
-    { ...clip, segment_id: id, timeline_start_sec: time,
-      playback_trim: { ...origin, offset_sec: origin.offset_sec + offset } },
+    fitFades({ ...clip, ...before, timeline_end_sec: time, playback_trim: origin }),
+    fitFades({ ...clip, ...after, segment_id: id, timeline_start_sec: time,
+      playback_trim: { ...origin, offset_sec: origin.offset_sec + offset } }),
   ];
 }
 
@@ -175,6 +200,9 @@ export function trimLimits(clip: Segment, edge: "left" | "right", fileSec: numbe
 
 /** Move uma borda do clipe por `delta` segundos mantendo o som no lugar (aparar como no Audition). */
 export function trimClip(clip: Segment, edge: "left" | "right", delta: number): Segment {
+  return fitFades(cutEdge(clip, edge, delta));
+}
+function cutEdge(clip: Segment, edge: "left" | "right", delta: number): Segment {
   if (!delta || clip.remix_mode === "OneShot_Event") return clip;
   if (edge === "right") {
     return clip.remix_mode === "Direct"
@@ -198,12 +226,13 @@ export function withDuration(edl: Edl, seconds: number): Edl {
     total_duration_sec: total,
     tracks: edl.tracks.map(track => ({
       ...track,
-      dsp_chain: track.dsp_chain?.tone_automation
-        ? { ...track.dsp_chain, tone_automation: track.dsp_chain.tone_automation.filter(point => point.time_sec <= total) }
+      dsp_chain: track.dsp_chain?.tone_automation || track.dsp_chain?.scene_automation
+        ? { ...track.dsp_chain, tone_automation: track.dsp_chain.tone_automation?.filter(point => point.time_sec <= total),
+          scene_automation: track.dsp_chain.scene_automation?.filter(point => point.time_sec <= total) }
         : track.dsp_chain,
       segments: track.segments.filter(seg => seg.timeline_start_sec < total - MIN_CLIP).map(seg => {
         if (seg.timeline_end_sec <= total) return seg;
-        if (seg.remix_mode === "OneShot_Event") return { ...seg, timeline_end_sec: total };
+        if (seg.remix_mode === "OneShot_Event") return fitFades({ ...seg, timeline_end_sec: total });
         return trimClip(seg, "right", total - seg.timeline_end_sec);
       }),
     })),
@@ -266,10 +295,6 @@ export function coveredClips(edl: Edl, ids: string[]): number {
   }, 0);
 }
 
-const RIPPLE = "bruma.duplicate.ripple";
-export const rippleOn = () => localStorage.getItem(RIPPLE) === "1";
-export const setRipple = (on: boolean) => localStorage.setItem(RIPPLE, on ? "1" : "0");
-
 const MAX_COPIES = 400;
 
 /** Repete o clipe na mesma camada `copies` vezes, ou até o fim da sessão (`Infinity`).
@@ -301,7 +326,7 @@ export function repeatClip(edl: Edl, trackId: string, clipId: string, copies: nu
 
 /** Camada nova com os mesmos clipes, logo abaixo da original. */
 export function duplicateTrack(edl: Edl, trackId: string): { edl: Edl; id: string } {
-  if (edl.tracks.length >= 16) throw new Error("O projeto já tem 16 camadas.");
+  if (edl.tracks.length >= MAX_TRACKS) throw new Error(`O projeto já tem ${MAX_TRACKS} camadas.`);
   const index = edl.tracks.findIndex(track => track.id === trackId);
   if (index < 0) throw new Error("A camada não existe mais.");
   const source = edl.tracks[index];

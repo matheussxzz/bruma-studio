@@ -514,6 +514,31 @@ pub fn choose_brief(
     best.map(|(_, b)| b).unwrap_or_else(|| generate_brief(seed, variation, 0, act_count))
 }
 
+/// Receita de uma nova versão: longe de `family` (o original e as outras variações) pelo menos
+/// `min`, ou o mais longe que der. A direção da IA vale para todas as candidatas.
+pub fn choose_novel_brief(first: CreativeBrief, family: &[Vec<f64>], direction: Option<&BriefOverride>, min: f64) -> CreativeBrief {
+    let distance = |b: &CreativeBrief| { let v = brief_vector(b); family.iter().map(|o| vec_distance(&v, o)).fold(f64::INFINITY, f64::min) };
+    let (seed, variation, acts) = (first.seed, first.variation, first.act_jitter.len());
+    let mut best = (distance(&first), first);
+    let mut rng = agent_rng(seed, "novidade", variation);
+    for candidate in 16..4000 {
+        if best.0 >= min + 0.02 { break; }
+        let mut b = generate_brief(seed, variation, candidate, acts);
+        // Com várias versões, sorteio puro não chega ao mínimo: mistura a melhor receita com a nova.
+        if candidate > 200 {
+            if let (Ok(serde_json::Value::Object(mut mix)), Ok(serde_json::Value::Object(fresh))) = (serde_json::to_value(&best.1), serde_json::to_value(&b)) {
+                for (key, value) in fresh { if rng.gen_bool(0.2) { mix.insert(key, value); } }
+                if let Ok(mixed) = serde_json::from_value(mix.into()) { b = mixed; }
+            }
+        }
+        if let Some(o) = direction { apply_override(&mut b, o); }
+        let d = distance(&b);
+        if d > best.0 { best = (d, b); }
+    }
+    best.1.novelty_score = (best.0.min(1.0) * 1000.0).round() / 1000.0;
+    best.1
+}
+
 pub fn record_brief(db_path: &Path, project_id: &str, title: &str, brief: &CreativeBrief) -> Result<()> {
     let conn = Connection::open(db_path)?;
     init_tables(&conn)?;
@@ -542,12 +567,24 @@ pub struct OriginalityRules {
     pub cumulative_block_pct: Option<f64>,
     /// Rascunhos também bloqueiam. Desligado, eles só geram aviso.
     pub drafts_block: bool,
+    /// Vídeo de até 1 h: mínimo de material distinto da base, em % da duração.
+    pub base_min_pct: f64,
+    /// Vídeo mais longo: mínimo de gravações diferentes na base.
+    pub base_min_recordings: usize,
+}
+
+impl OriginalityRules {
+    /// Material distinto (s) que a base precisa ter: o Compositor busca parceiras com a mesma conta do Auditor.
+    pub fn base_needed_sec(&self, duration: f64) -> f64 {
+        let hourly = crate::project::BASE_DISTINCT_MIN_PER_HOUR * 60.0 * duration / 3600.0;
+        if duration <= 3600.0 { hourly.max(duration * self.base_min_pct / 100.0) } else { hourly }
+    }
 }
 
 impl Default for OriginalityRules {
     fn default() -> Self {
         Self { same_channel_limit_pct: 18.0, any_channel_limit_pct: 25.0, cumulative_warn_pct: 30.0,
-            cumulative_block_pct: Some(45.0), drafts_block: false }
+            cumulative_block_pct: Some(45.0), drafts_block: false, base_min_pct: 15.0, base_min_recordings: 3 }
     }
 }
 
@@ -587,6 +624,17 @@ pub struct OriginalityReport {
     /// Distância criativa até a proposta anterior mais parecida (0..1).
     pub creative_distance: f64,
     #[serde(default)] pub creative_similarity: f64,
+    /// Material distinto da base ÷ duração, em %, e quantas gravações ela usa.
+    #[serde(default)] pub base_distinct_pct: f64,
+    #[serde(default)] pub base_recordings: usize,
+    /// Gravações que faltam no acervo para a base, por categoria.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub base_missing: Vec<(String, usize)>,
+    /// Vídeos que entraram na comparação. `None` em relatórios antigos.
+    #[serde(default)] pub compared_videos: Option<usize>,
+    /// `aprovado`, `alerta`, `reprovado` ou `sem_historico`. Vazio em relatórios antigos.
+    #[serde(default)] pub verdict: String,
+    /// Só a repetição de outros vídeos segura a exportação; o alerta interno não.
+    #[serde(default)] pub blocks: bool,
     pub approved: bool,
     pub notes: Vec<String>,
     /// Gravações desta EDL que causaram a repetição (o próximo take as evita).
@@ -595,6 +643,17 @@ pub struct OriginalityReport {
     /// Trechos repetidos, na ordem da timeline. Só vem preenchido quando reprova.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeated_excerpts: Vec<RepeatedExcerpt>,
+}
+
+impl OriginalityReport {
+    pub fn headline(&self) -> &'static str {
+        match self.verdict.as_str() {
+            "alerta" => "Alerta",
+            "sem_historico" => "Sem histórico publicado para comparar",
+            _ if self.approved => "Aprovada",
+            _ => "Reprovada",
+        }
+    }
 }
 
 /// Identidade de uma gravação: WAV, MP3 e a cópia marcada "(usado)" do mesmo caminho são a mesma.
@@ -632,6 +691,8 @@ fn merge_windows(clips: &mut Windows) {
 }
 
 const INTERNAL_WARN_PCT: f64 = 30.0;
+/// Daqui para cima o vídeo não sai como aprovado.
+const INTERNAL_ALERT_PCT: f64 = 60.0;
 
 /// Reuso dentro do próprio vídeo: a primeira entrada de cada gravação é livre, as outras contam.
 /// Sons pontuais ficam de fora, e um clipe só cortado em dois continua sendo uma entrada.
@@ -666,6 +727,67 @@ fn internal_reuse(edl: &Edl, identities: &HashMap<String, String>) -> (f64, Vec<
     (if total > 0.0 { 100.0 * repeated / total } else { 0.0 }, found)
 }
 
+/// Confere se a base tem gravações diferentes o bastante para a duração. Devolve o que falta, em texto.
+fn check_base(rep: &mut OriginalityReport, edl: &Edl, rules: &OriginalityRules, identities: &HashMap<String, String>, conn: Option<&Connection>) -> Result<Vec<String>> {
+    let segments: Vec<_> = edl.tracks.iter().filter(|t| t.role == crate::edl::TrackRole::BaseAmbience).flat_map(|t| &t.segments).collect();
+    if segments.is_empty() { return Ok(Vec::new()); }
+    let key = |s: &crate::edl::Segment| identities.get(&s.source_clip_id).cloned().unwrap_or_else(|| s.source_clip_id.clone());
+    let mut windows = Windows::new();
+    for s in &segments { windows.entry(key(s)).or_default().push([s.source_start_sec, s.source_end_sec]); }
+    merge_windows(&mut windows);
+    let duration = edl.total_duration_sec as f64;
+    let distinct: f64 = windows.values().flatten().map(|w| w[1] - w[0]).sum();
+    rep.base_recordings = windows.len();
+    rep.base_distinct_pct = 100.0 * distinct / duration.max(1.0);
+    let (mut problems, mut lacking) = (Vec::new(), 0);
+    if duration <= 3600.0 {
+        let needed = duration * rules.base_min_pct / 100.0;
+        if distinct + 0.5 < needed {
+            lacking = ((needed - distinct) / (distinct / windows.len() as f64).max(30.0)).ceil() as usize;
+            problems.push(format!("A base tem {:.1} min de material diferente para {:.0} min de vídeo ({:.1}%, mínimo {:.0}%).",
+                distinct / 60.0, duration / 60.0, rep.base_distinct_pct, rules.base_min_pct));
+        }
+    } else {
+        if windows.len() < rules.base_min_recordings {
+            lacking = rules.base_min_recordings - windows.len();
+            problems.push(format!("A base usa {} {} em {:.0} h de vídeo (mínimo {}).", windows.len(),
+                if windows.len() == 1 { "gravação" } else { "gravações diferentes" }, duration / 3600.0, rules.base_min_recordings));
+        }
+        let starts: Vec<f64> = edl.chapter_markers.iter().map(|m| m.time_sec).collect();
+        let in_act = |i: usize| -> HashSet<String> {
+            let (from, to) = (starts[i], starts.get(i + 1).copied().unwrap_or(duration));
+            // O começo do ato ainda traz a emenda com o anterior.
+            let from = from + ((to - from) * 0.5).min(1800.0);
+            segments.iter().filter(|s| s.timeline_start_sec < to - 1.0 && s.timeline_end_sec > from).map(|s| key(s)).collect()
+        };
+        let still = (1..starts.len()).filter(|i| { let now = in_act(*i); !now.is_empty() && now == in_act(i - 1) }).count();
+        if still > 0 {
+            problems.push(format!("{still} {} sem trocar a gravação da base.", if still == 1 { "ato começa" } else { "atos começam" }));
+        }
+    }
+    if let (Some(conn), true) = (conn, lacking > 0) {
+        // Livres são as gravações das mesmas categorias da base que este vídeo não usa.
+        let categories: HashSet<String> = segments.iter().filter_map(|s| conn.query_row(
+            "SELECT category FROM vfx_files WHERE clip_id = ?1", [&s.source_clip_id], |r| r.get(0)).ok()).collect();
+        let mut stmt = conn.prepare("SELECT category, root_folder, rel_path FROM current_vfx_files")?;
+        let free: HashSet<String> = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?,
+                canonical_clip_identity(&r.get::<_, String>(1)?, &r.get::<_, String>(2)?))))?
+            .collect::<rusqlite::Result<Vec<_>>>()?.into_iter()
+            .filter(|(category, key)| categories.contains(category) && !windows.contains_key(key)).map(|(_, key)| key).collect();
+        let gap = lacking.saturating_sub(free.len());
+        let mut names: Vec<_> = categories.into_iter().collect();
+        names.sort();
+        if gap > 0 && !names.is_empty() {
+            problems.push(format!("Faltam no acervo pelo menos {gap} {} em {}.", if gap == 1 { "gravação" } else { "gravações" },
+                names.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(" ou ")));
+            rep.base_missing = vec![(names.join(" ou "), gap)];
+        } else if !names.is_empty() {
+            problems.push("O acervo tem outras gravações dessas categorias: uma nova variação pode usá-las.".into());
+        }
+    }
+    Ok(problems)
+}
+
 /// Quantas gravações novas faltam, por categoria, para trocar as que repetem demais.
 /// `avoid` são as que já reprovaram. Vazio: ainda há gravações livres nessas categorias.
 pub fn missing_recordings(db_path: &Path, avoid: &[String], digest: &HistoryDigest) -> Result<Vec<(String, usize)>> {
@@ -689,6 +811,24 @@ pub fn missing_recordings(db_path: &Path, avoid: &[String], digest: &HistoryDige
     }).collect();
     missing.sort();
     Ok(missing)
+}
+
+/// Fecha o veredito. `approved` chega falso só quando a repetição com outros vídeos passou do limite.
+fn conclude(rep: &mut OriginalityReport, mut problems: Vec<String>, compared: usize) {
+    rep.compared_videos = Some(compared);
+    rep.blocks = !rep.approved;
+    if rep.internal_reuse_pct > INTERNAL_ALERT_PCT {
+        problems.push(format!("{:.1}% do áudio volta a gravações já usadas neste mesmo vídeo.", rep.internal_reuse_pct));
+    }
+    let alert = !problems.is_empty();
+    if alert {
+        rep.approved = false;
+        rep.notes.push(format!("Alerta: repetição dentro do próprio vídeo. {}", problems.join(" ")));
+    }
+    if compared == 0 {
+        rep.notes.push("Sem histórico publicado para comparar. Rascunhos não contam: para incluí-los, ligue \"Rascunhos também bloqueiam\" em Inteligência > Originalidade.".into());
+    }
+    rep.verdict = if rep.blocks { "reprovado" } else if alert { "alerta" } else if compared == 0 { "sem_historico" } else { "aprovado" }.into();
 }
 
 #[derive(Default)]
@@ -721,6 +861,11 @@ pub fn audit_originality(
         }
     }
     if !db_path.exists() {
+        let ids: HashMap<String, String> = edl.tracks.iter().flat_map(|t| &t.segments)
+            .map(|s| (s.source_clip_id.clone(), s.source_clip_id.clone())).collect();
+        (rep.internal_reuse_pct, rep.internal_repeats) = internal_reuse(edl, &ids);
+        let problems = check_base(&mut rep, edl, rules, &ids, None)?;
+        conclude(&mut rep, problems, 0);
         return Ok(rep);
     }
     let conn = Connection::open(db_path)?;
@@ -760,6 +905,7 @@ pub fn audit_originality(
         }
     }
     if total_w <= 0.0 {
+        conclude(&mut rep, Vec::new(), 0);
         return Ok(rep);
     }
 
@@ -825,6 +971,7 @@ pub fn audit_originality(
     let mut same_title = String::new();
     let mut draft = (0.0, String::new());
     let mut channel_videos = 0;
+    let compared = videos.iter().filter(|video| video.published || rules.drafts_block).count();
     let mut cooling: HashSet<String> = HashSet::new();
     for video in &mut videos {
         merge_windows(&mut video.clips);
@@ -868,7 +1015,7 @@ pub fn audit_originality(
     if above(rep.max_source_reuse_pct, rules.any_channel_limit_pct) {
         rep.approved = false;
         rep.notes.push(format!(
-            "{:.1}% do áudio-fonte repete trechos de \"{}\" (limite {:.1}%).",
+            "{:.2}% do áudio-fonte repete trechos de \"{}\" (limite {:.1}%).",
             rep.max_source_reuse_pct,
             rep.closest_video.as_deref().unwrap_or_default(),
             rules.any_channel_limit_pct
@@ -876,13 +1023,13 @@ pub fn audit_originality(
     }
     if above(rep.same_channel_max_reuse_pct, rules.same_channel_limit_pct) {
         rep.approved = false;
-        rep.notes.push(format!("{:.1}% repete \"{same_title}\", do mesmo canal (limite {:.1}%).",
+        rep.notes.push(format!("{:.2}% repete \"{same_title}\", do mesmo canal (limite {:.1}%).",
             rep.same_channel_max_reuse_pct, rules.same_channel_limit_pct));
     }
     if let Some(limit) = rules.cumulative_block_pct.filter(|limit| above(channel_pct, *limit)) {
         rep.approved = false;
         avoid.extend(channel_repeated);
-        rep.notes.push(format!("{channel_pct:.1}% do áudio já saiu em vídeos deste canal (limite {limit:.1}%, ajustável em Inteligência > Originalidade)."));
+        rep.notes.push(format!("{channel_pct:.2}% do áudio já saiu em vídeos deste canal (limite {limit:.1}%, ajustável em Inteligência > Originalidade)."));
     } else if above(channel_pct, rules.cumulative_warn_pct) {
         warnings.push(format!("Aviso: {channel_pct:.1}% do áudio já saiu em vídeos deste canal."));
     }
@@ -901,7 +1048,9 @@ pub fn audit_originality(
         rep.approved = false;
         rep.notes.push("A direção criativa ficou parecida demais com um vídeo anterior.".into());
     }
-    if rep.approved {
+    let problems = check_base(&mut rep, edl, rules, &identities, Some(&conn))?;
+    conclude(&mut rep, problems, compared);
+    if rep.verdict == "aprovado" {
         rep.notes.push(format!(
             "Aprovado: reuso máximo de trechos {:.1}%, acumulado no canal {channel_pct:.1}%, acumulado geral {:.1}%, distância criativa {:.2}.",
             rep.max_source_reuse_pct, rep.global_cumulative_reuse_pct, rep.creative_distance
@@ -911,7 +1060,7 @@ pub fn audit_originality(
     rep.repeated_clips = edl.tracks.iter().flat_map(|t| &t.segments).map(|s| &s.source_clip_id)
         .filter(|id| identities.get(*id).is_some_and(|key| avoid.contains(key)))
         .collect::<HashSet<_>>().into_iter().cloned().collect();
-    if !rep.approved {
+    if rep.blocks {
         for s in edl.tracks.iter().flat_map(|t| &t.segments) {
             let Some(key) = identities.get(&s.source_clip_id).filter(|key| avoid.contains(*key)) else { continue };
             let window = [s.source_start_sec, s.source_end_sec];
@@ -1126,18 +1275,18 @@ mod tests {
         assert!((rep.same_channel_cumulative_reuse_pct - 45.0).abs() < 1e-6, "{rep:?}");
         assert!((rep.global_cumulative_reuse_pct - 65.0).abs() < 1e-6);
         assert!((rep.max_source_reuse_pct - 20.0).abs() < 1e-6);
-        assert!(rep.approved, "45,0% exatos só avisam: {:?}", rep.notes);
+        assert!(!rep.blocks, "45,0% exatos só avisam: {:?}", rep.notes);
         assert_eq!(rep.channel_cooldown_violations, ["clip"]);
 
         record_publication(&db, "A gota", &make_edl("v5", "clip", 90.0, 91.0), "chuva").unwrap();
         let rep = audit(&db, &new, "chuva");
-        assert!(!rep.approved && rep.notes[0].contains("46.0%"), "{:?}", rep.notes);
+        assert!(!rep.approved && rep.notes[0].contains("46.00%"), "{:?}", rep.notes);
         assert_eq!(rep.repeated_clips, ["clip"]);
         assert_eq!(rep.repeated_excerpts.len(), 1);
         assert!(rep.repeated_excerpts[0].video_title == "Outro canal" && (rep.repeated_excerpts[0].pct - 20.0).abs() < 1e-6);
         let digest = review_channel_history(&db, "novo", 40, "chuva").unwrap();
         let only_warn = OriginalityRules { cumulative_block_pct: None, ..Default::default() };
-        assert!(audit_originality(&db, &new, &digest, &only_warn).unwrap().approved);
+        assert!(!audit_originality(&db, &new, &digest, &only_warn).unwrap().blocks);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1161,8 +1310,8 @@ mod tests {
         crate::catalog::init_db(&db).unwrap();
         record_publication(&db, "Anterior", &make_edl("v", "clip", 0.0, 20.0), "chuva").unwrap();
         let new = make_edl("novo", "clip", 0.0, 100.0);
-        assert!(!audit(&db, &new, "chuva").approved);
-        assert!(audit(&db, &new, "outro").approved);
+        assert!(audit(&db, &new, "chuva").blocks);
+        assert!(!audit(&db, &new, "outro").blocks);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1183,12 +1332,12 @@ mod tests {
         };
         for drafts_block in [false, true] {
             let rep = run(drafts_block);
-            assert!(rep.approved && rep.max_source_reuse_pct == 0.0 && rep.creative_similarity == 0.0, "{rep:?}");
+            assert!(!rep.blocks && rep.max_source_reuse_pct == 0.0 && rep.creative_similarity == 0.0, "{rep:?}");
             assert!(!rep.notes.iter().any(|note| note.contains("Origem")), "{:?}", rep.notes);
         }
         mark_project_published(&Connection::open(&db).unwrap(), "origem", "chuva").unwrap();
         for drafts_block in [false, true] {
-            assert!(!run(drafts_block).approved, "a origem publicada continua contando");
+            assert!(run(drafts_block).blocks, "a origem publicada continua contando");
         }
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1208,9 +1357,34 @@ mod tests {
         // Três entradas da mesma gravação, mesmo em trechos diferentes dela.
         edl.tracks[0].segments = vec![at(0.0, 0.0), at(200.0, 300.0), at(400.0, 600.0)];
         let rep = audit(&db, &edl, "chuva");
-        assert!((rep.internal_reuse_pct - 200.0 / 3.0).abs() < 1e-6 && rep.approved, "{rep:?}");
+        assert!((rep.internal_reuse_pct - 200.0 / 3.0).abs() < 1e-6 && !rep.blocks && !rep.approved && rep.verdict == "alerta", "{rep:?}");
         assert_eq!(rep.internal_repeats[0].1, 3);
         assert!(rep.notes.iter().any(|note| note.contains("neste mesmo vídeo")), "{:?}", rep.notes);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ninety_percent_repeated_inside_is_never_approved() {
+        let dir = tempfile_dir("noventa");
+        let db = dir.join("catalog.sqlite");
+        crate::catalog::init_db(&db).unwrap();
+        let mut edl = make_edl("novo", "clip", 0.0, 60.0);
+        edl.total_duration_sec = 600;
+        let run = |edl: &Edl| audit(&db, edl, "chuva");
+        // Dez minutos de base com material próprio de sobra e nada publicado: não é "aprovado".
+        let first = edl.tracks[0].segments[0].clone();
+        let at = |start: f64, clip: &str| crate::edl::Segment { segment_id: format!("s{start}"), source_clip_id: clip.into(), timeline_start_sec: start,
+            timeline_end_sec: start + 60.0, source_start_sec: 0.0, source_end_sec: 60.0, ..first.clone() };
+        edl.tracks[0].segments = (0..10).map(|i| at(i as f64 * 60.0, &format!("clip{i}"))).collect();
+        let rep = run(&edl);
+        assert_eq!((rep.verdict.as_str(), rep.compared_videos, rep.blocks), ("sem_historico", Some(0), false), "{rep:?}");
+        assert!(rep.headline().contains("Sem histórico publicado"), "{}", rep.headline());
+        record_publication(&db, "Outro", &make_edl("v", "longe", 0.0, 60.0), "chuva").unwrap();
+        assert_eq!(run(&edl).verdict, "aprovado");
+        // A mesma gravação volta dez vezes, separada por outra camada: 90% repetido.
+        edl.tracks[0].segments = (0..10).map(|i| at(i as f64 * 60.0 + if i % 2 == 0 { 0.0 } else { 0.5 }, "clip0")).map(|mut s| { s.timeline_end_sec = s.timeline_start_sec + 59.0; s.source_end_sec = 59.0; s }).collect();
+        let rep = run(&edl);
+        assert!(rep.internal_reuse_pct > 85.0 && !rep.approved && rep.verdict == "alerta" && !rep.headline().contains("Aprovad"), "{rep:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1225,11 +1399,11 @@ mod tests {
         record_brief(&db, "teste", "Teste", old.creative_brief.as_ref().unwrap()).unwrap();
         let new = Edl { project_id: "novo".into(), ..old.clone() };
         let rep = audit(&db, &new, "chuva");
-        assert!(rep.approved && rep.max_source_reuse_pct == 0.0, "{rep:?}");
+        assert!(!rep.blocks && rep.max_source_reuse_pct == 0.0, "{rep:?}");
         assert!(rep.notes.iter().any(|note| note.contains("rascunho \"Teste\"")));
         let digest = review_channel_history(&db, "novo", 40, "chuva").unwrap();
         let strict = OriginalityRules { drafts_block: true, ..Default::default() };
-        assert!(!audit_originality(&db, &new, &digest, &strict).unwrap().approved);
+        assert!(audit_originality(&db, &new, &digest, &strict).unwrap().blocks);
 
         mark_project_published(&Connection::open(&db).unwrap(), "teste", "chuva").unwrap();
         let rep = audit(&db, &new, "chuva");

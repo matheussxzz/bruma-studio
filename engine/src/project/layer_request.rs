@@ -83,7 +83,7 @@ impl Request {
         let mut add = |ratio: f64, gain_db| {
             points.push(AutomationPoint {
                 time_sec: self.start + (self.peak - self.start) * ratio,
-                gain_db,
+                gain_db, linear: None
             })
         };
         if let Some((left, right)) = norm
@@ -127,12 +127,12 @@ impl Request {
             if points.is_empty() {
                 points.push(AutomationPoint {
                     time_sec: self.peak,
-                    gain_db: 0.,
+                    gain_db: 0., linear: None
                 });
             }
             points.push(AutomationPoint {
                 time_sec: self.end,
-                gain_db: -12.,
+                gain_db: -12., linear: None
             });
         }
         (!points.is_empty()).then_some(points)

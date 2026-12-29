@@ -134,7 +134,7 @@ impl DesignerPlan {
     }
 
     pub(super) fn resolve(self, paths: &AppPaths, roots: &[String], brief: &ScenePlan, duration: u64,
-        description: &str, history: &HistoryDigest, rng: &mut ChaCha8Rng, take: u32) -> Result<Prepared> {
+        description: &str, history: &HistoryDigest, rng: &mut ChaCha8Rng, take: u32, stale: &HashSet<String>) -> Result<Prepared> {
         let score = self.validate(duration)?;
         let resolve = |path: &str| -> Result<catalog::CatalogEntry> {
             let clip = catalog::find_by_relative_path(&paths.catalog_db, roots, path)
@@ -151,11 +151,15 @@ impl DesignerPlan {
         let mut swapped = Vec::new();
         let (headline, rest) = description.split_once('\n').unwrap_or((description, ""));
         let surface = super::narrative::rain_surface(headline, rest);
+        // Título de garoa com gravação pesada (ou o contrário): se não foi protegida, o curador troca.
+        let strength = super::narrative::asked_strength(description);
+        let off = |clip: &catalog::CatalogEntry| match strength {
+            Some(false) => super::narrative::is_heavy(clip), Some(true) => super::narrative::is_light(clip), None => false };
         let mut resolve_slot = |slot: &str, path: &str| -> Result<Option<catalog::CatalogEntry>> {
             let locked = format!("assets.{slot}");
             let keep = self.locked_paths.iter().any(|item| item == "assets" || item == &locked || item.starts_with(&format!("{locked}.")));
             if !keep && catalog::find_by_relative_path(&paths.catalog_db, roots, path).is_ok_and(|clip| entry_matches_exclusion(&clip, &brief.excluded_elements)
-                || slot == "close_surface" && surface.is_some_and(|wanted| super::narrative::wrong_surface(wanted, &clip))) {
+                || slot == "close_surface" && (off(&clip) || surface.is_some_and(|wanted| super::narrative::wrong_surface(wanted, &clip)))) {
                 swapped.push(format!("{path} não combina com a cena e foi trocada pelo curador."));
                 return Ok(None);
             }
@@ -177,14 +181,14 @@ impl DesignerPlan {
         let (close, space, distant) = if take > 0 {
             let mut chosen: HashSet<String> = [&close, &space, &distant].into_iter().filter_map(|item| {
                 item.as_ref().map(|clip| clip.clip_id.clone())
-            }).collect();
+            }).chain(stale.iter().cloned()).collect();
             let mut pick = |original: Option<catalog::CatalogEntry>, slot: &str| -> Result<Option<catalog::CatalogEntry>> {
                 let Some(original) = original else { return Ok(None); };
                 let locked = format!("assets.{slot}");
                 let keep = pinned_ids.contains(&original.clip_id)
                     || self.locked_paths.iter().any(|path| path == "assets" || path == &locked || path.starts_with(&format!("{locked}.")));
                 let selected = if keep { original } else {
-                    find_alternative(paths, roots, brief, history, rng, &chosen, slot, original)?
+                    find_alternative(paths, roots, brief, history, rng, &chosen, slot, original, &off)?
                 };
                 chosen.insert(selected.clip_id.clone());
                 Ok(Some(selected))
@@ -201,18 +205,20 @@ impl DesignerPlan {
             retry: if self.locked_paths.iter().any(|p| p.starts_with("layer_map")) { 0 } else { take },
             pins: pins.iter().filter(|(role, _)| *role != PinRole::Base).cloned().collect(),
             recent_weight: &history.clip_weight,
+            sleep: matches!(brief.suggested_sensation.as_str(), "dormir_profundo" | "acalmar" | "meditar"),
         };
         // Sem o mapa da IA (etapa opcional), os atos escritos na narrativa viram as camadas.
         let map = self.layer_map.clone().or_else(|| super::narrative::map_from_acts(description, duration_sec, &brief.excluded_elements));
         let mut narrative = super::narrative::resolve(paths, roots, brief, duration_sec, map.as_ref(), &reserved, &wishes);
         narrative.priority_notes.extend(swapped);
         super::narrative::validate_sources(&narrative)?;
-        Ok(Prepared { score, act_names: self.act_names, close, space, distant, events, narrative, base_pinned: base_pin.is_some() })
+        Ok(Prepared { acts: None, score, act_names: self.act_names, close, space, distant, events, narrative, base_pinned: base_pin.is_some() })
     }
 }
 
 fn find_alternative(paths: &AppPaths, roots: &[String], scene: &ScenePlan, history: &HistoryDigest,
-    rng: &mut ChaCha8Rng, chosen: &HashSet<String>, slot: &str, original: catalog::CatalogEntry) -> Result<catalog::CatalogEntry> {
+    rng: &mut ChaCha8Rng, chosen: &HashSet<String>, slot: &str, original: catalog::CatalogEntry,
+    off: &dyn Fn(&catalog::CatalogEntry) -> bool) -> Result<catalog::CatalogEntry> {
     const CAR: &[&str] = &["car", "carro", "windshield"];
     const CANVAS: &[&str] = &["tent", "barraca", "canvas", "tarp", "lona"];
     const GLASS: &[&str] = &["janela", "window", "windows", "glass", "vidro", "raininteriorwindow*"];
@@ -222,25 +228,34 @@ fn find_alternative(paths: &AppPaths, roots: &[String], scene: &ScenePlan, histo
         "close_surface" if matches_keywords(&name, CAR) => ("car carro windshield", CAR),
         "close_surface" if matches_keywords(&name, CANVAS) => ("barraca canvas tarp tent lona", CANVAS),
         "close_surface" if matches_keywords(&name, GLASS) => ("janela window glass vidro", GLASS),
-        "close_surface" => return Ok(original),
+        // Outra superfície (telhado, folhas, rua...): vale uma gravação que toque os mesmos assuntos.
+        "close_surface" => ("chuva rain", &[][..]),
         _ => ("chuva rain gentle floresta forest ambiente nature", &[][..]),
     };
     let family = |clip: &catalog::CatalogEntry| util::normalize_text(Path::new(clip.filename.trim().trim_start_matches("(USADO)").trim()).file_stem()
         .and_then(|stem| stem.to_str()).unwrap_or(&clip.filename));
     let frequency = |clip: &catalog::CatalogEntry| history.clip_usage.get(&clip.clip_id).copied().unwrap_or(0);
     let mut pool = catalog::search_library(&paths.catalog_db, query, &[], Some(20.0), None, 50)?;
+    if slot == "close_surface" && wanted.is_empty() {
+        pool.extend(catalog::all_entries(&paths.catalog_db, Some(20.0))?);
+        let mut seen = HashSet::new();
+        pool.retain(|clip| seen.insert(clip.clip_id.clone()) && super::narrative::names_rain(clip)
+            && super::narrative::shares_subjects(&original, clip) && super::narrative::shares_subjects(clip, &original));
+    }
+    let roof = matches_keywords(&name, ROOF);
     pool.retain(|clip| {
         let file = util::normalize_text(&clip.filename);
         let label = util::normalize_text(&format!("{} {}", clip.category, clip.filename));
         !chosen.contains(&clip.clip_id) && !entry_matches_exclusion(clip, &scene.excluded_elements)
             && (!matches_keywords(&label, super::SIRENS) || matches_keywords(&name, super::SIRENS))
-            && !matches_keywords(&label, ROOF) && family(clip) != family(&original)
+            && (roof || !matches_keywords(&label, ROOF)) && family(clip) != family(&original)
             && if wanted.is_empty() { !matches_keywords(&label, CANVAS) && !matches_keywords(&label, GLASS)
                 && !matches_keywords(&label, &["trovao", "thunder", "mar", "ocean", "lareira", "fireplace", "hail", "granizo"])
                 && matches_keywords(&label, &["chuva", "rain", "rainfall", "raining", "floresta", "forest"])
             } else { matches_keywords(&file, wanted) && matches_keywords(&file, &["chuva", "garoa", "drizzle", "rain", "rainfall", "raining", "raindrops", "raininteriorwindow*"])
                 && !matches_keywords(&file, &["driving", "highway", "bird", "open", "ledge", "sill", "umbrella", "thunder", "storm"]) }
     });
+    if slot == "close_surface" { super::narrative::keep_fitting(&mut pool, |clip| !off(clip)); }
     pool.sort_by_key(|clip| frequency(clip));
     let preferred = pool.first().map(frequency);
     let available: Vec<_> = pool.into_iter().take_while(|clip| Some(frequency(clip)) == preferred).take(8).collect();
@@ -274,6 +289,8 @@ type Event = ([f64; 2], u32, f64, f64, catalog::CatalogEntry);
 
 pub(super) struct Prepared {
     score: RainScore,
+    /// Sequência de atos de uma variação: troca os nomes e os tempos do plano copiado.
+    pub(super) acts: Option<Vec<super::variation::Act>>,
     act_names: Vec<String>,
     close: Option<catalog::CatalogEntry>,
     space: Option<catalog::CatalogEntry>,
@@ -288,6 +305,14 @@ pub(super) struct Prepared {
 enum Role { Close, Space, Distant }
 
 impl Prepared {
+    fn times(&self) -> Vec<f64> {
+        self.acts.as_ref().map_or_else(|| self.score.keyframe_times().collect(), |acts| acts.iter().map(|act| act.start).collect())
+    }
+    /// O momento do plano original que toca em `time` (`at` diz de qual ato, nas fronteiras).
+    fn origin(&self, time: f64, at: f64) -> f64 {
+        self.acts.iter().flatten().find(|act| at >= act.start && at < act.end)
+            .map_or(time, |act| act.from[0] + (act.from[1] - act.from[0]) * ((time - act.start) / (act.end - act.start)).clamp(0.0, 1.0))
+    }
     pub(super) fn close(&self) -> Option<&catalog::CatalogEntry> { self.close.as_ref() }
 
     pub(super) fn base_pinned(&self) -> bool { self.base_pinned }
@@ -342,7 +367,7 @@ impl Prepared {
 
     /// Quantos atos o plano do Designer tem dentro da duração (os intervalos de `apply`).
     pub(super) fn act_count(&self, duration: f64) -> usize {
-        self.score.keyframe_times().filter(|at| *at < duration).count().max(1)
+        self.times().iter().filter(|at| **at < duration).count().max(1)
     }
 
     pub(super) fn has_tent_surface(&self) -> bool {
@@ -379,14 +404,14 @@ impl Prepared {
         close_partners: &[catalog::CatalogEntry], asked_thunder: bool,
     ) -> Result<()> {
         let duration = edl.total_duration_sec as f64;
-        let starts: Vec<_> = self.score.keyframe_times().filter(|at| *at < duration).collect();
+        let starts: Vec<_> = self.times().into_iter().filter(|at| *at < duration).collect();
         let ends: Vec<_> = starts.iter().copied().skip(1).chain([duration]).collect();
         let intervals: Vec<_> = starts.iter().copied().zip(ends).collect();
-        let automation_times: Vec<_> = self.score.keyframe_times().collect();
+        let automation_times = self.times();
         edl.target_lufs = self.score.target_lufs;
         edl.chapter_markers = starts.iter().enumerate().map(|(index, &time_sec)| edl::ChapterMarker {
             time_sec,
-            label: self.act_names.get(index).filter(|name| !name.trim().is_empty()).cloned()
+            label: self.acts.as_ref().and_then(|acts| acts.get(index)).map(|act| &act.name).or(self.act_names.get(index)).filter(|name| !name.trim().is_empty()).cloned()
                 .unwrap_or_else(|| format!("Ato {}", index + 1)),
             highlight_audition: true,
         }).collect();
@@ -428,7 +453,7 @@ impl Prepared {
             if let Some(clip) = clip {
                 let mut track = edl::Track {
                     id: format!("trk_designer_{id}"), name: name.into(), role: edl::TrackRole::SecondaryTexture,
-                    color_token: Some(color), gain_db: gain, pan: pos.pan, mute: None, solo: None, meander: None,
+                    color_token: Some(color), gain_db: gain, pan: pos.pan, mute: None, solo: None, meander: None, gain_automation: None,
                     dsp_chain: None, segments: self.layers(id, clip, &intervals, analyses, rng, role),
                 };
                 self.configure(&mut track, role, pos, &automation_times);
@@ -449,7 +474,7 @@ impl Prepared {
             edl.tracks.push(edl::Track {
                 id: format!("trk_designer_event_{i}"), name: format!("Evento · {}", clip.filename),
                 role: edl::TrackRole::EventDrama, color_token: Some(edl::ColorToken::ThunderAmber),
-                gain_db: gain.clamp(-48.0, 6.0), pan: 0.0, mute: None, solo: None, meander: None,
+                gain_db: gain.clamp(-48.0, 6.0), pan: 0.0, mute: None, solo: None, meander: None, gain_automation: None,
                 dsp_chain: Some(edl::DspChain { lowpass_hz: Some(lowpass.clamp(100.0, 20000.0)), ..Default::default() }),
                 segments,
             });
@@ -530,7 +555,7 @@ impl Prepared {
     fn configure_automation(&self, track: &mut edl::Track, role: Role, starts: &[f64]) {
         let dsp = track.dsp_chain.get_or_insert_with(Default::default);
         dsp.distance_automation = Some(starts.iter().map(|&time_sec| {
-            let distance = self.score.controls_at(time_sec).rainfall.distance;
+            let distance = self.score.controls_at(self.origin(time_sec, time_sec)).rainfall.distance;
             let distance = match role {
                 Role::Close => distance,
                 Role::Space => 0.22 + 0.68 * distance,
@@ -542,16 +567,17 @@ impl Prepared {
         dsp.spatial_enabled = Some(true);
         dsp.eq_enabled = Some(true);
         dsp.tone_automation = Some(starts.iter().map(|&time_sec| {
-            let tone = self.score.controls_at(time_sec).spectral;
+            let tone = self.score.controls_at(self.origin(time_sec, time_sec)).spectral;
             let tone = if role == Role::Distant { self.score.hybrid.distant_spectral.unwrap_or(tone) } else { tone };
             edl::TonePoint { time_sec, bands: [tone.mass, tone.strength, tone.presence] }
         }).collect());
     }
 
     fn gain_curve(&self, role: Role, start: f64, end: f64) -> Vec<edl::AutomationPoint> {
-        std::iter::once(start).chain(self.score.keyframe_times().filter(|time| *time > start && *time < end))
+        let middle = (start + end) / 2.0;
+        std::iter::once(start).chain(self.times().into_iter().filter(|time| *time > start && *time < end))
             .chain(std::iter::once(end)).map(|time_sec| {
-                let value = self.score.controls_at(time_sec);
+                let value = self.score.controls_at(self.origin(time_sec, middle));
                 let rainfall = value.rainfall;
                 let env = value.environment;
                 let common = 8.0 * (rainfall.intensity - 0.5) + 5.0 * (rainfall.density - 0.5);
@@ -560,7 +586,7 @@ impl Prepared {
                     Role::Space => 6.0 * env.blend + 5.0 * (rainfall.wetness - 0.5),
                     Role::Distant => -6.0 * env.blend + 2.0 * (rainfall.wetness - 0.5),
                 };
-                edl::AutomationPoint { time_sec, gain_db: common + role_gain }
+                edl::AutomationPoint { time_sec, gain_db: common + role_gain, linear: None }
             }).collect()
     }
 
@@ -649,7 +675,7 @@ fn make_segment(id: String, clip: &catalog::CatalogEntry, [source_start_sec, sou
     // Num evento o fade curto preserva o ataque do trovão ou da gota.
     let crossfade_ms = if remix_mode == edl::RemixMode::OneShotEvent { 400 } else { 4000 };
     edl::Segment {
-        home_window_sec: None, stereo_width: None,
+        edit: None, home_window_sec: None, stereo_width: None,
         segment_id: id, source_clip_id: clip.clip_id.clone(), source_start_sec, source_end_sec,
         timeline_start_sec, timeline_end_sec, remix_mode, playback_trim: None, sub_slice_range_sec: None,
         crossfade_ms, transition_in_crossfade_ms: Some(900_000),

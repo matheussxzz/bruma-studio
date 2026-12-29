@@ -1,4 +1,5 @@
 import { isTyping } from "./deskKeys";
+import { actionFor } from "./shortcuts";
 import { DirectorProvider } from './DirectorStage'
 import {Encoder} from "./Encoder"
 import { lazy, Suspense, useCallback, useEffect, useRef,  } from "react";
@@ -290,7 +291,7 @@ export function App() {
       if(document.querySelector('.encoder,dialog[open],.compose-page,.pv-ctx'))return;
       if(useStudio.getState().exportOpen && document.querySelector('.shipping[data-busy=true]'))return;
       if((useStudio.getState().exportOpen||useStudio.getState().settingsOpen)&&e.key!=='Escape')return;
-      if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+      if (actionFor(e) === "settings" && !isTyping(e.target)) {
         e.preventDefault();
         setSettingsOpen(!useStudio.getState().settingsOpen);
         return;
@@ -315,10 +316,11 @@ export function App() {
       if (st.screen !== "workspace") return;
       if (!st.project?.edl) return;
       // Os atalhos do editor (setas, Home e abas) ficam em Desk.tsx.
-      if (e.code === "Space" && !e.repeat) {
+      const action = actionFor(e);
+      if (action === "play") {
         e.preventDefault();
-        togglePlay();
-      } else if (e.ctrlKey && e.key.toLowerCase() === "e") {
+        if (!e.repeat) togglePlay();
+      } else if (action === "export") {
         e.preventDefault();
         setExportOpen(true);
       }

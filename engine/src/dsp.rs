@@ -743,7 +743,9 @@ pub struct TrackProcessor {
 pub(crate) fn pan_at(points: &[PanPoint], t: f64) -> f64 {
     let next = points.partition_point(|p| p.time_sec <= t);
     let near = &points[next.saturating_sub(1)..(next + 1).min(points.len())];
-    eval_curve(&[near[0].clone(), near[near.len() - 1].clone()].map(|p| (p.time_sec, p.pan.clamp(-1.0, 1.0))), t, 0.0)
+    let (a, b) = (&near[0], &near[near.len() - 1]);
+    let (from, to) = (a.pan.clamp(-1.0, 1.0), b.pan.clamp(-1.0, 1.0));
+    from + (to - from) * crate::remix::curve_position(t, a.time_sec, b.time_sec, a.linear)
 }
 
 fn eval_curve(points: &[(f64, f64)], t: f64, default: f64) -> f64 {
@@ -908,7 +910,7 @@ fn window_cut(closed: f64) -> f64 {
 /// Narrativa espacial v4: a fonte se move no estéreo (pan) e se aproxima/afasta (distância).
 /// Tudo é função do tempo absoluto da timeline, então prévia e render final soam idênticos.
 pub struct SpatialMotion {
-    pan: Vec<(f64, f64)>,
+    pan: Vec<PanPoint>,
     dist: Vec<(f64, f64)>,
     distance_offset: f64,
     /// Distância que os atos da narrativa somam.
@@ -922,9 +924,7 @@ impl SpatialMotion {
         dist: Option<&Vec<DistancePoint>>,
         distance_offset: f64,
     ) -> Option<Self> {
-        let pan: Vec<(f64, f64)> = pan
-            .map(|v| v.iter().map(|p| (p.time_sec, p.pan.clamp(-1.0, 1.0))).collect())
-            .unwrap_or_default();
+        let pan = pan.cloned().unwrap_or_default();
         let dist: Vec<(f64, f64)> = dist
             .map(|v| v.iter().map(|p| (p.time_sec, p.distance.clamp(0.0, 1.0))).collect())
             .unwrap_or_default();
@@ -940,7 +940,7 @@ impl SpatialMotion {
 
     /// Parâmetros no instante `t`: (ganho L, ganho R, coeficiente passa-baixa, ganho de distância).
     pub(crate) fn params_at(&self, t: f64, sr: f64) -> (f64, f64, f64, f64) {
-        let p = eval_curve(&self.pan, t, 0.0);
+        let p = if self.pan.is_empty() { 0.0 } else { pan_at(&self.pan, t) };
         let angle = (p + 1.0) * std::f64::consts::FRAC_PI_4;
         let d = (eval_curve(&self.dist, t, 0.0) + self.distance_offset + eval_curve(&self.scene, t, 0.0)).clamp(0.0, 1.0);
         // Distância: os agudos somem primeiro (o ar absorve) e o nível cai suavemente.
@@ -2741,8 +2741,8 @@ mod tests {
         let sr = 48000.0;
         let chain = DspChain {
             pan_automation: Some(vec![
-                PanPoint { time_sec: 0.0, pan: -0.6 },
-                PanPoint { time_sec: 2.0, pan: 0.7 },
+                PanPoint { time_sec: 0.0, pan: -0.6, linear: None },
+                PanPoint { time_sec: 2.0, pan: 0.7, linear: None },
             ]),
             distance_automation: Some(vec![
                 DistancePoint { time_sec: 0.0, distance: 0.0 },

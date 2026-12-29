@@ -271,8 +271,8 @@ impl TrackPlayback {
             };
             if remix::playback_end(right) < remix::playback_end(left) - 1e-6 {
                 let width = ((region.end - region.start) * 0.5).min(5.0);
-                let entry = SegmentJoin { start: region.start, end: region.start + width };
-                let exit = SegmentJoin { start: region.end - width, end: region.end };
+                let entry = SegmentJoin { end: region.start + width, ..region };
+                let exit = SegmentJoin { start: region.end - width, ..region };
                 ducks[a].push((entry, exit));
                 joins_in[b] = Some(joins.len());
                 joins.push(TrackJoin { region: entry, from: a, to: b, level_db: Some(0.0), balance: false });
@@ -335,8 +335,9 @@ impl TrackPlayback {
             } else {
                 (edge_end - edge_start).max(0.0)
             };
-            let fade_in = if joins_in[first[i]].is_some() || edge_start <= 1e-6 { 0.0 } else { entry.min(entry_cap) };
-            let fade_out = if joins_out[last[i]].is_some() || edge_end >= edl.total_duration_sec as f64 - 1e-6 { 0.0 } else { exit.min(cap) };
+            let edited = |at: usize| track.segments[at].edit.as_ref();
+            let fade_in = if edited(first[i]).is_some_and(|edit| edit.fade_in_sec.is_some()) || joins_in[first[i]].is_some() || edge_start <= 1e-6 { 0.0 } else { entry.min(entry_cap) };
+            let fade_out = if edited(last[i]).is_some_and(|edit| edit.fade_out_sec.is_some()) || joins_out[last[i]].is_some() || edge_end >= edl.total_duration_sec as f64 - 1e-6 { 0.0 } else { exit.min(cap) };
             SegmentPlayback {
                 slices, incoming, outgoing, ducks: std::mem::take(&mut ducks[i]), end: ends[i],
                 edge_start, edge_end, fade_in, fade_out,
@@ -662,7 +663,7 @@ impl ChunkedMixer {
             if self.realtime && join.region.end-join.region.start>2. {
                 for ratio in [0.18,0.50,0.82] {
                     let start=join.region.start+ratio*(join.region.end-join.region.start);
-                    let part=SegmentJoin{start,end:start+0.1};
+                    let part=SegmentJoin{start,end:start+0.1,..join.region};
                     a+=self.join_power(plan,join.from,part)?;
                     b+=self.join_power(plan,join.to,part)?;
                 }
@@ -717,8 +718,16 @@ impl ChunkedMixer {
                 } else {
                     self.read_audio_page(sl, start + f0 as f64 / sr, start + f1 as f64 / sr)?
                 };
+                let edited = segment.edit.is_some();
+                let clip_pan = segment.edit.as_ref().and_then(|edit| edit.pan_points.as_ref()).filter(|points| !points.is_empty());
+                let side_gain = |time: f64| clip_pan.map_or([1.0; 2], |points| {
+                    let (right, left) = ((dsp::pan_at(points, time) + 1.0) * std::f64::consts::FRAC_PI_4).sin_cos();
+                    [left, right].map(|gain| gain * std::f64::consts::SQRT_2)
+                });
+                let mut placed = [1.0; 2];
                 for (offset, mixed) in output[f0..f1].iter_mut().enumerate() {
                     let time = start + (f0 + offset) as f64 / sr;
+                    if clip_pan.is_some() && offset % 64 == 0 { placed = side_gain(time); }
                     let src_pos = (time - sl.timeline_start_sec) * sr * ratio;
                     let sample = if direct {
                         audio.get(offset).map(|s| [s[0] as f64, s[1] as f64])
@@ -742,8 +751,10 @@ impl ChunkedMixer {
                     }
                     if entry { gain *= ((time - playback.edge_start) / playback.fade_in).clamp(0.0, 1.0); }
                     if exit { gain *= ((playback.edge_end - time) / playback.fade_out).clamp(0.0, 1.0); }
-                    mixed[0] += l * gain;
-                    mixed[1] += r * gain;
+                    // Numa emenda o clipe segue além da borda: aí quem manda é o crossfade.
+                    if edited && (outgoing.is_none() || time < segment.timeline_end_sec) { gain *= remix::edit_gain(segment, time); }
+                    mixed[0] += l * gain * placed[0];
+                    mixed[1] += r * gain * placed[1];
                 }
             }
         }
@@ -843,6 +854,19 @@ impl ChunkedMixer {
         let track = &edl.tracks[channel];
         let sr_f = self.sample_rate as f64;
         let mut track_buf = self.render_track_clips(edl, track, start_sec, total_frames, None)?;
+        if let Some(points) = track.gain_automation.as_ref().filter(|points| !points.is_empty()) {
+            let gain = |time: f64| util::db_to_lin(remix::evaluate_automation_db(Some(points), time));
+            for (index, part) in track_buf.chunks_mut(256).enumerate() {
+                let time = start_sec + (index * 256) as f64 / sr_f;
+                let n = part.len() as f64;
+                let (g0, g1) = (gain(time), gain(time + n / sr_f));
+                for (k, frame) in part.iter_mut().enumerate() {
+                    let g = g0 + (g1 - g0) * (k as f64 / n);
+                    frame[0] *= g;
+                    frame[1] *= g;
+                }
+            }
+        }
         let gain = util::db_to_lin(track.gain_db);
         let angle = (track.pan.clamp(-1.0, 1.0) + 1.0) * std::f64::consts::FRAC_PI_4;
         let (pan_r, pan_l) = angle.sin_cos();
@@ -1312,7 +1336,7 @@ mod tests {
         let id_c = clips.iter().find(|c| c.filename == "extra_fire.wav").unwrap().clip_id.clone();
 
         let mk_seg = |sid: &str, cid: &str| Segment {
-            home_window_sec: None, stereo_width: None,
+            edit: None, home_window_sec: None, stereo_width: None,
             playback_trim: None,
             segment_id: sid.into(),
             source_clip_id: cid.into(),
@@ -1353,7 +1377,7 @@ mod tests {
                     gain_db: 0.0,
                     pan: 0.0,
                     mute: Some(false),
-                    solo: Some(false), meander: None,
+                    solo: Some(false), meander: None, gain_automation: None,
                     dsp_chain: None,
                     segments: vec![mk_seg("seg_a", &id_a)],
                 },
@@ -1365,13 +1389,13 @@ mod tests {
                     gain_db: 0.0,
                     pan: 0.0,
                     mute: Some(false),
-                    solo: Some(false), meander: None,
+                    solo: Some(false), meander: None, gain_automation: None,
                     dsp_chain: None,
                     segments: vec![mk_seg("seg_b", &id_b)],
                 },
             ],
             chapter_markers: vec![],
-            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
+            headphone_binaural: None, headphone_bs2b: None, user_markers: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -1487,7 +1511,7 @@ mod tests {
             gain_db: 0.0,
             pan: 0.0,
             mute: Some(false),
-            solo: Some(true), meander: None,
+            solo: Some(true), meander: None, gain_automation: None,
             dsp_chain: None,
             segments: vec![mk_seg("seg_c", &id_c)],
         });

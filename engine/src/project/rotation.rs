@@ -67,7 +67,7 @@ fn cut(s: &Segment, a: f64, b: f64, id: String) -> Segment {
     if let Some(points) = &mut part.automation_points {
         let value = |t| AutomationPoint {
             time_sec: t,
-            gain_db: evaluate_automation_db(s.automation_points.as_ref(), t),
+            gain_db: evaluate_automation_db(s.automation_points.as_ref(), t), linear: None
         };
         points.retain(|p| p.time_sec > a && p.time_sec < b);
         points.insert(0, value(a));
@@ -201,11 +201,11 @@ mod tests {
             t.segments[0].automation_points = Some(vec![
                 AutomationPoint {
                     time_sec: 0.,
-                    gain_db: -10.,
+                    gain_db: -10., linear: None
                 },
                 AutomationPoint {
                     time_sec: 36000.,
-                    gain_db: 0.,
+                    gain_db: 0., linear: None
                 },
             ]);
             e.tracks.push(t);

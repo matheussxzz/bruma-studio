@@ -356,8 +356,8 @@ fn attach_wav_to_edl_bundle(
     if info.project_id != edl.project_id {
         return Err("O projeto aberto mudou durante a importação.".into());
     }
-    if edl.tracks.len() >= 16 {
-        return Err("Limite de 16 faixas na timeline atingido.".into());
+    if edl.tracks.len() >= audion_engine::edl::MAX_TRACKS {
+        return Err(format!("Limite de {} faixas na timeline atingido.", audion_engine::edl::MAX_TRACKS));
     }
 
     let probe = decode::probe_metadata(saved_wav)
@@ -425,10 +425,10 @@ fn attach_wav_to_edl_bundle(
         &std::fs::read(&edl_path).map_err(|e| format!("Falha ao reler edl.json: {e}"))?,
     )
     .map_err(|e| format!("edl.json inválido: {e}"))?;
-    if edl.tracks.len() >= 16 {
+    if edl.tracks.len() >= audion_engine::edl::MAX_TRACKS {
         let _ = std::fs::remove_file(&project_wav_path);
         let _ = std::fs::remove_file(project_wav_path.with_extension("peaks.json"));
-        return Err("Limite de 16 faixas na timeline atingido.".into());
+        return Err(format!("Limite de {} faixas na timeline atingido.", audion_engine::edl::MAX_TRACKS));
     }
 
     let track_id = make_unique_track_id(&edl, slug, unique);
@@ -442,7 +442,7 @@ fn attach_wav_to_edl_bundle(
         gain_db: 0.0,
         pan: 0.0,
         mute: Some(false),
-        solo: Some(false), meander: None,
+        solo: Some(false), meander: None, gain_automation: None,
         dsp_chain: None,
         segments: vec![Segment {
             playback_trim: None,
@@ -464,7 +464,7 @@ fn attach_wav_to_edl_bundle(
             micro_gain_db_range: None,
             perlin_intensity_mod: None,
             automation_points: None,
-            home_window_sec: None,
+            edit: None, home_window_sec: None,
             stereo_width: None,
         }],
     });
@@ -730,7 +730,7 @@ mod tests {
                 gain_db: -2.0,
                 pan: 0.0,
                 mute: Some(false),
-                solo: Some(false), meander: None,
+                solo: Some(false), meander: None, gain_automation: None,
                 dsp_chain: None,
                 segments: vec![Segment {
                     playback_trim: None,
@@ -752,11 +752,11 @@ mod tests {
                     micro_gain_db_range: None,
                     perlin_intensity_mod: None,
                     automation_points: None,
-                    home_window_sec: None,
+                    edit: None, home_window_sec: None,
                     stereo_width: None,
                 }],
             }],
-            chapter_markers: vec![],
+            chapter_markers: vec![], user_markers: None,
         };
         project::save_edl_versioned(&bundle, &edl).unwrap();
 
@@ -845,7 +845,7 @@ mod tests {
                     gain_db: -3.5,
                     pan: -0.1,
                     mute: Some(false),
-                    solo: Some(false), meander: None,
+                    solo: Some(false), meander: None, gain_automation: None,
                     dsp_chain: None,
                     segments: vec![Segment {
                         playback_trim: None,
@@ -867,7 +867,7 @@ mod tests {
                         micro_gain_db_range: None,
                         perlin_intensity_mod: None,
                         automation_points: None,
-                        home_window_sec: None,
+                        edit: None, home_window_sec: None,
                         stereo_width: None,
                     }],
                 },
@@ -879,7 +879,7 @@ mod tests {
                     gain_db: -6.0,
                     pan: 0.25,
                     mute: Some(true),
-                    solo: Some(false), meander: None,
+                    solo: Some(false), meander: None, gain_automation: None,
                     dsp_chain: None,
                     segments: vec![Segment {
                         playback_trim: None,
@@ -901,12 +901,12 @@ mod tests {
                         micro_gain_db_range: None,
                         perlin_intensity_mod: None,
                         automation_points: None,
-                        home_window_sec: None,
+                        edit: None, home_window_sec: None,
                         stereo_width: None,
                     }],
                 },
             ],
-            chapter_markers: vec![],
+            chapter_markers: vec![], user_markers: None,
         };
         project::save_edl_versioned(&bundle, &edl).unwrap();
 

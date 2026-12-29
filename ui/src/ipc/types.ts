@@ -97,10 +97,19 @@ export interface ProjectInfo {
 }
 
 // ---------------- EDL (espelha config/edl.schema.json) ----------------------
-export interface AutomationPoint { time_sec: number; gain_db: number; }
+/** `linear`: reta até o próximo ponto. Sem ele a curva é suave. */
+export interface AutomationPoint { time_sec: number; gain_db: number; linear?: boolean; }
+export interface PanPoint { time_sec: number; pan: number; linear?: boolean; }
+export type FadeCurve = "equal_power" | "linear" | "s_curve" | "logarithmic";
+/** O que a pessoa ajustou à mão no clipe. */
+export interface ClipEdit {
+  fade_in_sec?: number; fade_out_sec?: number; fade_in_curve?: number; fade_out_curve?: number;
+  join_curve?: FadeCurve; join_sec?: number; pan_points?: PanPoint[];
+}
 
 export interface Segment {
   playback_trim?: { origin_id: string; offset_sec: number; duration_sec: number };
+  edit?: ClipEdit;
   segment_id: string;
   source_clip_id: string;
   source_start_sec: number;
@@ -111,7 +120,7 @@ export interface Segment {
   sub_slice_range_sec?: [number, number];
   crossfade_ms: number;
   transition_in_crossfade_ms?: number;
-  crossfade_curve?: "equal_power" | "linear" | "s_curve";
+  crossfade_curve?: FadeCurve;
   zero_crossing_snap_ms?: number;
   segment_seed?: number;
   slack_variation_pct?: number;
@@ -153,7 +162,7 @@ export interface DspChain {
   warmth_enabled?: boolean;
   autopan_enabled?: boolean;
   // Narrativa espacial & movimento lento v4.0.0
-  pan_automation?: { time_sec: number; pan: number }[];
+  pan_automation?: PanPoint[];
   distance_automation?: { time_sec: number; distance: number }[];
   tone_automation?: { time_sec: number; bands: [[number, number], [number, number], [number, number]] }[];
   distance_offset?: number;
@@ -164,6 +173,7 @@ export interface DspChain {
   thunder_distance_tone?: boolean;
   sleep_safe_thunder?: boolean;
   ir_preset?: string;
+  user_locked?: string[];
   scene_automation?: { time_sec: number; occlusion_pct: number; width: number; distance: number }[];
 }
 
@@ -181,6 +191,7 @@ export interface Track {
   solo?: boolean;
   /** Respiração orgânica: o volume deriva até ±1,5 dB em ciclos de 6 a 18 min. */
   meander?: boolean;
+  gain_automation?: AutomationPoint[];
   dsp_chain?: DspChain;
   segments: Segment[];
 }
@@ -206,6 +217,10 @@ export interface Edl {
   creative_brief?: CreativeBrief | null;
   tracks: Track[];
   chapter_markers: ChapterMarker[];
+  /** Curva de volume da mixagem inteira. */
+  master_automation?: AutomationPoint[] | null;
+  /** Marcadores de trabalho: não viram capítulo. */
+  user_markers?: ChapterMarker[];
 }
 
 export interface SpatialPath {
@@ -252,6 +267,16 @@ export interface OriginalityReport {
   cumulative_limit_pct?: number | null;
   closest_video?: string | null;
   creative_distance: number;
+  /** "aprovado" | "alerta" | "reprovado" | "sem_historico"; vazio em relatórios antigos. */
+  verdict?: string;
+  /** Impede a exportação sem confirmação. */
+  blocks?: boolean;
+  /** Quanto da chuva principal é gravação diferente, em % da duração. */
+  base_distinct_pct?: number;
+  base_recordings?: number;
+  /** Quantas gravações faltam no acervo, por categoria. */
+  base_missing?: [string, number][];
+  compared_videos?: number | null;
   approved: boolean;
   notes: string[];
 }

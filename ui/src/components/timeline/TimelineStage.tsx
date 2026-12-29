@@ -6,13 +6,19 @@ import {TrackGain,TrackPan} from './TrackLevels'
 import {useShallow} from "zustand/react/shallow"
 import {createPortal} from "react-dom"
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useStudio } from "../../stores/studioStore";
+import { edlRevision, useStudio } from "../../stores/studioStore";
 import type { DspChain, Edl, Segment, Track } from "../../ipc/types";
 import { P } from "./multipista"
 import "./multipista.css"
 function Glyph({name}:{name:string}){return <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{P[name]?.map((d,i)=><path key={i} d={d}/>)}</svg>}
 import { TimelineTrackScroll } from "./TimelineTrackScroll";
-import { clipEnd, clipLength, contentEnd, continuousJoins, copyRange, coveredClips, duplicateTrack, frameTime, gainClip, groupLimits, linearClipFades, placeClip, placeGroup, repeatClip, rippleOn, splitClip, trimClip, trimLimits, withDuration } from "./clipEdits";
+import { fmtClock, parseClock } from "./clock";
+import { addPoint, clipEnvelope, clipGain, fadeGain, levelOf, movePoint, moveSection, rampGain, readEnvelope, removePoint, toggleCurve, trackEnvelope, valueAt, valueOf, writeEnvelope, type EnvelopeTarget, type Point } from "./envelope";
+import { addMark, changeMark, deleteMark, deleteRange, fadeRange, gainRange, insertSilence, marksOf, moveTrack, nextMark, repeatRandom, rippleDelete, rippleTrim, slice, snapTargets, snapTime, swapMark, type Mark, type RandomRepeat } from "./timeRange";
+import { MarkersPanel, RangeBar, ToolStrip } from "./TimelineTools";
+import { setTools, useTools } from "./tools";
+import { actionFor } from "../../shortcuts";
+import { clipEnd, clipLength, contentEnd, continuousJoins, copyRange, coveredClips, duplicateTrack, frameTime, gainClip, groupLimits, linearClipFades, placeClip, placeGroup, repeatClip, splitClip, trimClip, trimLimits, withDuration } from "./clipEdits";
 
 import { trackAccent } from "./trackPalette";
 import { meanderDb } from "./meander";
@@ -36,14 +42,6 @@ function fmtRuler(sec: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, "0")}`;
-}
-
-/** Relógio como o do Audition: 0:03.098 ou 1:02:03.098. */
-function fmtClock(sec: number): string {
-  const ms = Math.max(0, Math.round(sec * 1000));
-  const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
-  const tail = `${String(s).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
-  return h ? `${h}:${String(m).padStart(2, "0")}:${tail}` : `${m}:${tail}`;
 }
 
 function fmtHms(sec: number): string {
@@ -76,6 +74,9 @@ function roundRectPath(
   ctx.closePath();
 }
 
+/** Leva o ganho do clipe a `db` mantendo o desenho do volume. */
+const setGain = (clip: Segment, db: number) => gainClip(clip, Math.max(-60, Math.min(12, db)) - clipGain(clip));
+
 function getTrackFxBadges(dsp?: DspChain): string[] {
   if (!dsp) return [];
   if (dsp.bypass_all) return ["A/B Bypass"];
@@ -94,28 +95,8 @@ function getTrackFxBadges(dsp?: DspChain): string[] {
   return badges;
 }
 
-function evalAutomationGainFactor(seg: Segment, timelineSec: number): number {
-  const pts = seg.automation_points;
-  if (!pts || pts.length === 0) return 1;
-  if (timelineSec <= pts[0].time_sec) {
-    return Math.max(0.35, Math.min(1.35, Math.pow(10, pts[0].gain_db / 28)));
-  }
-  const last = pts[pts.length - 1];
-  if (timelineSec >= last.time_sec) {
-    return Math.max(0.35, Math.min(1.35, Math.pow(10, last.gain_db / 28)));
-  }
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    if (timelineSec >= a.time_sec && timelineSec <= b.time_sec) {
-      const span = Math.max(0.001, b.time_sec - a.time_sec);
-      const frac = (timelineSec - a.time_sec) / span;
-      const db = a.gain_db + (b.gain_db - a.gain_db) * frac;
-      return Math.max(0.35, Math.min(1.35, Math.pow(10, db / 28)));
-    }
-  }
-  return 1;
-}
+/** Volume da curva na altura da onda, comprimido para caber na faixa. */
+const waveFactor = (db: number) => Math.max(0.35, Math.min(1.35, Math.pow(10, db / 28)));
 
 // Onda em escala de dB (como no Audition): gravação baixa continua visível em vez de virar linha reta.
 const WAVE_FLOOR_DB = 54;
@@ -182,7 +163,7 @@ interface Props {
   onScrub?: (sec: number, phase: "start" | "move" | "end") => void;
   compact?: boolean;
   theme?: string;
-  onAuditionJoin?: (start: number, end: number) => void;
+  onAuditionJoin?: (start: number, end: number, repeat?: boolean) => void;
   expanded?: boolean;
   fitTracks?: boolean;
   onAddLayer?: () => void;
@@ -222,7 +203,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     sendChat:st.sendChat,
     setDockTab:st.setDockTab
   })));
-  const [act,setAct]=useState<{i:number;t:number;label:string}>()
+  const [act,setAct]=useState<{i:number;t:number;label:string;kind?:Mark["kind"]}>()
   const [menu, setMenu] = useState<TrackMenuAt | null>(null);
   const deleteTrack = (track: Track) => {
     if (!edl || track.role === "base_ambience" || !window.confirm(`Excluir a camada "${track.name}" deste projeto?`)) return;
@@ -231,10 +212,21 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   const openMenu = (event: React.MouseEvent, track: Track | undefined, clip?: Segment, time?: number) => {
     event.preventDefault();
     if(track&&edl){setChosen(clip&&{project:edl.project_id,track:track.id,keys:[clip.segment_id]});setSel(null);selectItem(track.id,clip?.segment_id??null)}
-    if (track && edl) setMenu({ x: event.clientX, y: event.clientY, track, number: edl.tracks.indexOf(track) + 1, clip, time });
+    if (track && edl) setMenu({ x: event.clientX, y: event.clientY, track, number: edl.tracks.indexOf(track) + 1, clip, time,
+      join: time === undefined ? undefined : continuousJoins(track.segments).find(j => time >= j.start && time <= j.end) });
   };
 
   const edl = project?.edl ?? null;
+  const tools = useTools();
+  useEffect(() => { setTools({ range: null, loop: false, envelope: null }); }, []);
+  /** Prévia de um arrasto que muda a timeline (envelope, rampa, ganho, emenda). Só o fim entra no histórico. */
+  const [draft, setDraft] = useState<Edl | null>(null);
+  const gesture = useRef<{ x: number; y: number; moved?: boolean; move: (e: React.PointerEvent) => void; drop: (cancelled: boolean) => void } | null>(null);
+  const draftRef = useRef<Edl | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [rowDrag, setRowDrag] = useState<{ from: number; to: number; y: number; moved?: boolean } | null>(null);
+  const [markDrag, setMarkDrag] = useState<{ key: string; time: number } | null>(null);
+  const markMoved = useRef(false);
   const [ptNames, setPtNames] = useState<Record<string, string>>({});
   const filenames = [...new Set(Object.values(project?.clips ?? {}).map(clip => clip.filename))].sort().join("|");
   useEffect(() => {
@@ -253,17 +245,19 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   // Seleção retangular em várias faixas (6.11.36), Alt + arrastar copia e bordas aparam os clipes.
   const [sel, setSel] = useState<{ tracks: string[]; start: number; end: number; clips: string[] } | null>(null);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const [hoverMove, setHoverMove] = useState<"move" | "trim" | null>(null);
+  const [hoverMove, setHoverMove] = useState<"move" | "trim" | "line" | null>(null);
   /** Emenda sob o ponteiro. Ao sair ela fica com `on: false`, para o destaque sumir aos poucos. */
   const [hoverJoin, setHoverJoin] = useState<{ track: string; start: number; end: number; on: boolean }>();
   const [heard, setHeard] = useState(0);
   const boxRef = useRef<{ x: number; y: number; moved?: boolean } | null>(null);
   const [trim, setTrim] = useState<{ edge: "left" | "right"; ids: string[]; delta: number } | null>(null);
-  const trimRef = useRef<{ edge: "left" | "right"; ids: string[]; x: number; lo: number; hi: number; delta: number; moved?: boolean } | null>(null);
+  const trimRef = useRef<{ edge: "left" | "right"; ids: string[]; x: number; lo: number; hi: number; delta: number; ripple: boolean; moved?: boolean } | null>(null);
   // Alt+arrastar um clipe: copia para a mesma camada ou outra; Ctrl+C / Ctrl+V entre camadas (6.11.38).
   const [group, setGroup] = useState<{ draft: Edl; ids: string[]; dt: number; dRow: number; copy: boolean } | null>(null);
   const groupRef = useRef<{ original: Edl; draft: Edl; copy:boolean; ids: string[]; x: number; row: number; lim: ReturnType<typeof groupLimits>; dt: number; dRow: number; moved?: boolean } | null>(null);
   const clipboardRef = useRef<{ row: number; seg: Segment }[]>([]);
+  /** Início do intervalo copiado: colar mantém o silêncio antes do primeiro som. */
+  const clipboardStart = useRef<number | undefined>(undefined);
   const [timecodeDraft, setTimecodeDraft] = useState<string | null>(null);
   const [durationOpen, setDurationOpen] = useState<{ left: number; top: number } | false>(false);
   const movedRef = useRef(false);
@@ -272,11 +266,11 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   const keys = chosen?.project === edl?.project_id && chosen?.track === selectedTrackId
     ? chosen?.keys.filter(key => selectedTrack?.segments.some(clip => clip.segment_id === key)) ?? [] : [];
   const baseEdl = useMemo(()=>group ? placeGroup(group.draft, group.ids, group.dt, group.dRow, false).edl : edl,[group,edl]);
-  const drawingEdl = baseEdl && trim ? {
+  const drawingEdl = draft ?? (baseEdl && trim ? {
     ...baseEdl, tracks: baseEdl.tracks.map(track => ({
       ...track, segments: track.segments.map(clip => trim.ids.includes(clip.segment_id) ? trimClip(clip, trim.edge, trim.delta) : clip),
     })),
-  } : baseEdl;
+  } : baseEdl);
   const totalSec = edl?.total_duration_sec ?? project?.info.duration_sec ?? 36000;
   const minSpan = Math.min(MIN_VIEW_SPAN, totalSec);
   const viewSpan = Math.min(totalSec, Math.max(minSpan, storedEnd - storedStart));
@@ -444,7 +438,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     ctx.fillStyle = laneBg;
     ctx.fillRect(0, RULER_H, rect.width, Math.max(0, rect.height - RULER_H));
 
-    const curves = theme === "light" ? ["#7a5200", "#00607a", "#123c66"] : ["#f9dc75", "#7fe3ff", "#ffffff"];
+    const curves = theme === "light" ? ["#7a5200", "#00607a", "#123c66", "#8a1f6b"] : ["#f9dc75", "#7fe3ff", "#ffffff", "#ff9ad5"];
     const scrollTop = laneViewport.top;
     const tracks = drawingEdl?.tracks ?? [];
     const anySolo = tracks.some(t=>t.solo);
@@ -518,11 +512,12 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         ctx.fillStyle=theme==="light"?["#128135","#8530bc","#ae7100","#0075ad","#b21b56","#508200","#0659aa"][ti%7]:stroke
         ctx.globalAlpha=isSel?1:.94
         const center=clipY+clipH*.54
+        const loudness=clipEnvelope(seg,"volume")
         for(let px=x0;px<x1;px+=2){
           const sec=viewStartSec+(px+1)*dtPerPx
           let peak=0
           for(const env of channels)peak=Math.max(peak,env?.length?sampleClipPeak(env,clipDur,seg,sec,2*dtPerPx):ov?.points[Math.floor(sec/totalSec*ov.points.length)]??0)
-          const h=Math.max(.5,clipH*.36*Math.pow(waveDisplay(peak*evalAutomationGainFactor(seg,sec)),2.2))
+          const h=Math.max(.5,clipH*.36*Math.pow(waveDisplay(peak*waveFactor(valueAt(loudness,sec))),2.2))
           ctx.fillRect(Math.round(px),center-h,1,h*2)
         }
         ctx.globalAlpha=1
@@ -547,28 +542,45 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           }
         }
 
+        // Rampas ajustadas à mão, com a curva que o motor usa.
+        for (const [length, bend, entering] of [[seg.edit?.fade_in_sec, seg.edit?.fade_in_curve, true], [seg.edit?.fade_out_sec, seg.edit?.fade_out_curve, false]] as const) {
+          if (!length) continue;
+          const top = clipY + headerH, bottom = clipY + clipH - 3;
+          ctx.strokeStyle = curves[2]; ctx.lineWidth = 1.6; ctx.beginPath();
+          for (let i = 0; i <= 24; i++) {
+            const u = i / 24;
+            ctx.lineTo(toX(entering ? seg.timeline_start_sec + u * length : clipEnd(seg) - u * length), bottom - (bottom - top) * rampGain(u, bend));
+          }
+          ctx.stroke();
+        }
+
         // 5. Curvas sobre o clipe: volume (cheia), distância (tracejada, perto = alto) e respiração orgânica (onda).
-        const curve = (points: [number, number][], colour: string, dash: number[] = []) => {
-          if (points.length < 2) return;
+        const curve = (level: (sec: number) => number, colour: string, dash: number[] = [], strong = isSel) => {
           ctx.strokeStyle = colour;
-          ctx.globalAlpha = isSel ? 1 : 0.5;
-          ctx.lineWidth = isSel ? 1.6 : 1.2;
+          ctx.globalAlpha = strong ? 1 : 0.5;
+          ctx.lineWidth = strong ? 1.6 : 1.2;
           ctx.setLineDash(dash);
           ctx.beginPath();
-          for (const [sec, level] of points) ctx.lineTo(toX(sec), clipY + clipH - 8 - Math.max(0, Math.min(1, level)) * (clipH - headerH - 14));
+          for (let px = x0; px <= x1 + 3; px += 3) ctx.lineTo(px, clipY + clipH - 8 - Math.max(0, Math.min(1, level(viewStartSec + px * dtPerPx))) * (clipH - headerH - 14));
           ctx.stroke();
           ctx.setLineDash([]);
           ctx.globalAlpha = 1;
         };
-        curve((seg.automation_points ?? []).map(pt => [pt.time_sec, (pt.gain_db + 18) / 22]), curves[0]);
-        curve((trk.dsp_chain?.distance_automation ?? []).map(pt => [pt.time_sec, 1 - pt.distance]), curves[1], [5, 4]);
+        const mode = tools.envelope;
+        const shaped = (kind: "volume" | "pan") => mode?.scope === "clip" && mode.kind === kind;
+        const oneSelected = isSel && !mode && keys.length <= 1 && lh >= 48;
+        if (loudness.length || shaped("volume") || oneSelected) curve(sec => levelOf("volume", valueAt(loudness, sec)), curves[0], [], isSel || shaped("volume"));
+        const side = clipEnvelope(seg, "pan");
+        if (side.length || shaped("pan")) curve(sec => levelOf("pan", valueAt(side, sec)), curves[3], [], isSel || shaped("pan"));
+        const far = trk.dsp_chain?.distance_automation?.map(p => ({ t: p.time_sec, v: 1 - p.distance }));
+        if (far && far.length > 1) curve(sec => valueAt(far, sec), curves[1], [5, 4]);
+        if (oneSelected && w > 24) {
+          // Puxador do ganho: arraste a linha do volume para cima ou para baixo.
+          const mid = (x0 + x1) / 2, y = clipY + clipH - 8 - levelOf("volume", valueAt(loudness, viewStartSec + mid * dtPerPx)) * (clipH - headerH - 14);
+          ctx.fillStyle = curves[0]; ctx.beginPath(); ctx.roundRect(mid - 11, y - 3, 22, 6, 3); ctx.fill();
+        }
         if (trk.meander && edl) {
-          const wave: [number, number][] = [];
-          for (let px = x0; px <= x1 + 3; px += 3) {
-            const sec = viewStartSec + px * dtPerPx;
-            wave.push([sec, 0.5 + meanderDb(edl.project_id, trk.id, sec) / 6]);
-          }
-          curve(wave, curves[2]);
+          curve(sec => 0.5 + meanderDb(edl.project_id, trk.id, sec) / 6, curves[2]);
         }
 
         if(headerH && w>30){
@@ -578,7 +590,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           const cap=label.slice(0,Math.max(2,Math.floor((w-12)/5.2)))
           ctx.fillStyle='#050b13a6';ctx.beginPath();ctx.roundRect(x0+5,clipY+3,Math.min(w-9,ctx.measureText(cap).width+9),13,4);ctx.fill()
           ctx.fillStyle='#fff';ctx.fillText(cap,x0+9,clipY+13,w-16)
-          if(isSel&&w>40){for(const x of [x0+9,x1-18]){ctx.fillStyle=stroke;ctx.fillRect(x,clipY+15,8,8);ctx.strokeStyle='#fff';ctx.strokeRect(x,clipY+15,8,8)}}
+          if(isSel&&w>40){const grip=fadeGrips(seg,fades);for(const x of [Math.min(x1-20,Math.max(x0+9,toX(grip.in)-4)),Math.max(x0+20,Math.min(x1-18,toX(grip.out)-4))]){ctx.fillStyle=stroke;ctx.fillRect(x,clipY+15,8,8);ctx.strokeStyle='#fff';ctx.strokeRect(x,clipY+15,8,8)}}
         }
         if(isSel){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.strokeRect(x0+1,clipY+1,w-2,clipH-2)}
         ctx.restore()
@@ -601,10 +613,11 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         ctx.beginPath();
         const left=cx-Math.max(5,width/2), right=cx+Math.max(5,width/2);
         const half=width<12?5:lh/2-inset-2;
-        ctx.moveTo(left,cy-half);
-        ctx.bezierCurveTo(cx,cy-half,cx,cy+half,right,cy+half);
-        ctx.moveTo(left,cy+half);
-        ctx.bezierCurveTo(cx,cy+half,cx,cy-half,right,cy-half);
+        const shape=trk.segments.find(seg=>seg.segment_id===join.incomingId)?.edit?.join_curve;
+        for(const entering of [false,true])for(let i=0;i<=20;i++){
+          const px=left+(right-left)*i/20, py=cy+half-2*half*fadeGain(shape,i/20,entering);
+          if(i)ctx.lineTo(px,py);else ctx.moveTo(px,py);
+        }
         ctx.strokeStyle=selected?"white":"#ffffff9c";
         ctx.lineWidth=1;
         ctx.stroke();
@@ -617,6 +630,25 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         ctx.lineWidth = 1.2;
         ctx.stroke();
       }
+
+      // Envelope em edição: linha da faixa inteira e os pontos, por cima dos clipes.
+      const mode = tools.envelope;
+      const lane = trackEnvelope(trk, mode?.scope === "track" ? mode.kind : "volume");
+      if (mode?.scope === "track" || lane.length) {
+        const kind = mode?.scope === "track" ? mode.kind : "volume";
+        ctx.strokeStyle = curves[kind === "pan" ? 3 : 0]; ctx.globalAlpha = mode?.scope === "track" ? 1 : .55; ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let px = 0; px <= rect.width + 3; px += 3) ctx.lineTo(px, envelopeY(yTop, lh, levelOf(kind, valueAt(lane, viewStartSec + px * span / rect.width))));
+        ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      if (mode) for (const points of mode.scope === "track" ? [lane] : trk.segments.filter(seg => clipEnd(seg) > viewStartSec && seg.timeline_start_sec < viewEndSec).map(seg => clipEnvelope(seg, mode.kind)))
+        for (const point of points) {
+          if (point.t < viewStartSec || point.t > viewEndSec) continue;
+          const px = toX(point.t), py = envelopeY(yTop, lh, levelOf(mode.kind, point.v));
+          ctx.fillStyle = curves[mode.kind === "pan" ? 3 : 0]; ctx.strokeStyle = laneBg; ctx.lineWidth = 1.5;
+          ctx.beginPath(); if (point.linear) ctx.rect(px - 4, py - 4, 8, 8); else ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+          ctx.fill(); ctx.stroke();
+        }
 
       if (sel?.tracks.includes(trk.id)) {
         const left = toX(sel.start), w = toX(sel.end)-left;
@@ -660,7 +692,238 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       }
     }
     ctx.stroke();
-  }, [drawingEdl, edl, overviews, viewStartSec, viewEndSec, selectedSegmentId, selectedTrackId, chosen, project?.clips, totalSec, compact, laneHeight, laneScale, sel, group, laneViewport, drawingSize, theme]);
+  }, [drawingEdl, edl, overviews, viewStartSec, viewEndSec, selectedSegmentId, selectedTrackId, chosen, project?.clips, totalSec, compact, laneHeight, laneScale, sel, group, laneViewport, drawingSize, theme, tools.envelope]);
+
+  /** Altura de um nível (0 a 1) na faixa: a mesma conta para desenhar e para o ponteiro. */
+  function envelopeY(top: number, lh: number, level: number) {
+    const head = lh - 12 >= 48 ? 14 : 0;
+    return top + lh - 14 - level * (lh - 12 - head - 14);
+  }
+  const levelAt = (row: number, clientY: number) => {
+    const lh = laneHeights[row], zero = envelopeY(laneTops[row], lh, 0), one = envelopeY(laneTops[row], lh, 1);
+    return (zero - (clientY - canvasRef.current!.getBoundingClientRect().top + laneViewport.top)) / Math.max(1, zero - one);
+  };
+  const pxPerSec = () => (canvasRef.current?.clientWidth ?? 1) / Math.max(1e-9, viewSpan);
+  /** Onde acabam a rampa de entrada e começa a de saída: as manuais ou as automáticas. */
+  function fadeGrips(seg: Segment, fades: ReturnType<typeof linearClipFades>) {
+    const auto = fades.get(seg.segment_id), start = seg.timeline_start_sec, end = clipEnd(seg);
+    const lengthIn = seg.edit?.fade_in_sec ?? (auto?.start === start ? auto.fadeIn : 0), lengthOut = seg.edit?.fade_out_sec ?? (auto?.end === end ? auto.fadeOut : 0);
+    return { in: start + lengthIn, out: end - lengthOut, lengthIn, lengthOut };
+  }
+
+  /** Ponto ou linha do envelope em edição, até 8 px do ponteiro. */
+  function envelopeAt(clientX: number, clientY: number) {
+    const mode = tools.envelope, hit = mode && clipAt(clientX, clientY);
+    if (!mode || !hit || !edl || (mode.scope === "clip" && !hit.clip)) return null;
+    const target: EnvelopeTarget = { track: hit.track.id, kind: mode.kind, ...(mode.scope === "clip" && { clip: hit.clip.segment_id }) };
+    const row = edl.tracks.indexOf(hit.track), points = readEnvelope(edl, target), rect = canvasRef.current!.getBoundingClientRect();
+    const y = clientY - rect.top + laneViewport.top, scale = pxPerSec();
+    const lineY = (v: number) => envelopeY(laneTops[row], laneHeights[row], levelOf(mode.kind, v));
+    let index = -1, best = 9;
+    points.forEach((p, i) => { const d = Math.hypot((p.t - hit.time) * scale, lineY(p.v) - y); if (d < best) { best = d; index = i; } });
+    const value = valueAt(points, hit.time);
+    return index >= 0 || Math.abs(lineY(value) - y) < 8 ? { target, row, points, index, time: hit.time, value } : null;
+  }
+  const valueText = (kind: "volume" | "pan", v: number) => kind === "volume" ? `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1).replace(".", ",")} dB`
+    : Math.abs(v) < .005 ? "Centro" : `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? "esquerda" : "direita"}`;
+
+  function preview(next: Edl | null) {
+    draftRef.current = next;
+    if (pointerFrame.current === null) pointerFrame.current = requestAnimationFrame(() => { pointerFrame.current = null; setDraft(draftRef.current); });
+  }
+  /** Começa um arrasto com prévia. `change` recebe o ponteiro e devolve a timeline nova. */
+  function dragDraft(e: React.PointerEvent<HTMLCanvasElement>, change: (e: React.PointerEvent) => { edl: Edl; text: string }, now?: Edl) {
+    const project = edl?.project_id, revision = edlRevision();
+    draftRef.current = now ?? null;
+    if (now) setDraft(now);
+    movedRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesture.current = { x: e.clientX, y: e.clientY,
+      move: ev => { const next = change(ev), rect = canvasRef.current!.getBoundingClientRect(); preview(next.edl); setTip({ x: ev.clientX - rect.left, y: ev.clientY - rect.top, text: next.text }); },
+      drop: cancelled => {
+        const next = draftRef.current;
+        draftRef.current = null; setTip(null);
+        if (pointerFrame.current !== null) { cancelAnimationFrame(pointerFrame.current); pointerFrame.current = null; }
+        // A prévia sai junto com a gravação: sem piscar a versão antiga.
+        const now = useStudio.getState().project?.edl;
+        if (next && now && !cancelled) {
+          if (now.project_id === project && edlRevision() === revision) commit({ ...now, tracks: next.tracks });
+          else setClipMessage({ error: true, text: "A timeline mudou durante o arrasto. Repita o ajuste." });
+        }
+        setDraft(null);
+      } };
+  }
+  function commit(next: Edl) {
+    setClipMessage(undefined);
+    void commitEdl(next).catch(cause => setClipMessage({ error: true, text: String(cause) }));
+  }
+  const tryEdit = (run: (current: Edl) => Edl) => {
+    const current = useStudio.getState().project?.edl;
+    if (current) try { commit(run(current)); } catch (cause) { setClipMessage({ error: true, text: cause instanceof Error ? cause.message : String(cause) }); }
+  };
+  const editClip = (id: string, change: (clip: Segment) => Segment, from: Edl) =>
+    ({ ...from, tracks: from.tracks.map(track => track.segments.some(s => s.segment_id === id) ? { ...track, segments: track.segments.map(s => s.segment_id === id ? change(s) : s) } : track) });
+
+  /** Encaixe no ponto mais próximo, se estiver ligado. Alt solto não interfere. */
+  function snapped(t: number, skip: string[] = []) {
+    if (!tools.snap || !edl) return t;
+    const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 900, 1800, 3600, 7200].find(n => n >= viewSpan / Math.max(2, (canvasRef.current?.clientWidth ?? 1) / 69)) ?? 7200;
+    return snapTime(t, snapTargets(edl, t, step, playheadSec, skip), tools.tolerance / pxPerSec());
+  }
+
+  /** Puxadores do clipe selecionado: rampas, linha de ganho e fim da emenda. */
+  function gripAt(clientX: number, clientY: number) {
+    const rect = canvasRef.current?.getBoundingClientRect(), hit = clipAt(clientX, clientY);
+    if (!rect || !hit?.clip || !edl || tools.envelope) return null;
+    const row = edl.tracks.indexOf(hit.track), lh = laneHeights[row], x = clientX - rect.left, y = clientY - rect.top + laneViewport.top - laneTops[row];
+    const toX = (t: number) => (t - viewStartSec) * pxPerSec(), clip = hit.clip;
+    if (lh >= 60 && clip.segment_id === selectedSegmentId && keys.length <= 1 && !sel) {
+      const x0 = Math.max(0, toX(clip.timeline_start_sec)), x1 = Math.min(rect.width, toX(clipEnd(clip)));
+      if (x1 - x0 > 40) {
+        const grip = fadeGrips(clip, linearClipFades(hit.track.segments, continuousJoins(hit.track.segments), totalSec));
+        const left = Math.min(x1 - 20, Math.max(x0 + 9, toX(grip.in) - 4)) + 4, right = Math.max(x0 + 20, Math.min(x1 - 18, toX(grip.out) - 4)) + 4;
+        if (Math.abs(y - 25) < 8 && Math.abs(x - left) < 9) return { kind: "fadeIn" as const, clip, row, grip };
+        if (Math.abs(y - 25) < 8 && Math.abs(x - right) < 9) return { kind: "fadeOut" as const, clip, row, grip };
+      }
+      const line = envelopeY(0, lh, levelOf("volume", valueAt(clipEnvelope(clip, "volume"), hit.time)));
+      if (Math.abs(y - line) < 5) return { kind: "gain" as const, clip, row };
+    }
+    // Metade de baixo: o fim da emenda. Em cima, a mesma linha é a borda do clipe que sai.
+    const join = y > lh / 2 && continuousJoins(hit.track.segments).find(j => Math.abs(toX(j.end) - x) < 6 && toX(j.end) - toX(j.start) >= 14);
+    const incoming = join && hit.track.segments.find(s => s.segment_id === join.incomingId);
+    return join && incoming && join.start === incoming.timeline_start_sec ? { kind: "join" as const, clip: incoming, row, join } : null;
+  }
+
+  function beginGrip(e: React.PointerEvent<HTMLCanvasElement>, grip: NonNullable<ReturnType<typeof gripAt>>) {
+    const from = edl!, x = e.clientX, y = e.clientY, scale = pxPerSec(), id = grip.clip.segment_id;
+    if (grip.kind === "gain") {
+      const start = levelAt(grip.row, y), before = clipGain(grip.clip);
+      const at = valueAt(clipEnvelope(grip.clip, "volume"), secFromClientX(x));
+      dragDraft(e, ev => {
+        const db = Math.round((valueOf("volume", levelOf("volume", at) + levelAt(grip.row, ev.clientY) - start) - at) * 10) / 10;
+        return { edl: editClip(id, clip => setGain(clip, before + db), from), text: "Ganho do clipe " + valueText("volume", Math.max(-60, Math.min(12, before + db))) };
+      });
+    } else if (grip.kind === "join") {
+      dragDraft(e, ev => {
+        const seconds = Math.max(.05, Math.min(1800, grip.join.end - grip.join.start + (ev.clientX - x) / scale));
+        const next = editClip(id, clip => ({ ...clip, edit: { ...clip.edit, join_sec: seconds } }), from);
+        const now = continuousJoins(next.tracks[grip.row].segments).find(j => j.incomingId === id);
+        return { edl: next, text: "Emenda de " + fmtClock(now ? now.end - now.start : seconds) };
+      });
+    } else {
+      const entering = grip.kind === "fadeIn", { grip: g, clip } = grip, room = clipEnd(clip) - clip.timeline_start_sec;
+      const bend = (entering ? clip.edit?.fade_in_curve : clip.edit?.fade_out_curve) ?? 0, other = (entering ? clip.edit?.fade_out_sec : clip.edit?.fade_in_sec) ?? 0;
+      dragDraft(e, ev => {
+        const seconds = Math.max(0, Math.min(room - other, (entering ? g.lengthIn : g.lengthOut) + (ev.clientX - x) * (entering ? 1 : -1) / scale));
+        const curve = Math.max(-1, Math.min(1, bend + (Math.abs(ev.clientY - y) < 6 ? 0 : (ev.clientY - y) / 60)));
+        const edit = entering ? { fade_in_sec: seconds, fade_in_curve: curve } : { fade_out_sec: seconds, fade_out_curve: curve };
+        return { edl: editClip(id, c => ({ ...c, edit: { ...c.edit, ...edit } }), from),
+          text: `Fade ${entering ? "in" : "out"} de ${fmtClock(seconds)} · ${Math.abs(curve) < .05 ? "reto" : curve > 0 ? "começa devagar" : "começa rápido"}` };
+      });
+    }
+  }
+
+  function beginEnvelope(e: React.PointerEvent<HTMLCanvasElement>, hit: NonNullable<ReturnType<typeof envelopeAt>>) {
+    const from = edl!, { target, row, kind } = { ...hit, kind: hit.target.kind };
+    const write = (points: Point[]) => writeEnvelope(from, target, points);
+    if (hit.index >= 0 && e.altKey) { movedRef.current = true; commit(write(removePoint(hit.points, hit.index))); return; }
+    if (e.altKey) return;
+    if (hit.index < 0 && e.shiftKey && hit.points.length) {
+      const start = levelAt(row, e.clientY);
+      dragDraft(e, ev => {
+        const v = valueOf(kind, levelOf(kind, hit.value) + (levelAt(row, ev.clientY) - start));
+        return { edl: write(moveSection(hit.points, kind, hit.time, v - hit.value)), text: valueText(kind, v) };
+      });
+      return;
+    }
+    const { points, index } = hit.index >= 0 ? hit : addPoint(hit.points, kind, hit.time, hit.value);
+    const clip = target.clip && from.tracks[row].segments.find(s => s.segment_id === target.clip);
+    dragDraft(e, ev => {
+      const next = movePoint(points, kind, index, secFromClientX(ev.clientX), Math.round(valueOf(kind, levelAt(row, ev.clientY)) * 100) / 100, clip ? clipEnd(clip) : totalSec);
+      return { edl: write(next), text: `${valueText(kind, next[index].v)} · ${fmtClock(next[index].t)}` };
+    }, hit.index < 0 ? write(points) : undefined);
+  }
+
+  /** Arrasta um intervalo de tempo: na régua vale para tudo; sobre as faixas, para as que o ponteiro cobrir. */
+  function beginRange(e: React.PointerEvent<HTMLCanvasElement>, rows: boolean) {
+    const from = snapped(secFromClientX(e.clientX)), row = rows ? rowAt(e.clientY) : -1;
+    const old = tools.range;
+    movedRef.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesture.current = { x: e.clientX, y: e.clientY,
+      move: ev => {
+        const to = snapped(secFromClientX(ev.clientX)), last = rows ? rowAt(ev.clientY) : -1;
+        const picked = edl!.tracks.slice(Math.min(row, last), Math.max(row, last) + 1).map(t => t.id);
+        movedRef.current = true;
+        if (Math.abs(to - from) < .05) return;
+        setSel(null);
+        setTools({ range: { start: Math.min(from, to), end: Math.max(from, to), tracks: rows && picked.length < trackCount ? picked : undefined } });
+      },
+      drop: cancelled => {
+        if (cancelled) { setTools({ range: old }); return; }
+        if (gesture.current?.moved || rows) return;
+        // Clique simples na régua: só leva a agulha.
+        didScrubRef.current = true;
+        goTo(from);
+      } };
+  }
+  const rowAt = (clientY: number) => {
+    const y = clientY - canvasRef.current!.getBoundingClientRect().top + laneViewport.top, row = laneTops.findIndex((top, i) => i < trackCount && y >= top && y < laneTops[i + 1]);
+    return row < 0 ? y < laneTops[0] ? 0 : trackCount - 1 : row;
+  };
+  const goTo = (sec: number) => { setPlayhead(sec); if (useStudio.getState().isPlaying) onScrub?.(sec, "end"); };
+
+  const overflow = (cut: number) => { if (cut) toast(`${plural(cut, "clipe passou", "clipes passaram")} do fim da sessão e ${cut === 1 ? "foi cortado" : "foram cortados"}. Ctrl+Z desfaz.`, { ms: 8000 }); };
+  function removeRange(ripple: boolean) {
+    const range = tools.range;
+    if (!range) return;
+    tryEdit(current => deleteRange(current, range, ripple));
+    if (ripple) { goTo(range.start); toast(range.tracks ? "Trecho apagado. As faixas escolhidas andaram para trás." : "Trecho apagado. Tudo o que vinha depois andou; sobrou espaço no fim da sessão."); }
+    setTools({ range: null, loop: false }); setChosen(undefined); selectItem(selectedTrackId, null);
+  }
+  function copyRangeClips() {
+    const range = tools.range;
+    if (!edl || !range) return;
+    clipboardRef.current = edl.tracks.flatMap((track, row) => range.tracks && !range.tracks.includes(track.id) ? []
+      : track.segments.flatMap(clip => { const seg = slice(clip, range.start, range.end, edl.sample_rate); return seg ? [{ row, seg }] : []; }));
+    clipboardStart.current = range.start;
+    setClipMessage(clipboardRef.current.length ? { error: false, text: `Intervalo de ${fmtClock(range.end - range.start)} copiado. Posicione a agulha e cole.` } : { error: true, text: "Não há som neste intervalo." });
+  }
+  const markAt = (time: number) => tryEdit(current => addMark(current, time));
+  const dropMark = (mark: Mark) => tryEdit(current => deleteMark(current, mark));
+  const editMark = (mark: Mark, change: { time?: number; label?: string }) => tryEdit(current => changeMark(current, mark, change));
+  /** Arrastar um ato ou marcador na régua; o clique e o duplo clique continuam valendo. */
+  const markGrip = (mark: Mark) => {
+    const key = mark.kind + mark.index;
+    return {
+      onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+        if (e.button !== 0) return;
+        markMoved.current = false;
+        if (mark.kind === "act" && mark.index === 0) return;
+        const x = e.clientX, el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        let time = mark.time;
+        const move = (ev: PointerEvent) => {
+          if (!markMoved.current && Math.abs(ev.clientX - x) < 4) return;
+          markMoved.current = true;
+          time = Math.max(0, snapped(mark.time + (ev.clientX - x) / pxPerSec()));
+          setMarkDrag({ key, time });
+        };
+        const end = (ev: PointerEvent) => {
+          el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end);
+          setMarkDrag(null);
+          if (markMoved.current && ev.type === "pointerup") editMark(mark, { time });
+        };
+        el.addEventListener("pointermove", move); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+      },
+      onClick: () => { if (!markMoved.current) goTo(mark.time); },
+      onDoubleClick: () => setAct({ i: mark.index, t: mark.time, label: mark.label, kind: mark.kind }),
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === "Enter") setAct({ i: mark.index, t: mark.time, label: mark.label, kind: mark.kind });
+        if (e.key === "Delete") { e.stopPropagation(); dropMark(mark); }
+      },
+    };
+  };
 
   function clipAt(clientX: number, clientY: number) {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -675,17 +938,6 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     const clip = track.segments.filter(s => away(s) <= reach)
       .sort((a, b) => away(a) - away(b) || b.timeline_start_sec - a.timeline_start_sec)[0];
     return { track, clip, time };
-  }
-
-  /** Faixa do nome no topo do clipe: arrastar ali move o clipe; no resto do corpo seleciona um trecho. */
-  function inMoveZone(track: Track, clientY: number) {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    const index = edl?.tracks.indexOf(track) ?? -1;
-    if (!rect || index < 0) return false;
-    const lh = laneHeights[index];
-    const inset = Math.max(3, Math.min(6, lh * .08));
-    const y = clientY - rect.top + laneViewport.top - laneTops[index];
-    return y < inset + Math.max(16, (lh - 2 * inset) * .3);
   }
 
   /** Borda de clipe a até 7 px do ponteiro: arrastar ali apara o clipe. */
@@ -738,7 +990,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   }
 
   function clearSelection(){
-    setSel(null);setChosen(undefined);selectItem(selectedTrackId,null)
+    setTools({range:null});setSel(null);setChosen(undefined);selectItem(selectedTrackId,null)
   }
   function selectClip(track:string,id:string){
     if(!edl)return
@@ -788,53 +1040,30 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       if (isTyping(target)) return;
       const state = useStudio.getState();
       if (state.settingsOpen || state.exportOpen || state.variationBusy) return;
-      if (event.altKey) {
-        if(keys.length && ['ArrowLeft','ArrowRight'].includes(event.key)){
-          event.preventDefault()
-          if(!event.repeat)nudge((event.key==='ArrowRight'?1:-1)*(event.shiftKey?.1:1))
-        }
-        return
-      }
-      const modifier = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
-      if (key === "escape") { clearSelection(); setDurationOpen(false);setClipMessage(undefined); return; }
-      if ((key === "delete" || key === "backspace") && !modifier) {
-        // Apaga os clipes selecionados (retângulo ou clique), um passo de desfazer.
-        const ids = sel?.clips ?? keys;
-        if (!ids.length) return;
-        event.preventDefault();
-        removeClips(ids);
-        return;
-      }
-      if (modifier && (key === "c" || key === "x") && !event.repeat) {
-        const ids = sel?.clips ?? keys;
-        if (!ids.length) return;
-        event.preventDefault();
-        copyClips(ids);
-        if (key === "x") removeClips(ids);
-        return;
-      }
-      if (modifier && key === "v" && !event.repeat && clipboardRef.current.length) {
-        event.preventDefault();
-        pasteClips(playheadSec, selectedTrackId);
-        return;
-      }
-      if (modifier && key === "d" && !event.repeat && selectedClip) {
-        event.preventDefault();
-        duplicateSelection();
-        return;
-      }
-      if (modifier && key === "z" && !event.repeat) {
-        event.preventDefault();
-        const action = event.shiftKey ? state.redoEdl : state.undoEdl;
-        void action().catch(cause => setClipMessage({ text: String(cause), error: true }));
-      } else if (modifier && key === "k" && !event.shiftKey && !event.repeat && selectedClip) {
-        event.preventDefault();
-        splitSelection();
-      } else if (!modifier && (key === "+" || key === "=" || key === "-" || key === "−")) {
-        event.preventDefault();
-        zoom(key === "-" || key === "−" ? 2 : .5);
-      }
+      const action = actionFor(event);
+      if (!action) return;
+      const ids = sel?.clips ?? keys, repeats = action.startsWith("zoom");
+      const run: Partial<Record<typeof action, () => void>> = {
+        deselect: () => { clearSelection(); setDurationOpen(false); setClipMessage(undefined); },
+        nudgeLeft: () => keys.length ? nudge(-1) : goTo(nextMark(edl, state.playheadSec, -1)), nudgeRight: () => keys.length ? nudge(1) : goTo(nextMark(edl, state.playheadSec, 1)),
+        nudgeLeftFine: () => nudge(-.1), nudgeRightFine: () => nudge(.1),
+        delete: () => { if (tools.range) removeRange(tools.ripple); else if (ids.length) removeClips(ids, tools.ripple); },
+        rippleDelete: () => { if (tools.range) removeRange(true); else if (ids.length) removeClips(ids, true); },
+        copy: () => { if (tools.range) copyRangeClips(); else if (ids.length) copyClips(ids); },
+        cut: () => { if (tools.range) { copyRangeClips(); removeRange(tools.ripple); } else if (ids.length) { copyClips(ids); removeClips(ids, tools.ripple); } },
+        paste: () => { if (clipboardRef.current.length) pasteClips(state.playheadSec, clipboardStart.current === undefined ? selectedTrackId : null); },
+        duplicate: duplicateSelection, split: splitSelection,
+        undo: () => void state.undoEdl().catch(cause => setClipMessage({ text: String(cause), error: true })),
+        redo: () => void state.redoEdl().catch(cause => setClipMessage({ text: String(cause), error: true })),
+        selectAll: () => { setTools({ range: null }); setChosen(undefined); setSel({ tracks: edl.tracks.map(t => t.id), start: 0, end: totalSec, clips: edl.tracks.flatMap(t => t.segments.map(s => s.segment_id)) }); },
+        marker: () => markAt(state.playheadSec),
+        tool: () => setTools({ tool: tools.tool === "move" ? "time" : "move" }),
+        snap: () => { setTools({ snap: !tools.snap }); toast(tools.snap ? "Encaixe desligado." : "Encaixe ligado."); },
+        zoomIn: () => zoom(.5), zoomOut: () => zoom(2),
+      };
+      if (!run[action]) return;
+      event.preventDefault();
+      if (!event.repeat || repeats) run[action]!();
     };
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
@@ -843,12 +1072,13 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   /** Copia os clipes (retângulo, clique ou menu) para colar depois. */
   function copyClips(ids: string[]) {
     if (!edl) return;
+    clipboardStart.current = undefined;
     clipboardRef.current = edl.tracks.flatMap((track, row) => track.segments.filter(seg => ids.includes(seg.segment_id)).map(seg => ({ row, seg })));
     setClipMessage({ text: `${plural(ids.length, "clipe copiado", "clipes copiados")}. Escolha a camada, posicione o cursor e Ctrl+V.`, error: false });
   }
 
-  function removeClips(ids: string[]) {
-    editTracks(track => track.segments.some(seg => ids.includes(seg.segment_id)) ? track.segments.filter(seg => !ids.includes(seg.segment_id)) : null);
+  function removeClips(ids: string[], ripple = false) {
+    tryEdit(current => ripple ? rippleDelete(current, ids) : { ...current, tracks: current.tracks.map(track => ({ ...track, segments: track.segments.filter(seg => !ids.includes(seg.segment_id)) })) });
     clearSelection();
   }
 
@@ -856,7 +1086,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   function pasteClips(at: number, trackId: string | null) {
     const items = clipboardRef.current;
     if (!edl || !items.length) return;
-    const first = Math.min(...items.map(item => item.seg.timeline_start_sec));
+    const first = clipboardStart.current ?? Math.min(...items.map(item => item.seg.timeline_start_sec));
     const top = Math.min(...items.map(item => item.row)), bottom = Math.max(...items.map(item => item.row));
     if (bottom - top >= edl.tracks.length) { setClipMessage({ error: true, text: "A seleção não cabe na sessão." }); return; }
     const chosenRow = edl.tracks.findIndex(track => track.id === trackId);
@@ -893,6 +1123,14 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     setClipMessage({ text: ids[0] === clipId ? "Clipe estendido até o fim da sessão." : `${ids.length} ${ids.length === 1 ? "cópia adicionada" : "cópias adicionadas"} na camada.`, error: false });
   }
 
+  function repeatAtRandom(trackId: string, clipId: string, options: RandomRepeat) {
+    const current = useStudio.getState().project?.edl;
+    if (!current) return;
+    const { edl: next, ids } = repeatRandom(current, trackId, clipId, options);
+    commitCopy(next, ids);
+    setClipMessage({ text: `${ids.length} ${ids.length === 1 ? "cópia espalhada" : "cópias espalhadas"} na camada.`, error: false });
+  }
+
   function duplicateLayer(track: Track) {
     try {
       const current = useStudio.getState().project?.edl;
@@ -913,7 +1151,15 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     const y = e.clientY - canvas.getBoundingClientRect().top;
     const bounds=canvas.getBoundingClientRect()
     const needle=bounds.left+playheadRatio*bounds.width
-    if (y <= RULER_H || (!e.altKey && !e.ctrlKey && !e.shiftKey && Math.abs(e.clientX-needle)<3 && !edgeAt(e.clientX,e.clientY))) {
+    areaRef.current?.focus({ preventScroll: true });
+    if (y <= RULER_H && Math.abs(e.clientX-needle)>=8) {
+      e.preventDefault();
+      if (edl) beginRange(e, false);
+      return;
+    }
+    const line = y > RULER_H && !mergeBusy ? envelopeAt(e.clientX, e.clientY) : null;
+    if (line) { beginEnvelope(e, line); return; }
+    if (y <= RULER_H || (!e.altKey && !e.ctrlKey && !e.shiftKey && tools.tool==="move" && Math.abs(e.clientX-needle)<3 && !clipAt(e.clientX,e.clientY)?.clip)) {
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       scrubbingRef.current = true;
@@ -925,8 +1171,14 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     }
     didScrubRef.current = false;
     movedRef.current = false;
-    if (mergeBusy || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const edge = !e.altKey && edl ? edgeAt(e.clientX, e.clientY) : null;
+    if (mergeBusy || !edl) return;
+    if (tools.tool === "time" && !e.altKey) { beginRange(e, true); return; }
+    if (e.ctrlKey || e.metaKey) { boxRef.current = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); return; }
+    const under = e.altKey ? null : gripAt(e.clientX, e.clientY);
+    const edge = e.altKey || (under?.kind === "join" && !e.shiftKey) ? null : edgeAt(e.clientX, e.clientY);
+    if (e.shiftKey && !edge) return;
+    const grip = edge ? null : under;
+    if (grip) { beginGrip(e, grip); return; }
     if (edge && edl) {
       // Borda de um clipe da seleção: todos os selecionados aparam juntos, como no Audition.
       const group = sel?.clips.includes(edge.seg.segment_id) ? sel.clips : [edge.seg.segment_id];
@@ -936,17 +1188,17 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         const [a, b] = trimLimits(seg, edge.edge, project?.clips?.[seg.source_clip_id]?.duration_sec, totalSec);
         lo = Math.max(lo, a); hi = Math.min(hi, b);
       }
-      trimRef.current = { edge: edge.edge, ids: segs.map(seg => seg.segment_id), x: e.clientX, lo, hi, delta: 0 };
+      trimRef.current = { edge: edge.edge, ids: segs.map(seg => seg.segment_id), x: e.clientX, lo, hi, delta: 0, ripple: e.shiftKey || tools.ripple };
       canvas.setPointerCapture(e.pointerId);
       return;
     }
     const hit = clipAt(e.clientX, e.clientY);
     if (!hit || !edl) return;
     const inSel = sel?.tracks.includes(hit.track.id) && hit.time >= sel.start && hit.time <= sel.end;
-    if ((e.altKey && (inSel || hit.clip)) || (hit.clip && inMoveZone(hit.track,e.clientY))) {
+    if ((e.altKey && (inSel || hit.clip)) || hit.clip) {
       // Prepare copies once. Only the final drop enters the project's undo history.
       let draft = edl;
-      let ids = hit.clip && keys.includes(hit.clip.segment_id) ? keys : hit.clip ? [hit.clip.segment_id] : [];
+      let ids = hit.clip && sel?.clips.includes(hit.clip.segment_id) ? sel.clips : hit.clip && keys.includes(hit.clip.segment_id) ? keys : hit.clip ? [hit.clip.segment_id] : [];
       if (e.altKey && inSel && sel) {
         ids = [];
         draft = {...edl, tracks:edl.tracks.map(track=>{
@@ -972,6 +1224,13 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     setHoverRuler(e.clientY - rect.top <= RULER_H);
+    const own = gesture.current;
+    if (own) {
+      if (!own.moved && Math.hypot(e.clientX - own.x, e.clientY - own.y) < 3) return;
+      own.moved = true;
+      own.move(e);
+      return;
+    }
     if (scrubbingRef.current) {
       const t=secFromClientX(e.clientX);
       if(onScrub)onScrub(t,"move");else setPlayhead(t);
@@ -983,7 +1242,9 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       if (!tr.moved && Math.abs(dx) < 3) return;
       tr.moved = true;
       const secondsPerPixel = (viewEndSec - viewStartSec) / Math.max(1, rect.width);
-      tr.delta = frameTime(Math.max(tr.lo, Math.min(tr.hi, dx * secondsPerPixel)), edl?.sample_rate ?? 48000);
+      const first = edl?.tracks.flatMap(t => t.segments).find(seg => seg.segment_id === tr.ids[0]);
+      const at = first ? tr.edge === "left" ? first.timeline_start_sec : first.timeline_end_sec : 0;
+      tr.delta = frameTime(Math.max(tr.lo, Math.min(tr.hi, snapped(at + dx * secondsPerPixel, tr.ids) - at)), edl?.sample_rate ?? 48000);
       if (pointerFrame.current === null) {
         pointerFrame.current = requestAnimationFrame(() => {
           pointerFrame.current = null;
@@ -1006,8 +1267,14 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       const single = gr.ids.length === 1 && gr.draft.tracks[gr.row].segments.find(seg=>seg.segment_id===gr.ids[0]);
       const target=edl.tracks[gr.row+gr.dRow];
       if (single && target && !gr.copy) {
-        const snap=Math.max(.025,Math.min(4,secondsPerPixel*4));
+        const snap=tools.snap?Math.max(.025,Math.min(4,secondsPerPixel*4)):0;
         dt=placeClip(edl,target,single,single.timeline_start_sec+dt,snap)-single.timeline_start_sec;
+      }
+      if (tools.snap && Math.abs(dt - dx * secondsPerPixel) < 1 / edl.sample_rate + 1e-6) {
+        const moving = gr.draft.tracks.flatMap(t => t.segments).filter(seg => gr.ids.includes(seg.segment_id));
+        const start = Math.min(...moving.map(seg => seg.timeline_start_sec)) + dt, end = Math.max(...moving.map(clipEnd)) + dt;
+        const a = snapped(start, gr.ids) - start, b = snapped(end, gr.ids) - end;
+        dt = Math.max(gr.lim.dtLo, Math.min(gr.lim.dtHi, dt + (a && (!b || Math.abs(a) <= Math.abs(b)) ? a : b)));
       }
       gr.dt = frameTime(dt, edl.sample_rate);
       if (pointerFrame.current === null) {
@@ -1028,8 +1295,14 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       }
       return;
     }
-    setHoverMove(edgeAt(e.clientX,e.clientY) ? "trim" : null);
+    const line = envelopeAt(e.clientX, e.clientY), under = line ? null : gripAt(e.clientX, e.clientY), edge = line || under?.kind === "join" ? null : edgeAt(e.clientX,e.clientY), grip = edge ? null : under;
+    setHoverMove(line || grip?.kind === "gain" ? "line" : edge || grip ? "trim" : null);
     const over = clipAt(e.clientX, e.clientY);
+    // Clipe curto não mostra o nome: ele aparece ao lado do ponteiro.
+    const short = over?.clip && clipLength(over.clip) * pxPerSec() < 90 ? over.clip : null, file = short && project?.clips?.[short.source_clip_id]?.filename;
+    const text = line ? valueText(line.target.kind, line.index >= 0 ? line.points[line.index].v : line.value)
+      : short ? `${file ? ptNames[file] ?? localClipLabel(file) : over!.track.name} · ${fmtClock(clipEnd(short) - short.timeline_start_sec)} · ${valueText("volume", clipGain(short))}` : "";
+    setTip(old => text ? { x: e.clientX - rect.left, y: e.clientY - rect.top, text } : old && null);
     const reach = 6 * viewSpan / Math.max(1, rect.width);
     const join = over && continuousJoins(over.track.segments).find(j => over.time >= j.start - reach && over.time <= j.end + reach);
     setHoverJoin(old => !join ? old?.on ? { ...old, on: false } : old
@@ -1037,6 +1310,13 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const own = gesture.current;
+    if (own) {
+      own.drop(e.type === "pointercancel");
+      gesture.current = null;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      return;
+    }
     const gr = groupRef.current;
     if (gr) {
       groupRef.current = null;
@@ -1062,7 +1342,10 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       setTrim(null);
       if (!tr.moved) return;
       movedRef.current = true;
-      if (e.type !== "pointercancel" && tr.delta) {
+      if (e.type !== "pointercancel" && tr.delta && tr.ripple) {
+        tryEdit(current => { const next = rippleTrim(current, tr.ids, tr.edge, tr.delta); overflow(next.cut); return next.edl; });
+        setSel(null);
+      } else if (e.type !== "pointercancel" && tr.delta) {
         editTracks(track => track.segments.some(seg => tr.ids.includes(seg.segment_id))
           ? track.segments.map(seg => tr.ids.includes(seg.segment_id) ? trimClip(seg, tr.edge, tr.delta) : seg) : null);
         if (sel && tr.ids.every(id => sel.clips.includes(id))) {
@@ -1121,7 +1404,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       return;
     }
     if (!edl) return;
-    setSel(null);
+    setSel(null); setTools({ range: null });
     const hit = clipAt(e.clientX, e.clientY);
     if (!hit) return;
     const id = hit.clip?.segment_id;
@@ -1284,7 +1567,10 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   useEffect(() => {
     if (!historyRevision) return;
     groupRef.current = trimRef.current = boxRef.current = null;
+    gesture.current = draftRef.current = null; setDraft(null); setTip(null);
     setSel(null); setMarquee(null); setGroup(null); setTrim(null); setHoverJoin(undefined);
+    const now = useStudio.getState();
+    if (now.project && now.selectedTrackId && now.selectedSegmentId) setChosen({ project: now.project.info.project_id, track: now.selectedTrackId, keys: [now.selectedSegmentId] });
     setDrawingSize(size => size + 1);
   }, [historyRevision]);
 
@@ -1347,22 +1633,20 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   })();
 
   return (
-    <div ref={areaRef} className={"timeline-area at-timeline" + (compact ? " timeline-compact" : "")}>
+    <div ref={areaRef} tabIndex={-1} className={"timeline-area at-timeline" + (compact ? " timeline-compact" : "")}>
       {act&&edl&&<dialog className="act18" ref={d=>{if(d&&!d.open)d.showModal()}} onCancel={()=>setAct(undefined)}><form onSubmit={e=>{
         e.preventDefault()
         const name=String(new FormData(e.currentTarget).get("act")).trim()
         if(!name)return
+        if(act.i>=0){editMark({kind:act.kind??"act",index:act.i,time:act.t,label:act.label},{label:name});setAct(undefined);return}
         const chapter_markers=edl.chapter_markers.slice()
-        if(act.i<0){
- const pos=Number(new FormData(e.currentTarget).get("position"))
- if(chapter_markers.some(m=>Math.abs(m.time_sec-pos)<.01)){window.alert("Já existe um ato neste ponto.");return}
- chapter_markers.push({time_sec:pos,label:name,highlight_audition:false})
- }
-        else chapter_markers[act.i]={...chapter_markers[act.i],label:name}
+        const pos=Number(new FormData(e.currentTarget).get("position"))
+        if(chapter_markers.some(m=>Math.abs(m.time_sec-pos)<.01)){window.alert("Já existe um ato neste ponto.");return}
+        chapter_markers.push({time_sec:pos,label:name,highlight_audition:false})
         chapter_markers.sort((a,b)=>a.time_sec-b.time_sec)
         void commitEdl({...edl,chapter_markers}).catch(e=>setClipMessage({error:true,text:String(e)}))
         setAct(undefined)
-      }}><h2>{act.i<0?'Novo ato':'Renomear ato'} · {fmtHms(act.t)}</h2>{act.i<0&&<label>Posição em segundos<input name="position" type="number" min="0" max={totalSec-.01} step="any" defaultValue={act.t}/></label>}
+      }}><h2>{act.i<0?'Novo ato':act.kind==='mark'?'Renomear marcador':'Renomear ato'} · {fmtHms(act.t)}</h2>{act.i<0&&<label>Posição em segundos<input name="position" type="number" min="0" max={totalSec-.01} step="any" defaultValue={act.t}/></label>}
  <input autoFocus required name="act" maxLength={72} defaultValue={act.label} aria-label="Nome do ato"/><button type="button" onClick={()=>setAct(undefined)}>Cancelar</button><button className="blue">Salvar</button></form></dialog>}
       <div className="overview-bar"><div className="overview-left">
         <input className="overview-tc tabular" aria-label="Tempo do cursor (h:mm:ss.mmm). Digite um tempo e Enter para ir até ele."
@@ -1375,9 +1659,10 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           onKeyDown={event => {
             if (event.key === "Escape") { setTimecodeDraft(null); event.currentTarget.blur(); return; }
             if (event.key !== "Enter") return;
-            const parts = (timecodeDraft ?? "").replace(",", ".").split(":").map(Number);
-            if (parts.length <= 3 && parts.every(n => Number.isFinite(n) && n >= 0)) {
-              const sec = Math.max(0, Math.min(totalSec, parts.reduce((total, n) => total * 60 + n, 0)));
+            event.preventDefault(); event.stopPropagation();
+            const typed = parseClock(timecodeDraft ?? "");
+            if (typed !== undefined) {
+              const sec = Math.min(totalSec, typed);
               setPlayhead(sec);
               // Tocando: o som pula junto. Pausado: só o cursor anda, como no Audition.
               if (useStudio.getState().isPlaying) onScrub?.(sec, "end");
@@ -1421,6 +1706,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         </div>
       </div>
 
+      <ToolStrip canLoop={!!tools.range || !!selectedClip} />
       <TimelineTrackScroll
         laneHeight={laneHeight} baseLaneHeight={baseLaneHeight} minLaneHeight={lowestLaneHeight} maxLaneHeight={maxLaneHeight}
         trackCount={trackCount} laneWeights={laneScales} trackColors={(edl?.tracks ?? []).map((_, index) => trackAccent(index))} rulerHeight={RULER_H} compact={compact} expanded={expanded || fitTracks} onLaneHeight={setLaneHeight}
@@ -1490,7 +1776,11 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
                   }}
                   onLostPointerCapture={() => { laneResize.current = null; }} />
                 <div className="th-top">
-<div className="th-title-wrap"><span className="th-num tabular">{numLabel}</span><span className="th-name" title={[t.name,...fxBadges].join(' · ')}>{t.name}</span><span className="th-count">{t.segments.length}</span></div>
+<div className="th-title-wrap" title="Arraste para mudar a ordem das faixas"
+  onPointerDown={e=>{if(e.button===0){e.currentTarget.setPointerCapture(e.pointerId);setRowDrag({from:ti,to:ti,y:e.clientY})}}}
+  onPointerMove={e=>{if(!rowDrag||!e.currentTarget.hasPointerCapture(e.pointerId)||(!rowDrag.moved&&Math.abs(e.clientY-rowDrag.y)<5))return;const to=rowAt(e.clientY);if(to!==rowDrag.to||!rowDrag.moved)setRowDrag({...rowDrag,to,moved:true})}}
+  onLostPointerCapture={()=>setRowDrag(null)}
+  onPointerUp={()=>{if(rowDrag?.moved&&rowDrag.to!==rowDrag.from)tryEdit(current=>moveTrack(current,rowDrag.from,rowDrag.to))}}><span className="th-num tabular">{numLabel}</span><span className="th-name" title={[t.name,...fxBadges].join(' · ')}>{t.name}</span><span className="th-count">{t.segments.length}</span></div>
 <div className="th-actions">
 <button className={'ms-btn'+(t.mute?' mute-on':'')} aria-pressed={!!t.mute} title="Mutar faixa" onClick={()=>applyTrackUpdate(t.id,tr=>({...tr,mute:!tr.mute}))}>M</button>
 <button className={'ms-btn'+(t.solo?' solo-on':'')} aria-pressed={!!t.solo} title="Solar faixa" onClick={()=>applyTrackUpdate(t.id,tr=>({...tr,solo:!tr.solo}))}>S</button>
@@ -1504,6 +1794,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
             );
           })}
 
+          {rowDrag?.moved && rowDrag.to !== rowDrag.from && <i className="row-drop" aria-hidden="true" style={{ top: laneTops[rowDrag.to > rowDrag.from ? rowDrag.to + 1 : rowDrag.to] - 2 }} />}
         </div>
 
 
@@ -1512,24 +1803,29 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           <canvas
             ref={canvasRef}
             aria-label="Clipes e formas de onda da timeline"
-            title="Arraste pela faixa do nome para mover o clipe e pelas bordas para encurtar ou esticar. Arraste no corpo para selecionar com o retângulo, em uma ou várias faixas; Alt + arrastar um clipe ou a seleção cria uma cópia. Botão direito abre copiar, repetir e volume. Sobre os clipes: linha amarela = volume, tracejada = distância, onda = respiração orgânica."
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
             onPointerCancel={handleCanvasPointerUp}
             onLostPointerCapture={()=>{
+              if(gesture.current){gesture.current.drop(true);gesture.current=null}
               groupRef.current=null;trimRef.current=null;boxRef.current=null
               setGroup(null);setTrim(null);setMarquee(null)
               if(scrubbingRef.current){scrubbingRef.current=false;setIsScrubbing(false);onScrub?.(useStudio.getState().playheadSec,"end")}
             }}
-            onPointerLeave={() => { setHoverRuler(false); setHoverJoin(old => old && { ...old, on: false }); }}
+            onPointerLeave={() => { setHoverRuler(false); setTip(null); setHoverJoin(old => old && { ...old, on: false }); }}
             onClick={handleCanvasClick}
-            onContextMenu={e => { const hit = clipAt(e.clientX, e.clientY); openMenu(e, hit?.track, hit?.clip, hit?.time); }}
+            onContextMenu={e => {
+              const line = envelopeAt(e.clientX, e.clientY);
+              if (line && line.index >= 0) { e.preventDefault(); tryEdit(current => writeEnvelope(current, line.target, toggleCurve(line.points, line.index))); toast(line.points[line.index].linear ? "Trecho suave a partir deste ponto." : "Trecho reto a partir deste ponto."); return; }
+              const hit = clipAt(e.clientX, e.clientY);
+              openMenu(e, hit?.track, hit?.clip, hit?.time);
+            }}
             style={{
               width: "100%",
               height: "100%",
               display: "block",
-              cursor: group?.copy ? "copy" : group ? "grabbing" : trim || hoverMove === "trim" ? "col-resize" : isScrubbing || hoverRuler ? "ew-resize" : "default",
+              cursor: group?.copy ? "copy" : group ? "grabbing" : trim || hoverMove === "trim" ? "col-resize" : hoverMove === "line" ? "ns-resize" : isScrubbing ? "ew-resize" : hoverRuler || tools.tool === "time" ? "text" : "default",
               touchAction: "none",
             }}
           />
@@ -1540,13 +1836,32 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
                 top: laneTops[row] - laneViewport.top + 6, height: laneHeights[row] - 12 }} />;
           })()}
           <div className="au-acts" aria-label="Atos da sessão">
-            {edl?.chapter_markers.map((marker,i,all)=>{
-              const a=Math.max(viewStartSec,marker.time_sec)
-              const b=Math.min(viewEndSec,all[i+1]?.time_sec??totalSec)
-              if(b<=a)return null
-              return <span className={marker.time_sec<=playheadSec&&(all[i+1]?.time_sec??totalSec)>playheadSec?"current":""} key={i} tabIndex={0} role="button" title={marker.label+" · clique para ouvir, duplo clique para renomear"} onClick={()=>onScrub&&useStudio.getState().isPlaying?onScrub(marker.time_sec,'end'):setPlayhead(marker.time_sec)} onDoubleClick={()=>setAct({i,t:marker.time_sec,label:marker.label})} onKeyDown={e=>{if(e.key==='Enter')setAct({i,t:marker.time_sec,label:marker.label})}} style={{left:(a-viewStartSec)*100/viewSpan+'%',width:(b-a)*100/viewSpan+'%'}}>{marker.label}</span>
+            {edl && marksOf(edl).map(mark => {
+              const moving = markDrag?.key === mark.kind + mark.index, time = moving ? markDrag.time : mark.time;
+              if (mark.kind === "mark") return null;
+              const a = Math.max(viewStartSec, time), b = Math.min(viewEndSec, mark.end!);
+              return b > a && <span className={mark.time <= playheadSec && mark.end! > playheadSec ? "current" : ""} key={mark.index} tabIndex={0} role="button"
+                title={`${mark.label} · ${fmtClock(time)} · clique para ir, arraste para mudar o tempo, duplo clique para renomear, Del apaga`} {...markGrip(mark)}
+                style={{ left: (a - viewStartSec) * 100 / viewSpan + "%", width: (b - a) * 100 / viewSpan + "%" }}>{mark.label}</span>;
             })}
           </div>
+          <div className="tl-flags" aria-label="Marcadores">
+            {edl && marksOf(edl).filter(mark => mark.kind === "mark").map(mark => {
+              const time = markDrag?.key === mark.kind + mark.index ? markDrag.time : mark.time;
+              return time >= viewStartSec && time <= viewEndSec && <span key={mark.index} tabIndex={0} role="button" {...markGrip(mark)}
+                title={`${mark.label} · ${fmtClock(time)} · clique para ir, arraste para mover, duplo clique para renomear, Del apaga`}
+                style={{ left: (time - viewStartSec) * 100 / viewSpan + "%" }}>◆ {mark.label}</span>;
+            })}
+          </div>
+          {tools.range && edl && (() => {
+            const { start, end, tracks } = tools.range, left = (Math.max(viewStartSec, start) - viewStartSec) * 100 / viewSpan, right = (Math.min(viewEndSec, end) - viewStartSec) * 100 / viewSpan;
+            const rows = edl.tracks.flatMap((t, i) => !tracks || tracks.includes(t.id) ? [i] : []);
+            return right > left && <div className="tl-span" aria-hidden="true" style={{ left: left + "%", width: right - left + "%" }}>
+              <i style={{ top: 0, height: RULER_H }} />{rows.map(i => {
+                const top = Math.max(RULER_H, laneTops[i] - laneViewport.top), bottom = laneTops[i + 1] - laneViewport.top;
+                return bottom > top && <i key={i} style={{ top, height: bottom - top }} />;
+              })}</div>;
+          })()}
           {(() => {
             // Retângulo pontilhado da seleção: segue o arrasto e depois fica sobre as faixas escolhidas.
             let box: { left: number; top: number; width: number; height: number } | null = null;
@@ -1566,20 +1881,20 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           <button disabled={mergeBusy} onClick={()=>nudge(1)} title="Avançar 1 s · Alt + →">+1 s</button>
           <button type="button" disabled={mergeBusy} onClick={splitSelection} title="Dividir no cursor · Ctrl+K">Cortar</button>
         </>}
-        {onAuditionJoin && selectedTrack && continuousJoins(selectedTrack.segments).length > 0 && <button type="button" className="join-listen" title="Toca de 3 s antes a 3 s depois da emenda mais próxima" onClick={() => {
+        {onAuditionJoin && selectedTrack && continuousJoins(selectedTrack.segments).length > 0 && [false, true].map(repeat => <button key={String(repeat)} type="button" className="join-listen" title={repeat ? "Repete de 3 s antes a 3 s depois da emenda, até você pausar" : "Toca de 3 s antes a 3 s depois da emenda mais próxima e para sozinho"} onClick={() => {
           setHeard(n => n + 1);
           const joins = continuousJoins(selectedTrack.segments);
           const related = selectedClip ? joins.filter(join => join.incomingId === selectedClip.segment_id || join.outgoingId === selectedClip.segment_id) : [];
           const nearest = (related.length ? related : joins).reduce((a, b) => Math.abs(a.start - playheadSec) <= Math.abs(b.start - playheadSec) ? a : b);
-          onAuditionJoin(Math.max(0, nearest.start - 3), Math.min(totalSec, nearest.end + 3));
-        }}>{heard > 0 && <i key={heard} aria-hidden="true" />}Ouvir emenda</button>}
+          onAuditionJoin(Math.max(0, nearest.start - 3), Math.min(totalSec, nearest.end + 3), repeat);
+        }}>{!repeat && heard > 0 && <i key={heard} aria-hidden="true" />}{repeat ? "Emenda em loop" : "Ouvir emenda"}</button>)}
         <button type="button" disabled={mergeBusy || (selectedTrack?.segments.length ?? 0) < 2} onClick={() => void mergeSelection()}
           title="Selecione clipes na mesma faixa com Ctrl + clique, ou mescle a faixa inteira.">
           {mergeBusy ? "Mesclando…" : keys.length > 1 ? `Mesclar ${keys.length} clipes` : "Mesclar faixa"}
         </button>
         {selectedClip && keys.length===1 && <>
 
-          <button type="button" disabled={mergeBusy} title={(rippleOn() ? "Copia logo depois e empurra os clipes seguintes" : "Copia para o próximo espaço livre da camada") + " · Ctrl+D"} onClick={duplicateSelection}>Duplicar</button>
+          <button type="button" disabled={mergeBusy} title={(tools.ripple ? "Copia logo depois e empurra os clipes seguintes" : "Copia para o próximo espaço livre da camada") + " · Ctrl+D"} onClick={duplicateSelection}>Duplicar</button>
           <button type="button" disabled={mergeBusy} title="Colocar mais deste som na camada" aria-haspopup="menu"
             onClick={e => { const r = e.currentTarget.getBoundingClientRect(); if (selectedTrack && edl) setMenu({ x: r.left, y: r.bottom + 6, track: selectedTrack, number: edl.tracks.indexOf(selectedTrack) + 1, clip: selectedClip, start: "repeat" }); }}>Repetir…</button>
         </>}
@@ -1587,6 +1902,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         {mergeBusy && <span role="status">Gravando o áudio da seleção.</span>}
       </div>
           {selectedClip && keys.length === 1 && !group && !trim && <div className="timeline-badge"><ClipBadge clipId={selectedClip.source_clip_id} /></div>}
+          {tip && !group && !trim && <div className="tl-tip" role="status" style={{ left: `clamp(4px, ${tip.x + 14}px, calc(100% - 260px))`, top: Math.max(2, tip.y - 30) }}>{tip.text}</div>}
           {(group||trim)&&<div className="clip-delta">{group?.copy?'Copiar':group?'Mover':'Aparar'} · {(group?.dt??trim?.delta??0)<0?'−':'+'}{fmtClock(Math.abs(group?.dt??trim?.delta??0))}</div>}
           {playheadRatio >= 0 && playheadRatio <= 1 && <div className="timeline-playhead" aria-hidden="true"
             style={{ transform: `translateX(${playheadRatio * 100}cqw)` }}>
@@ -1595,6 +1911,12 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           </div>
         </div>
       </TimelineTrackScroll>
+      {tools.range && edl && <RangeBar edl={edl} range={tools.range} trackId={selectedTrackId} onDelete={removeRange}
+        onSilence={seconds => { const range = tools.range!; tryEdit(current => { const next = insertSilence(current, range.start, seconds, range.tracks); overflow(next.cut); return next.edl; }); }}
+        onGain={db => { const range = tools.range!; tryEdit(current => gainRange(current, range, db)); toast(`${valueText("volume", db)} no intervalo.`); }}
+        onFade={entering => { const range = tools.range!; tryEdit(current => fadeRange(current, range, entering)); toast(`Fade ${entering ? "in" : "out"} aplicado no intervalo.`); }} />}
+      {tools.marks && edl && <MarkersPanel edl={edl} playhead={playheadSec} onAdd={() => markAt(playheadSec)} onGo={goTo} onDelete={dropMark} onChange={editMark}
+        onSwap={(mark, step) => tryEdit(current => swapMark(current, mark, step))} />}
       <div className="timeline-hbar" role="scrollbar" aria-label="Rolar a timeline na horizontal" aria-orientation="horizontal"
         aria-valuemin={0} aria-valuemax={Math.round(totalSec - viewSpan)} aria-valuenow={Math.round(viewStartSec)}
         onPointerDown={e => {
@@ -1617,8 +1939,9 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           await commitEdl(next);
         }} onClose={() => setMenu(null)}
         canPaste={clipboardRef.current.length > 0}
-        onClip={{ copy: ids => copyClips(ids), paste: at => pasteClips(at ?? playheadSec, menu.track.id), repeat: repeatSelection, remove: removeClips,
-          gain: (id, db) => editClips(menu.track.id, track => track.segments.map(seg => seg.segment_id === id ? gainClip(seg, db) : seg)) }}
+        onClip={{ copy: ids => copyClips(ids), paste: at => pasteClips(at ?? playheadSec, menu.track.id), repeat: repeatSelection, scatter: repeatAtRandom, remove: removeClips,
+          gain: (id, db) => tryEdit(current => editClip(id, clip => setGain(clip, db), current)),
+          join: (id, change) => tryEdit(current => editClip(id, clip => ({ ...clip, edit: { ...clip.edit, ...change } }), current)) }}
         onDuplicateLayer={duplicateLayer}
         onDelete={deleteTrack} onAsk={text => { setDockTab("chat"); void sendChat(text); }} /></div>,document.body)}
     </div>

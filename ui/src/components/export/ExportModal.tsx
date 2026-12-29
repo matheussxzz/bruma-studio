@@ -1,3 +1,4 @@
+import { isBlocked, verdictLabel } from "../../originality";
 import {useShallow} from "zustand/react/shallow";
 
 import { useEffect, useRef, useState } from "react";
@@ -113,7 +114,8 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     [];
 
   const unchecked = typeof originality === "string" ? originality : null;
-  const rejected = originality && typeof originality !== "string" && !originality.approved ? originality : null;
+  const rejected = originality && typeof originality !== "string" && isBlocked(originality) ? originality : null;
+  const cleared = originality && typeof originality !== "string" && !rejected ? originality : null;
   const repeated = rejected?.repeated_excerpts ?? [];
 
   const swapRepeated = () => {
@@ -158,7 +160,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
         {(rejected || unchecked) && !rendering && (
           <div className="vault-box" role="alert" style={{ marginBottom: 14, borderColor: "var(--status-danger)" }}>
             <strong style={{ color: "var(--status-danger)" }}>
-              {rejected ? "Este áudio repete demais o que já foi publicado" : "Não consegui conferir a originalidade"}
+              {rejected ? "Originalidade reprovada: este áudio repete demais" : "Não consegui conferir a originalidade"}
             </strong>
             {unchecked && <p>{unchecked}</p>}
             {rejected && <>
@@ -182,6 +184,20 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
                 Exportar mesmo assim (confirmar)
               </button>
             </div>
+          </div>
+        )}
+        {!originality && !rendering && <p className="field-hint" role="status">Conferindo a originalidade…</p>}
+        {cleared && !rendering && (
+          <div className="vault-box" role="status" style={{ marginBottom: 14, borderColor: cleared.verdict === "aprovado" ? "var(--status-success)" : "var(--status-warning)" }}>
+            <strong>Originalidade · {verdictLabel(cleared)}</strong>
+            <p>
+              {cleared.verdict !== "sem_historico" && <>Maior vídeo: {pct1(cleared.max_source_reuse_pct)} · Acumulado no canal: {pct1(cleared.same_channel_cumulative_reuse_pct)} · </>}
+              Dentro deste vídeo: {pct1(cleared.internal_reuse_pct)}
+            </p>
+            {cleared.verdict !== "aprovado" && <ul>{cleared.notes.map((note, i) => <li key={i}>{note}</li>)}</ul>}
+            {cleared.verdict === "alerta" && <div className="btn-row">
+              <button type="button" className="btn" onClick={swapRepeated}>Trocar trechos repetidos automaticamente</button>
+            </div>}
           </div>
         )}
         <div className="ship-body"><section className="listen"><h3>Prévia</h3>

@@ -222,7 +222,7 @@ pub fn add_suggested_layer(paths: &AppPaths, roots: &[String], bundle: &Path, cl
     anyhow::ensure!(in_vault(paths, roots, clip_id), "A gravação não está mais no acervo.");
     let state = load_project_state(paths, bundle)?;
     let mut edl = state.edl.clone().ok_or_else(|| anyhow!("Componha o áudio antes de adicionar uma camada."))?;
-    anyhow::ensure!(edl.tracks.len() < 16, "O projeto já tem 16 camadas.");
+    anyhow::ensure!(edl.tracks.len() < crate::edl::MAX_TRACKS, "O projeto já tem {} camadas.", crate::edl::MAX_TRACKS);
     let old = edl.clone();
     let mut clip = catalog::get_clip_by_id(&paths.catalog_db, clip_id)?.entry;
     let base = edl.tracks.iter().find(|track| matches!(track.role, TrackRole::BaseAmbience)).or(edl.tracks.first())
@@ -252,7 +252,7 @@ pub fn add_suggested_layer(paths: &AppPaths, roots: &[String], bundle: &Path, cl
     for (i, segment) in segments.iter_mut().enumerate() { segment.segment_id = format!("seg_{id}_{i}"); }
     let jump = segments[0].timeline_start_sec;
     edl.tracks.push(Track { id: id.clone(), name: name.into(), role: TrackRole::SecondaryTexture, color_token: Some(ColorToken::NatureSage),
-        gain_db: (gain_db * 10.0).round() / 10.0, pan: pan.clamp(-1.0, 1.0), mute: Some(false), solo: Some(false), meander: None, dsp_chain: None, segments });
+        gain_db: (gain_db * 10.0).round() / 10.0, pan: pan.clamp(-1.0, 1.0), mute: Some(false), solo: Some(false), meander: None, gain_automation: None, dsp_chain: None, segments });
     edl.cached_calibration_gain = None;
     commit_chat_edit(paths, roots, bundle, state, &old, edl, vec![format!("Camada sugerida '{name}' adicionada: {}", clip.filename)], Some(jump), "diretor_criativo", None)?;
     Ok(id)

@@ -356,7 +356,7 @@ fn exportar(paths: &AppPaths, settings: &Settings, projeto: &Path, pasta: &Path)
     // Aqui a aprovação é de quem chamou: a repetição vai como aviso e não segura a exportação.
     match encoder::originality(paths, &bundle) {
         Ok(o) if o.approved => {}
-        Ok(o) => emitir(json!({"tipo":"aviso","texto":format!("Originalidade reprovada. {}", o.notes.join(" ")),"originalidade":o})),
+        Ok(o) => emitir(json!({"tipo":"aviso","texto":format!("Originalidade: {}. {}", o.headline().to_lowercase(), o.notes.join(" ")),"originalidade":o})),
         Err(e) => emitir(json!({"tipo":"aviso","texto":format!("Não consegui conferir a originalidade: {e}")})),
     }
     let opts = ExportOptions { wav: false, mp3: true, m4a: false, bit_depth: 24, sample_rate: 48000,

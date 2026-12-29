@@ -176,6 +176,9 @@ export const api = {
   nativeSeek: (positionSec: number): Promise<boolean> =>
     native ? invoke("native_seek", { positionSec }) : Promise.resolve(false),
 
+  nativeSpan: (span: { start: number; end: number; repeat: boolean } | null): Promise<void> =>
+    native ? invoke("native_span", { startSec: span?.start ?? null, endSec: span?.end ?? null, repeat: !!span?.repeat }) : Promise.resolve(),
+
   nativeVolume: (volume: number): Promise<void> =>
     native ? invoke("native_volume", { volume }) : Promise.resolve(),
 
@@ -253,8 +256,8 @@ export const api = {
   runStudioAgent: (role: string): Promise<string> =>
     native ? invoke("run_studio_agent", { role }) : mockApi.run_studio_agent(role),
 
-  newVariation: (avoidRepeats = false): Promise<ProjectInfo> =>
-    native ? invoke("new_variation", { avoidRepeats }) : mockApi.new_variation(),
+  newVariation: (avoidRepeats: boolean, keepManual: boolean): Promise<ProjectInfo> =>
+    native ? invoke("new_variation", { avoidRepeats, keepManual }) : mockApi.new_variation(),
 
   setProjectLoop: (seconds: number | null): Promise<ProjectInfo> =>
     native ? invoke("set_project_loop", { seconds }) : mockApi.set_project_loop(seconds),

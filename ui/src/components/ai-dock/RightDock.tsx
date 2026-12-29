@@ -1,7 +1,7 @@
 import { toast, clearToastErrors } from "../../Toasts";
 import { panLabel } from "../../text";
 import { duplicateWithNotice } from "../timeline/duplicate";
-import { rippleOn, setRipple } from "../timeline/clipEdits";
+import { setTools, useTools } from "../timeline/tools";
 import { Icon, type IconName } from "../apple/Icon";
 import { useEffect, useRef, useState } from "react";
 import { useStudio } from "../../stores/studioStore";
@@ -9,7 +9,10 @@ import { api } from "../../ipc/api";
 import type { DspChain, Edl, Track } from "../../ipc/types";
 import { trackAccent as paletteAccent } from "../timeline/trackPalette";
 import { continuousJoins } from "../timeline/clipEdits";
-import { DSP_PRESETS } from "./dspPresets";
+import { DSP_PRESETS, touchDsp } from "./dspPresets";
+import { KeepManual } from "../../KeepManual";
+import { verdictLabel } from "../../originality";
+import { plural } from "../../text";
 import { SleepPanel } from "../intake/SleepPanel";
 import { AppleSegmented } from "../apple/AppleSegmented";
 import { AppleSlider } from "../apple/AppleSlider";
@@ -129,7 +132,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
     playheadSec,
   } = useStudio();
   const setClipMsg = (message: { text: string; error: boolean } | null) => message ? toast(message.text, message) : clearToastErrors();
-  const [ripple, changeRipple] = useState(rippleOn);
+  const ripple = useTools(t => t.ripple);
   const [spaces, setSpaces] = useState<[string, string][]>([]);
   useEffect(() => { void api.listIrs().then(setSpaces); }, []);
   const [mergeBusy, setMergeBusy] = useState(false);
@@ -324,7 +327,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
 
   const mutateTrackDsp = (patch: Partial<DspChain>, commit: boolean) => {
     mutateTrack((t) => {
-      t.dsp_chain = { ...(t.dsp_chain ?? {}), ...patch };
+      t.dsp_chain = touchDsp(t.dsp_chain, patch);
     }, commit);
   };
 
@@ -334,7 +337,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
     mutateEdl((d) => {
       d.tracks = d.tracks.map((t) => ({
         ...t,
-        dsp_chain: { ...(t.dsp_chain ?? {}), bypass_all: anyActive },
+        dsp_chain: touchDsp(t.dsp_chain, { bypass_all: anyActive }),
       }));
       return d;
     }, true);
@@ -521,6 +524,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
               onClick={() => { setVariationError(""); void newVariation().catch(error => setVariationError(String(error))); }}>
               <Icon name="shuffle" size={14} /> {variationBusy ? "Gerando variação…" : "Gerar nova variação"}
             </button>
+            <KeepManual />
           </div>
           {variationError && <p role="alert">{variationError}</p>}
           <p className="team-desc" style={{ margin: "0 0 12px" }}>
@@ -619,7 +623,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                       title={selTrack.role === "base_ambience" ? "A camada base não pode ser excluída." : "Apaga esta camada do projeto."}
                       onClick={deleteTrack}>Excluir camada</button>
                   </div>
-                  <label className="ripple-option"><input type="checkbox" checked={ripple} onChange={(e) => { setRipple(e.target.checked); changeRipple(e.target.checked); }} /> Ao duplicar, empurrar os clipes seguintes</label>
+                  <label className="ripple-option"><input type="checkbox" checked={ripple} onChange={(e) => setTools({ ripple: e.target.checked })} /> Ripple: apagar, aparar e duplicar movem os clipes seguintes</label>
                 </div>
               </div>
 
@@ -1163,17 +1167,19 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
 
 
           {report?.originality && <section className="audit-panel">
-            <strong>Originalidade · {report.originality.approved ? "Aprovada" : "Reprovada"}</strong>
+            <strong>Originalidade · {verdictLabel(report.originality)}</strong>
             <div className="audit-values">
               <div data-fail={report.originality.max_source_reuse_pct > 25 || (report.originality.same_channel_max_reuse_pct ?? 0) > 18}>Maior vídeo<b>{pct1(report.originality.max_source_reuse_pct)}</b>Até 25,0% · neste canal {pct1(report.originality.same_channel_max_reuse_pct)} de 18,0%</div>
               <div data-fail={(report.originality.same_channel_cumulative_reuse_pct ?? 0) > (report.originality.cumulative_limit_pct ?? Infinity)}>Acumulado no canal<b>{pct1(report.originality.same_channel_cumulative_reuse_pct)}</b>{report.originality.cumulative_limit_pct ? "Até " + pct1(report.originality.cumulative_limit_pct) : "Só avisa"}</div>
               <div>Acumulado geral<b>{pct1(report.originality.global_cumulative_reuse_pct)}</b>Todos os canais</div>
               <div>Dentro deste vídeo<b>{pct1(report.originality.internal_reuse_pct)}</b>Volta a gravações já usadas</div>
+              {report.originality.base_distinct_pct != null && <div data-fail={!!report.originality.base_missing?.length}>Chuva principal<b>{pct1(report.originality.base_distinct_pct)}</b>De material diferente · {plural(report.originality.base_recordings ?? 0, "gravação", "gravações")}</div>}
               <div data-fail={(report.originality.creative_similarity ?? 0) > .35}>Semelhança<b>{report.originality.creative_similarity?.toFixed(4) ?? "—"}</b>Até 0,35</div>
             </div>
             {report.originality.closest_video ? "Maior reuso com " + report.originality.closest_video : "Sem trechos em comum no histórico"}
             {!!report.originality.channel_cooldown_violations?.length && <div>Já tocaram nos últimos 5 vídeos do canal · {report.originality.channel_cooldown_violations.join(", ")}</div>}
             {!!report.originality.internal_repeats?.length && <div>Mais repetidas neste vídeo · {report.originality.internal_repeats.slice(0, 5).map(([name, count]) => `${name} (${count}×)`).join(", ")}</div>}
+            {!!report.originality.base_missing?.length && <div>Faltam no acervo · {report.originality.base_missing.map(([name, count]) => `${plural(count, "gravação", "gravações")} de ${name}`).join(", ")}</div>}
             <div>Distância criativa mínima · {report.originality.creative_similarity ? report.originality.creative_distance.toFixed(4) : "sem referência"}</div>
             {report.export_measurement?.acoustic_match && <div>Similaridade acústica final: {pct1(report.export_measurement.acoustic_match[0])} (vs {report.export_measurement.acoustic_match[1]})</div>}
           </section>}

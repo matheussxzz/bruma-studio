@@ -441,12 +441,13 @@ fn weave(seg: &Segment, seed: u64, rng: &mut ChaCha8Rng) -> Vec<ResolvedSlice> {
 pub(crate) struct SegmentJoin {
     pub start: f64,
     pub end: f64,
+    pub curve: CrossfadeCurve,
 }
 
 impl SegmentJoin {
     pub fn gain(self, time_sec: f64, entering: bool) -> f32 {
         fade_gain(
-            &CrossfadeCurve::EqualPower,
+            &self.curve,
             (time_sec - self.start) / (self.end - self.start),
             entering,
         )
@@ -480,15 +481,24 @@ pub(crate) fn segment_join(a: &Segment, b: &Segment) -> Option<SegmentJoin> {
     let requested = b.transition_in_crossfade_ms.unwrap_or(b.crossfade_ms) as f64 / 1000.0;
     let left_span = a.timeline_end_sec - a.timeline_start_sec;
     let right_span = b.timeline_end_sec - start;
+    let edit = b.edit.as_ref();
+    let curve = edit.and_then(|edit| edit.join_curve).unwrap_or(CrossfadeCurve::EqualPower);
+    if let Some(seconds) = edit.and_then(|edit| edit.join_sec).filter(|_| end - start >= -0.001) {
+        // Som pontual acaba onde a gravação acaba; camada contínua pode seguir por baixo da próxima.
+        let reach = if matches!(a.remix_mode, RemixMode::OneShotEvent | RemixMode::Direct) { end - start }
+            else { (end - start).max(left_span.min(right_span) * 0.5) };
+        let length = seconds.min(reach);
+        if length > 0.01 { return Some(SegmentJoin { start, end: start + length, curve }); }
+    }
     let long_loops = matches!(a.remix_mode, RemixMode::SourceLoop | RemixMode::TextureWeave)
         && matches!(b.remix_mode, RemixMode::SourceLoop | RemixMode::TextureWeave)
         && left_span.min(right_span) >= 1800.0;
     if long_loops && playback_end(b) > playback_end(a) && end - start >= -0.001 && end - start <= 6.001 {
         let overlap = (if (180.0..=900.0).contains(&requested){requested}else{requested.clamp(900.0,1800.0)}).min(right_span * 0.5).min(left_span * 0.5);
-        return Some(SegmentJoin { start, end: start + overlap });
+        return Some(SegmentJoin { start, end: start + overlap, curve });
     }
     if end - start > 1e-6 {
-        return Some(SegmentJoin { start, end });
+        return Some(SegmentJoin { start, end, curve });
     }
     if matches!(a.remix_mode, RemixMode::Direct | RemixMode::OneShotEvent)
         || matches!(b.remix_mode, RemixMode::Direct | RemixMode::OneShotEvent)
@@ -499,7 +509,7 @@ pub(crate) fn segment_join(a: &Segment, b: &Segment) -> Option<SegmentJoin> {
     let overlap = requested.clamp(3.0, 6.0).min(
         (a.timeline_end_sec - a.timeline_start_sec).min(b.timeline_end_sec - start) * 0.4,
     );
-    (overlap > 0.01).then_some(SegmentJoin { start, end: start + overlap })
+    (overlap > 0.01).then_some(SegmentJoin { start, end: start + overlap, curve })
 }
 pub fn fade_gain(curve: &CrossfadeCurve, alpha: f64, is_fade_in: bool) -> f32 {
     let a = alpha.clamp(0.0, 1.0);
@@ -508,8 +518,24 @@ pub fn fade_gain(curve: &CrossfadeCurve, alpha: f64, is_fade_in: bool) -> f32 {
         CrossfadeCurve::EqualPower => (t * std::f64::consts::FRAC_PI_2).sin(),
         CrossfadeCurve::Linear => t,
         CrossfadeCurve::SCurve => t * t * (3.0 - 2.0 * t),
+        CrossfadeCurve::Logarithmic => (1.0 + 9.0 * t).log10(),
     };
     val as f32
+}
+
+/// Ganho das rampas que a pessoa desenhou nas bordas do clipe.
+pub(crate) fn edit_gain(clip: &Segment, time: f64) -> f64 {
+    let Some(edit) = &clip.edit else { return 1.0 };
+    let ramp = |elapsed: f64, length: Option<f64>, bend: Option<f64>| length.filter(|n| *n > 0.0)
+        .map_or(1.0, |n| (elapsed / n).clamp(0.0, 1.0).powf(4f64.powf(bend.unwrap_or(0.0))));
+    ramp(time - clip.timeline_start_sec, edit.fade_in_sec, edit.fade_in_curve)
+        * ramp(clip.timeline_end_sec - time, edit.fade_out_sec, edit.fade_out_curve)
+}
+
+/// Quanto do caminho entre dois pontos já passou (0..1): cosseno suave ou reta.
+pub(crate) fn curve_position(t: f64, from: f64, to: f64, linear: Option<bool>) -> f64 {
+    let u = ((t - from) / (to - from).max(1e-6)).clamp(0.0, 1.0);
+    if linear == Some(true) { u } else { 0.5 * (1.0 - (u * std::f64::consts::PI).cos()) }
 }
 
 pub fn evaluate_automation_db(points: Option<&Vec<AutomationPoint>>, t_sec: f64) -> f64 {
@@ -525,11 +551,7 @@ pub fn evaluate_automation_db(points: Option<&Vec<AutomationPoint>>, t_sec: f64)
     let first = pts.partition_point(|p| p.time_sec < t_sec).saturating_sub(1);
     if let Some(w) = pts[first..].get(..2) {
         if t_sec >= w[0].time_sec && t_sec <= w[1].time_sec {
-            let span = (w[1].time_sec - w[0].time_sec).max(1e-6);
-            let u = ((t_sec - w[0].time_sec) / span).clamp(0.0, 1.0);
-            // Interpolação cosseno suave (sem quinas audíveis)
-            let smooth = 0.5 * (1.0 - (u * std::f64::consts::PI).cos());
-            return w[0].gain_db + (w[1].gain_db - w[0].gain_db) * smooth;
+            return w[0].gain_db + (w[1].gain_db - w[0].gain_db) * curve_position(t_sec, w[0].time_sec, w[1].time_sec, w[0].linear);
         }
     }
     pts.last().map(|p| p.gain_db).unwrap_or(0.0)
@@ -546,6 +568,27 @@ mod tests {
         let gi = fade_gain(&CrossfadeCurve::EqualPower, a, true) as f64;
         let go = fade_gain(&CrossfadeCurve::EqualPower, a, false) as f64;
         assert!((gi * gi + go * go - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn manual_joins_fades_and_straight_envelopes() {
+        let point = |time_sec, gain_db, linear| AutomationPoint { time_sec, gain_db, linear };
+        let curve = vec![point(0.0, 0.0, Some(true)), point(10.0, -10.0, None), point(20.0, 0.0, None)];
+        assert!((evaluate_automation_db(Some(&curve), 2.0) + 2.0).abs() < 1e-9, "reta");
+        assert!((evaluate_automation_db(Some(&curve), 12.0) + 9.045).abs() < 0.01, "suave como antes");
+
+        let mut a = crate::uniqueness::tests::make_edl("p", "clip_a", 0.0, 60.0).tracks[0].segments[0].clone();
+        (a.timeline_start_sec, a.timeline_end_sec, a.remix_mode) = (0.0, 100.0, RemixMode::SourceLoop);
+        let mut b = a.clone();
+        (b.timeline_start_sec, b.timeline_end_sec) = (100.0, 200.0);
+        let auto = segment_join(&a, &b).unwrap();
+        assert!(auto.end - auto.start <= 6.0 && auto.curve == CrossfadeCurve::EqualPower);
+        b.edit = Some(crate::edl::ClipEdit { join_sec: Some(20.0), join_curve: Some(CrossfadeCurve::Logarithmic),
+            fade_out_sec: Some(10.0), fade_out_curve: Some(1.0), ..Default::default() });
+        let join = segment_join(&a, &b).unwrap();
+        assert_eq!((join.end - join.start, join.curve), (20.0, CrossfadeCurve::Logarithmic));
+        assert_eq!((edit_gain(&b, 150.0), edit_gain(&b, 200.0)), (1.0, 0.0));
+        assert!((edit_gain(&b, 195.0) - 0.0625).abs() < 1e-9, "curvatura 1 = quarta potência");
     }
 
     #[test]
@@ -595,10 +638,10 @@ mod tests {
                 gain_db: 0.0,
                 pan: 0.0,
                 mute: None,
-                solo: None, meander: None,
+                solo: None, meander: None, gain_automation: None,
                 dsp_chain: None,
                 segments: vec![Segment {
-                    home_window_sec: None, stereo_width: None,
+                    edit: None, home_window_sec: None, stereo_width: None,
                     playback_trim: None,
                     segment_id: "seg_long".into(),
                     source_clip_id: "clip_0123456789abcdef".into(),
@@ -621,7 +664,7 @@ mod tests {
                 }],
             }],
             chapter_markers: vec![],
-            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
+            headphone_binaural: None, headphone_bs2b: None, user_markers: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -665,10 +708,10 @@ mod tests {
                 gain_db: 0.0,
                 pan: 0.0,
                 mute: None,
-                solo: None, meander: None,
+                solo: None, meander: None, gain_automation: None,
                 dsp_chain: None,
                 segments: vec![Segment {
-                    home_window_sec: None, stereo_width: None,
+                    edit: None, home_window_sec: None, stereo_width: None,
                     playback_trim: None,
                     segment_id: "seg1".into(),
                     source_clip_id: "clip_0123456789abcdef".into(),
@@ -691,7 +734,7 @@ mod tests {
                 }],
             }],
             chapter_markers: vec![],
-            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
+            headphone_binaural: None, headphone_bs2b: None, user_markers: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -706,7 +749,7 @@ mod tests {
     #[test]
     fn texture_weave_draws_all_pieces_from_the_home_window() {
         let seg = Segment {
-            home_window_sec: Some([60.0, 100.0]), stereo_width: Some(0.9),
+            edit: None, home_window_sec: Some([60.0, 100.0]), stereo_width: Some(0.9),
             playback_trim: None, segment_id: "s".into(), source_clip_id: "c".into(),
             source_start_sec: 0.0, source_end_sec: 180.0, timeline_start_sec: 0.0, timeline_end_sec: 3600.0,
             remix_mode: RemixMode::TextureWeave, sub_slice_range_sec: None, crossfade_ms: 4000,

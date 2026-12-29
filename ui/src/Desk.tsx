@@ -8,8 +8,8 @@ import {useStudio} from './stores/studioStore'
 import {TimelineStage} from './components/timeline/TimelineStage'
 import {RightDock} from './components/ai-dock/RightDock'
 import {FileMenu,fileNewEvent} from './components/home/FileMenu'
-import {api} from './ipc/api'
-import {deskKey,DOCK_TABS,DOCK_LABELS,isTyping} from './deskKeys'
+import {api,isTauri} from './ipc/api'
+import {DOCK_TABS,DOCK_LABELS,isTyping} from './deskKeys'
 import {mountSky} from './wallpaper'
 import {applyTheme} from './theme'
 import './components/intake/rainStudio.css'
@@ -19,6 +19,7 @@ import './Liquid.css'
 import './Tahoe.css'
 import './Studio.css'
 
+type Span={start:number;end:number;repeat:boolean}
 type Props={home:()=>void;toggle:()=>void;stop:()=>void;seek:(n:number)=>void;scrub:(n:number,phase:'start'|'move'|'end')=>void}
 export default function Desk({home,toggle,stop,seek,scrub}:Props){
  useEffect(()=>{
@@ -41,8 +42,27 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
  const [mix,setMix]=useState(false)
  const s=useStudio(), edl=s.project?.edl, [note,N]=useState(''),[busy,B]=useState(false),[dock,P]=useState(false)
  const [adding,setAdding]=useState(false)
- const layer=useRef<HTMLDialogElement>(null),end=useRef<number|null>(null)
- useEffect(()=>{if(end.current!==null&&s.playheadSec>=end.current){end.current=null;stop()}},[s.playheadSec,stop])
+ const layer=useRef<HTMLDialogElement>(null),end=useRef<Span|null>(null)
+ const range=useTools(t=>t.range),loop=useTools(t=>t.loop),help=useTools(t=>t.help)
+ const clip=edl?.tracks.find(t=>t.id===s.selectedTrackId)?.segments.find(c=>c.segment_id===s.selectedSegmentId)
+ const from=range?.start??clip?.timeline_start_sec,to=range?.end??(clip&&clipEnd(clip))
+ const looped=useRef<Span|null>(null)
+ looped.current=loop&&from!==undefined&&to!==undefined?{start:from,end:to,repeat:true}:null
+ // O motor repete ou para sozinho no fim do trecho; sem ele (prévia no navegador), a agulha faz isso.
+ const listen=useCallback((span:Span|null)=>{end.current=span;void api.nativeSpan(span??looped.current).catch(()=>{})},[])
+ useEffect(()=>{if(!end.current)listen(null)},[loop,from,to,listen])
+ useEffect(()=>()=>{void api.nativeSpan(null).catch(()=>{})},[])
+ useEffect(()=>{
+  const span=end.current??looped.current
+  if(!span||!s.isPlaying||s.playheadSec<span.end||s.playheadSec>span.end+1)return
+  if(!span.repeat){listen(null);stop()}
+  else if(!isTauri())scrub(span.start,'end')
+ },[s.playheadSec,s.isPlaying,stop,scrub,listen])
+ useEffect(()=>{
+  if(!s.isPlaying&&!s.isBufferingPreview){if(end.current)listen(null);setSpeed(n=>Math.abs(n)<=4?1:n)}
+  const span=!end.current&&looped.current,at=useStudio.getState().playheadSec
+  if(s.isPlaying&&span&&(at<span.start-.05||at>=span.end))scrub(span.start,'end')
+ },[s.isPlaying,s.isBufferingPreview,loop,listen,scrub])
  useEffect(()=>{function fresh(){home();setTimeout(()=>window.dispatchEvent(new Event(fileNewEvent)),150)}
  window.addEventListener(fileNewEvent,fresh);return()=>window.removeEventListener(fileNewEvent,fresh)},[home])
  // Dentro do diálogo o erro aparece nele; fora, no canto.
@@ -52,29 +72,37 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
  const leveling=s.agentBusy==='nivelador'
  async function improve(){
  if(!edl)return
- const copy=structuredClone(edl)
- for(const t of copy.tracks){
- const d=t.dsp_chain??={}
- d.bypass_all=false; d.de_clicker_enabled=true
- d.highpass_hz=Math.max(d.highpass_hz??0,t.role==='base_ambience'?28:22)
- d.anti_hiss_air_shelf_db=Math.min(d.anti_hiss_air_shelf_db??0,-1.5)
- d.de_harsh_band_hz??=3600;d.de_harsh_cut_db=Math.min(d.de_harsh_cut_db??0,-1.2)
+ const clean=cleanSound(edl)
+ if(clean.changed)await s.commitEdl(clean.edl)
+ toast((clean.changed?'Limpeza aplicada':'O som já estava limpo')+'\n'+clean.report,{sticky:true,...(clean.changed&&{action:{label:'Desfazer',run:()=>void job(s.undoEdl)}})})
  }
- await s.commitEdl(copy)
+ const jump=(time:number)=>{if(end.current)listen(null);if(s.isPlaying)scrub(time,'end');else s.setPlayhead(time)}
+ const by=(n:number)=>()=>jump(Math.max(0,Math.min(total,useStudio.getState().playheadSec+n)))
+ const tab=(name:typeof DOCK_TABS[number])=>()=>{s.setDockTab(name);P(true)}
+ // J e L: a primeira vez toca, as seguintes dobram até 4×.
+ const shuttle=(way:1|-1)=>()=>{
+  if(!s.isPlaying&&!s.isBufferingPreview){setSpeed(way);toggle();return}
+  setSpeed(n=>n*way>0?way*Math.min(4,Math.abs(n)*2):way)
  }
- const jump=(time:number)=>{end.current=null;if(s.isPlaying)scrub(time,'end');else s.setPlayhead(time)}
+ const moves:Partial<Record<Action,()=>void>>={
+  start:()=>jump(0),end:()=>jump(total),back:by(-10),forward:by(10),backMinute:by(-60),forwardMinute:by(60),
+  shuttleBack:shuttle(-1),shuttleForward:shuttle(1),shuttleStop:()=>{setSpeed(1);if(s.isPlaying||s.isBufferingPreview)stop()},
+  playSelection:()=>{listen(null);seek(from??useStudio.getState().playheadSec)},
+  loop:()=>{if(loop||from!==undefined)setTools({loop:!loop});else toast('Marque um intervalo na régua ou selecione um clipe para repetir.')},
+  previousMark:()=>jump(nextMark(edl!,useStudio.getState().playheadSec,-1)),nextMark:()=>jump(nextMark(edl!,useStudio.getState().playheadSec,1)),
+  tabDirector:tab('chat'),tabInspector:tab('inspector'),tabReport:tab('report'),tabTeam:tab('team'),help:()=>setTools({help:true}),
+ }
  // Lido pelo atalho sem refazer o ouvinte a cada quadro da agulha.
  const keys=useRef((_:KeyboardEvent)=>{})
  keys.current=e=>{
-  const el=e.target as HTMLElement|null, action=edl&&deskKey(e)
-  if(!action||isTyping(el)||el?.closest?.('[role=menu]')||s.exportOpen||s.settingsOpen||document.querySelector('.encoder,dialog[open],.compose-page,.pv-ctx'))return
+  const el=e.target as HTMLElement|null, action=edl&&actionFor(e), run=action&&moves[action]
+  if(!run||isTyping(el)||el?.closest?.('[role=menu]')||s.exportOpen||s.settingsOpen||document.querySelector('.encoder,dialog[open],.compose-page,.pv-ctx'))return
   // Antes dos controles: a seta anda a agulha sem mexer no deslizante que ficou com o foco.
   e.preventDefault();e.stopPropagation()
-  if(action.tab){s.setDockTab(action.tab);P(true)}
-  else jump(action.by===undefined?0:Math.max(0,Math.min(total,useStudio.getState().playheadSec+action.by)))
+  if(!e.repeat||/^(back|forward)/.test(action!))run()
  }
  useEffect(()=>{const press=(e:KeyboardEvent)=>keys.current(e);window.addEventListener('keydown',press,true);return()=>window.removeEventListener('keydown',press,true)},[])
- const audition=(a:number,b:number)=>{end.current=b;seek(a)}
+ const audition=(start:number,end:number,repeat=false)=>{listen({start,end,repeat});seek(start)}
 
  const [mode,setMode]=useState(document.documentElement.dataset.mode)
  useEffect(()=>{const theme=()=>setMode(document.documentElement.dataset.mode);window.addEventListener('resize',theme);const endSky=mountSky();return()=>{window.removeEventListener('resize',theme);endSky();void api.nativeVolume(1)}},[])
@@ -91,6 +119,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
      last=now
      if(!st.isPlaying||document.querySelector('.timeline-playhead span'))return
      if(pos>=total){stop();st.setPlayhead(total);setSpeed(1)}
+     else if(pos<=0){stop();st.setPlayhead(0);setSpeed(1)}
      else scrub(pos,'end')
    },100)
    return()=>window.clearInterval(id)
@@ -117,7 +146,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
           <button id="btn-undo" onClick={()=>job(s.undoEdl)} title="Desfazer (Ctrl/Cmd+Z)" aria-label="Desfazer">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
           </button>
-          <button id="btn-redo" onClick={()=>job(s.redoEdl)} title="Refazer (Ctrl/Cmd+Shift+Z)" aria-label="Refazer">
+          <button id="btn-redo" onClick={()=>job(s.redoEdl)} title="Refazer (Ctrl+Y ou Ctrl+Shift+Z)" aria-label="Refazer">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
           </button>
         </div>
@@ -150,7 +179,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
 
         <span className="v-divider" aria-hidden="true"></span>
 
-        <button className="glass-pill-btn" id="btn-clean" onClick={()=>job(improve,'Limpeza aplicada às faixas.')} disabled={busy||!edl||s.variationBusy||!!s.agentBusy}  title="Ativar suavização e filtro passa-alta">
+        <button className="glass-pill-btn" id="btn-clean" onClick={()=>job(improve)} disabled={busy||!edl||s.variationBusy||!!s.agentBusy}  title="Tira estalos, chiado e graves inúteis, sem mudar o que você ajustou à mão">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
           Limpar som
         </button>
@@ -160,10 +189,11 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
           {leveling?'Nivelando'+(s.agentProgress?.[1]?` ${s.agentProgress[0]}/${s.agentProgress[1]}`:'')+'…':'Nivelar'}
         </button>
 
-        <button className="glass-pill-btn" id="btn-variation" onClick={()=>job(async()=>{stop();await s.newVariation()})} disabled={busy||!edl||s.variationBusy||!!s.agentBusy} title="Recompor em outra sessão usando o mesmo título, duração e narrativa. As edições manuais ficam no original.">
+        <button className="glass-pill-btn" id="btn-variation" onClick={()=>job(async()=>{stop();await s.newVariation()})} disabled={busy||!edl||s.variationBusy||!!s.agentBusy} title="Recompor em outra sessão com outra gravação de chuva e outra sequência de atos. O original fica como está.">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
           {s.variationBusy?"Criando…":"Nova variação"}
         </button>
+        <KeepManual label="Manter meus ajustes"/>
       </div>
 
       <div className="toolbar-right">
@@ -189,7 +219,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
       </div>
     </nav>
 {edl?<>
-<main className="workspace-wrap"><section className="main-stage glass-panel"><Toasts/>
+<main className="workspace-wrap"><section className="main-stage glass-panel"><Toasts/>{help&&<ShortcutsDialog/>}
 {leveling&&<div className="busy-strip" role="status"><progress {...(s.agentProgress?.[1]?{value:s.agentProgress[0],max:s.agentProgress[1]}:{})}/>Medindo o volume ao longo do vídeo e equilibrando as faixas…</div>}
 {mix?<div className="view-pane" id="view-mixer"><Synth stop={stop}/><Mixer onError={M}/></div>:<div className="view-pane" id="view-editor"><TimelineStage key={edl.project_id} theme={document.documentElement.dataset.mode} onSeekPlay={seek} onScrub={scrub} onAuditionJoin={audition} onAddLayer={()=>{M('');setAdding(true);layer.current?.showModal()}} addLayerDisabled={busy||s.variationBusy||!!s.agentBusy}/><div className="master-strip-row">
               <div className="master-head">
@@ -217,7 +247,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
           <span className="dock-tc tabular" id="dock-tc">{new Date(s.playheadSec*1000).toISOString().slice(11,23)}</span>
           <span className="dock-meta tabular" id="dock-meta">{plural(edl.tracks.length,'faixa','faixas')} · {edl.sample_rate/1000} kHz</span>
         </div>
-        <button className={"speed-btn tabular"+(speed>1?" fast":"")} title="Velocidade da agulha · escuta por saltos" id="btn-speed" onClick={()=>setSpeed(speed===1?60:speed===60?300:1)}>{speed}×</button>
+        <button className={"speed-btn tabular"+(speed!==1?" fast":"")} title="Velocidade da agulha · escuta por saltos" id="btn-speed" onClick={()=>setSpeed(speed===60?300:speed===300?1:60)}>{speed}×</button>
       </div>
 
       <div className="dock-center" role="group" aria-label="Controles de transporte">
@@ -225,10 +255,10 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
         </button>
         <button className="transport-btn tabular" id="btn-back-10" onClick={()=>jump(Math.max(0,s.playheadSec-10))} title="Voltar 10 segundos (←) · 1 minuto (Shift+←)">−10 s</button>
-        <button className="play-main-btn" id="btn-play" onClick={()=>{end.current=null;toggle()}} title="Tocar / Pausar (Espaço)" aria-pressed={s.isPlaying} aria-label={s.isPlaying?"Pausar":"Tocar"}>
+        <button className="play-main-btn" id="btn-play" onClick={()=>{if(end.current)listen(null);toggle()}} title="Tocar / Pausar (Espaço)" aria-pressed={s.isPlaying} aria-label={s.isPlaying?"Pausar":"Tocar"}>
           {s.isBufferingPreview?"…":s.isPlaying?"Ⅱ":<svg id="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>}
         </button>
-        <button className="transport-btn" id="btn-stop" onClick={()=>{end.current=null;stop();s.setPlayhead(0)}} title="Parar e voltar ao início" aria-label="Parar">
+        <button className="transport-btn" id="btn-stop" onClick={()=>{listen(null);stop();s.setPlayhead(0)}} title="Parar e voltar ao início" aria-label="Parar">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>
         </button>
         <button className="transport-btn tabular" id="btn-fwd-10" onClick={()=>jump(Math.min(total,s.playheadSec+10))} title="Avançar 10 segundos (→) · 1 minuto (Shift+→)">+10 s</button>
@@ -280,3 +310,10 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
 import {Creative} from './Creative'
 import {Toasts,toast,clearToastErrors} from './Toasts'
 import {plural} from './text'
+import {KeepManual} from './KeepManual'
+import {cleanSound} from './components/ai-dock/dspPresets'
+import {actionFor,type Action} from './shortcuts'
+import {ShortcutsDialog} from './ShortcutsDialog'
+import {setTools,useTools} from './components/timeline/tools'
+import {nextMark} from './components/timeline/timeRange'
+import {clipEnd} from './components/timeline/clipEdits'

@@ -1,4 +1,4 @@
-# Bruma Studio v3.13.0
+# Bruma Studio v3.15.0
 
 ## Atalhos do editor
 
@@ -11,7 +11,14 @@
 | Alt + ← / → | Mover o clipe selecionado em 1 segundo |
 | Ctrl+1, 2, 3, 4 | Abrir Diretor, Manual (Inspetor), Relatório ou Equipe |
 | Ctrl+K, Ctrl+D | Dividir ou duplicar o clipe |
-| Ctrl+Z, Ctrl+Shift+Z | Desfazer ou refazer |
+| Ctrl+Z, Ctrl+Y | Desfazer ou refazer |
+| J, K, L | Voltar tocando, pausar, avançar tocando (repita: 2× e 4×) |
+| Ctrl+L, Shift+Espaço | Repetir a seleção ou tocar a partir dela |
+| Del, Shift+Del | Apagar, ou apagar e puxar o que vem depois |
+| T, S | Trocar Mover/Tempo, ligar o encaixe |
+| M, Ctrl+[ e Ctrl+] | Criar marcador, ir ao anterior ou ao próximo |
+| Ctrl+A, Ctrl+Shift+A | Selecionar todos os clipes ou nenhum |
+| F1 | Ver e trocar todos os atalhos |
 | Ctrl+E, Ctrl+, | Abrir Exportar ou Ajustes |
 
 Enquanto você digita em um campo, as setas, Home e Ctrl+número não mexem no editor.

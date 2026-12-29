@@ -702,7 +702,7 @@ fn handle_tool(ctx: &Ctx, name: &str, args: Value) -> Result<Value> {
                         Some([5.5, 12.5_f64.min(span_dur.max(6.0))])
                     };
                     explicit_segs = Some(vec![Segment {
-                        home_window_sec: None, stereo_width: None,
+                        edit: None, home_window_sec: None, stereo_width: None,
                         playback_trim: None,
                         segment_id: format!("seg_{}_{}", track_id, edl.tracks.len() + 1),
                         source_clip_id: clip_id.to_string(),
@@ -796,7 +796,7 @@ fn handle_tool(ctx: &Ctx, name: &str, args: Value) -> Result<Value> {
                     pan: args.get("pan").and_then(|v| v.as_f64()).unwrap_or(0.0),
                     mute: args.get("mute").and_then(|v| v.as_bool()).or(Some(false)),
                     solo: args.get("solo").and_then(|v| v.as_bool()).or(Some(false)),
-                    meander: None,
+                    meander: None, gain_automation: None,
                     dsp_chain,
                     segments: segs,
                 });
@@ -1171,14 +1171,14 @@ mod tests {
                     gain_db: -3.0,
                     pan: 0.0,
                     mute: Some(false),
-                    solo: Some(false), meander: None,
+                    solo: Some(false), meander: None, gain_automation: None,
                     dsp_chain: Some(DspChain {
                         bypass_all: Some(false),
                         occlusion_enabled: Some(false),
                         ..Default::default()
                     }),
                     segments: vec![Segment {
-                        home_window_sec: None, stereo_width: None,
+                        edit: None, home_window_sec: None, stereo_width: None,
                         playback_trim: None,
                         segment_id: "seg_1".into(),
                         source_clip_id: clips[0].clip_id.clone(),
@@ -1208,10 +1208,10 @@ mod tests {
                     gain_db: -8.0,
                     pan: 0.1,
                     mute: Some(false),
-                    solo: Some(false), meander: None,
+                    solo: Some(false), meander: None, gain_automation: None,
                     dsp_chain: None,
                     segments: vec![Segment {
-                        home_window_sec: None, stereo_width: None,
+                        edit: None, home_window_sec: None, stereo_width: None,
                         playback_trim: None,
                         segment_id: "seg_2".into(),
                         source_clip_id: clips[1].clip_id.clone(),
@@ -1234,7 +1234,7 @@ mod tests {
                     }],
                 },
             ],
-            chapter_markers: vec![],
+            chapter_markers: vec![], user_markers: None,
             headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,

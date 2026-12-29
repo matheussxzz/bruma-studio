@@ -352,7 +352,7 @@ fn empty_edl() -> Edl {
         sensation: None,
         tracks: Vec::new(),
         chapter_markers: Vec::new(),
-        headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
+        headphone_binaural: None, headphone_bs2b: None, user_markers: None, acoustic_bed: None, binaural_sleep: None,
         creative_brief: None,
         master_automation: None,
         bass_mono_hz: None,
@@ -408,6 +408,14 @@ struct PlayerSession {
     handle: Option<JoinHandle<()>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaySpan { pub start: f64, pub end: f64, pub repeat: bool }
+
+impl PlaySpan {
+    /// O que se ouve acabou de cruzar o fim do trecho. Quem pulou para depois dele continua livre.
+    fn finished(&self, before: f64, now: f64) -> bool { before < self.end && now >= self.end }
+}
+
 pub struct NativePlayer {
     playing: Arc<AtomicBool>,
     position_bits: Arc<AtomicU64>,
@@ -422,6 +430,8 @@ pub struct NativePlayer {
     /// Pedido de pulo para o play em andamento (`NO_SEEK` = nenhum).
     seek_bits: Arc<AtomicU64>,
     seek_clock: Arc<SeekClock>,
+    /// Trecho em escuta: no fim ele volta ao começo (`repeat`) ou para sozinho.
+    span: Arc<Mutex<Option<PlaySpan>>>,
     /// Volume de escuta (0–1). Só a prévia: não muda a mixagem nem a exportação.
     volume_bits: Arc<AtomicU32>,
     parked: Arc<Mutex<Option<Parked>>>,
@@ -452,6 +462,7 @@ impl NativePlayer {
             momentary_lufs_bits: Arc::new(AtomicU32::new((-70.0f32).to_bits())),
             session: Mutex::new(None),
             seek_clock: Arc::default(),
+            span: Arc::default(),
             seek_bits: Arc::new(AtomicU64::new(NO_SEEK)),
             volume_bits: Arc::new(AtomicU32::new(1.0f32.to_bits())),
             parked: Arc::new(Mutex::new(None)),
@@ -503,6 +514,12 @@ impl NativePlayer {
             clock.transport.store(micros().max(1), Ordering::Release);
         }
         true
+    }
+
+    /// `None` volta à escuta normal. Vale para o que já toca e para o próximo play.
+    pub fn set_span(&self, span: Option<PlaySpan>) {
+        *self.span.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            span.filter(|s| s.start.is_finite() && s.end.is_finite() && s.start >= 0.0 && s.end - s.start >= 0.05);
     }
 
     pub fn set_volume(&self, volume: f32) {
@@ -619,6 +636,7 @@ impl NativePlayer {
         let clock = self.seek_clock.clone();
         clock.underruns.store(0, Ordering::Relaxed);
         let seek_bg = Arc::clone(&self.seek_bits);
+        let span_bg = Arc::clone(&self.span);
         let volume_bg = Arc::clone(&self.volume_bits);
         let parked_bg = Arc::clone(&self.parked);
         self.seek_bits.store(NO_SEEK, Ordering::Release);
@@ -648,7 +666,9 @@ impl NativePlayer {
                 let dev_ch = supported.channels().max(1) as usize;
                 let mut stream_config: StreamConfig = supported.clone().into();
                 // The shared Windows engine negotiates the actual supported period.
-                if cfg!(windows) { stream_config.buffer_size=if exclusive {cpal::BufferSize::Exclusive} else {cpal::BufferSize::Fixed(preview_period_frames(dev_sr, &device.name().unwrap_or_default(), mini))}; }
+                // `Exclusive` só existe no cpal do Windows: precisa ser `cfg`, não `cfg!`.
+                #[cfg(windows)]
+                { stream_config.buffer_size=if exclusive {cpal::BufferSize::Exclusive} else {cpal::BufferSize::Fixed(preview_period_frames(dev_sr, &device.name().unwrap_or_default(), mini))}; }
 
                 let mut mix_edl = edl;
                 if dev_sr == 44100 || dev_sr == 48000 {
@@ -929,7 +949,20 @@ impl NativePlayer {
                 clock.ready.store(micros().saturating_sub(at),Ordering::Release);
                 ring.read_seq.fetch_max(first,Ordering::AcqRel);
             };
+            let mut heard = start;
             while !stop_bg.load(Ordering::Acquire) {
+                // Pela posição audível, não pela renderizada: o anel guarda 0,2 s à frente.
+                let now = f64::from_bits(pos_bg.load(Ordering::Acquire));
+                let before = std::mem::replace(&mut heard, now);
+                {
+                    let mut span = span_bg.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if let Some(done) = span.filter(|s| s.finished(before, now) && now - before < 1.0) {
+                        if !done.repeat { *span = None; break; }
+                        clock.requested.store(micros(), Ordering::Release);
+                        // Um pulo da pessoa no mesmo instante vence.
+                        let _ = seek_bg.compare_exchange(NO_SEEK, done.start.to_bits(), Ordering::AcqRel, Ordering::Relaxed);
+                    }
+                }
                 let target = seek_bg.swap(NO_SEEK, Ordering::AcqRel);
                 if target != NO_SEEK {
                     request_time=clock.requested.load(Ordering::Acquire);
@@ -937,6 +970,7 @@ impl NativePlayer {
                     let to = f64::from_bits(target).clamp(0.0, (total_dur_cur - 0.05).max(0.0));
                     cur_sec = to;
                     pos_bg.store(to.to_bits(), Ordering::Release);
+                    heard = to;
                     eof_flag.store(false, Ordering::Release);
                     playing_bg.store(true, Ordering::Release);
                     fade_next = true;
@@ -1151,6 +1185,17 @@ mod tests {
     }
 
     #[test]
+    fn a_span_ends_only_when_playback_crosses_its_end() {
+        let span = PlaySpan { start: 3.0, end: 9.0, repeat: true };
+        assert!(span.finished(8.99, 9.0) && !span.finished(8.0, 8.99) && !span.finished(12.0, 12.01));
+        let player = NativePlayer::new();
+        player.set_span(Some(span));
+        assert_eq!(*player.span.lock().unwrap(), Some(span));
+        player.set_span(Some(PlaySpan { end: 3.0, ..span }));
+        assert_eq!(*player.span.lock().unwrap(), None);
+    }
+
+    #[test]
     fn preview_gate_returns_to_unity_without_overshoot() {
         for rate in [44100, 48000, 96000] {
             let mut gate = PreviewGate::new(rate);
@@ -1287,10 +1332,10 @@ mod tests {
                 gain_db: 0.0,
                 pan: 0.0,
                 mute: Some(false),
-                solo: Some(false), meander: None,
+                solo: Some(false), meander: None, gain_automation: None,
                 dsp_chain: None,
                 segments: vec![Segment {
-                    home_window_sec: None, stereo_width: None,
+                    edit: None, home_window_sec: None, stereo_width: None,
                     playback_trim: None,
                     segment_id: "seg".into(),
                     source_clip_id: cid,
@@ -1313,7 +1358,7 @@ mod tests {
                 }],
             }],
             chapter_markers: vec![],
-            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
+            headphone_binaural: None, headphone_bs2b: None, user_markers: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,

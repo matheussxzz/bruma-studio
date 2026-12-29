@@ -1,4 +1,21 @@
-# Bruma Studio 3.13.0 • Creative Intelligence
+# Bruma Studio 3.15.0 • Creative Intelligence
+
+## Novidades da 3.15.0
+
+- **Histórico à prova de falha.** Se o catálogo estiver ocupado ou falhar quando a exportação termina, o Encoder guarda um recibo e o histórico de originalidade é completado na próxima abertura ou auditoria. Antes, a obra ficava como rascunho e uma cópia dela passava sem bloqueio.
+- **Porcentagem com duas casas no bloqueio.** 18,04% não aparece mais como "18.0% (limite 18.0%)".
+
+## Novidades da 3.14.0
+
+- **Seleção de tempo.** Arraste na régua, ou use a ferramenta **Tempo** (T) sobre as faixas, para marcar um intervalo. Dá para apagar, puxar o resto (Shift+Del), copiar, colar, inserir silêncio e aplicar ganho ou fade.
+- **Ripple.** Shift+Del num clipe fecha o buraco, e Shift + arrastar a borda leva os clipes seguintes. O botão **Ripple** deixa isso sempre ligado. A duração da sessão não muda.
+- **Envelopes editáveis.** Volume e pan, do clipe ou da faixa: clique cria um ponto, arrastar move, Alt + clique apaga, Shift + arrastar move o trecho e o botão direito no ponto alterna entre reta e suave.
+- **Loop, marcadores e atos.** Ctrl+L repete a seleção, **Emenda em loop** repete a transição, M cria um marcador e o botão **Marcadores** abre a lista. Marcador não vira capítulo no vídeo.
+- **Emendas, fades e ganho no clipe.** Botão direito na emenda escolhe a curva e a duração. No clipe selecionado, arraste os quadradinhos para o fade e a linha para o ganho.
+- **Encaixe, ordem e atalhos.** S liga o encaixe, com tolerância ajustável. Arraste o nome da faixa para mudar a ordem. F1 mostra todos os atalhos e deixa trocar as teclas.
+- **Repetir com variação.** Trovões se repetem por padrão em intervalos sorteados de 2 a 7 minutos, com volume e lado diferentes.
+- **Variação mais original.** A repetição dentro do próprio vídeo entra no veredito, e cada nova variação muda a gravação principal ou o arco dos atos. **Manter meus ajustes** preserva o que você mexeu à mão.
+- **Efeitos prontos.** Cada preset aplica sempre os mesmos valores, sem somar ao anterior.
 
 ## Novidades da 3.13.0
 
@@ -80,9 +97,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.13.0
+# Bruma Studio v3.15.0
 
-## Bruma Encoder · v3.13.0
+## Bruma Encoder · v3.15.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 
@@ -100,7 +117,7 @@ Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace -
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v3.13.0
+## Carregamento e controles da v3.15.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

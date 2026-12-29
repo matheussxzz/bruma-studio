@@ -1,7 +1,24 @@
-# Bruma Studio 3.13.0
+# Bruma Studio 3.15.0
 
 Em Ajustes → Conectar e testar, confira as instalações e selecione a IA da imagem. O modo Individual mostra o título e os cinco atos quando a resposta chega. Para provedores diretos, o botão Planejar mapa solicita uma segunda análise. O Antigravity usa a importação da resposta do chat. Para o Qwen, inicie o Ollama local. A análise automática de provedores externos exige ativação e preserva textos já preenchidos.
 
+
+## Novidades da 3.15.0
+
+- **Histórico à prova de falha.** Se o catálogo estiver ocupado ou falhar quando a exportação termina, o Encoder guarda um recibo e o histórico de originalidade é completado na próxima abertura ou auditoria. Antes, a obra ficava como rascunho e uma cópia dela passava sem bloqueio.
+- **Porcentagem com duas casas no bloqueio.** 18,04% não aparece mais como "18.0% (limite 18.0%)".
+
+## Novidades da 3.14.0
+
+- **Seleção de tempo.** Arraste na régua, ou use a ferramenta **Tempo** (T) sobre as faixas, para marcar um intervalo. Dá para apagar, puxar o resto (Shift+Del), copiar, colar, inserir silêncio e aplicar ganho ou fade.
+- **Ripple.** Shift+Del num clipe fecha o buraco, e Shift + arrastar a borda leva os clipes seguintes. O botão **Ripple** deixa isso sempre ligado. A duração da sessão não muda.
+- **Envelopes editáveis.** Volume e pan, do clipe ou da faixa: clique cria um ponto, arrastar move, Alt + clique apaga, Shift + arrastar move o trecho e o botão direito no ponto alterna entre reta e suave.
+- **Loop, marcadores e atos.** Ctrl+L repete a seleção, **Emenda em loop** repete a transição, M cria um marcador e o botão **Marcadores** abre a lista. Marcador não vira capítulo no vídeo.
+- **Emendas, fades e ganho no clipe.** Botão direito na emenda escolhe a curva e a duração. No clipe selecionado, arraste os quadradinhos para o fade e a linha para o ganho.
+- **Encaixe, ordem e atalhos.** S liga o encaixe, com tolerância ajustável. Arraste o nome da faixa para mudar a ordem. F1 mostra todos os atalhos e deixa trocar as teclas.
+- **Repetir com variação.** Trovões se repetem por padrão em intervalos sorteados de 2 a 7 minutos, com volume e lado diferentes.
+- **Variação mais original.** A repetição dentro do próprio vídeo entra no veredito, e cada nova variação muda a gravação principal ou o arco dos atos. **Manter meus ajustes** preserva o que você mexeu à mão. A chuva principal evita gravações curtas demais para a duração do vídeo.
+- **Efeitos prontos.** Cada preset aplica sempre os mesmos valores, sem somar ao anterior.
 
 ## Novidades da 3.13.0
 
@@ -107,7 +124,7 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.13.0
+# Bruma Studio v3.15.0
 
 ## Diretor de som · v3.13.0
 
@@ -147,7 +164,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v3.13.0
+## Carregamento e controles da v3.15.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

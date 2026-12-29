@@ -101,8 +101,45 @@ pub fn bind(p: &AppPaths, id: &str, ch: &str) -> Result<()> {
     ensure!(!get(&c, "channel", ch)?.is_null(), "Canal indisponível");
     put(&c, "project", id, &json!(ch))
 }
+/// Publica no histórico o que o Encoder exportou. O recibo sai antes: se o catálogo falhar ou o
+/// programa fechar, a próxima leitura do histórico termina o registro.
+pub fn publish_export(p: &AppPaths, title: &str, edl: &Edl, channel: &str, fingerprint: &str) -> Result<()> {
+    fs::create_dir_all(dir(p))?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis();
+    let file = dir(p).join(format!("{stamp:020}-{}.publication", id()));
+    let kept = util::atomic_write(&file, &serde_json::to_vec(&(title, edl, channel, fingerprint))?);
+    match publish(p, title, edl, channel, fingerprint) {
+        Ok(()) => { let _ = fs::remove_file(file); Ok(()) }
+        Err(e) if kept.is_ok() => Err(e.context("o histórico será gravado na próxima abertura")),
+        Err(e) => Err(e),
+    }
+}
+fn publish(p: &AppPaths, title: &str, edl: &Edl, channel: &str, fingerprint: &str) -> Result<()> {
+    crate::uniqueness::record_publication(&p.catalog_db, title, edl, channel)?;
+    crate::uniqueness::set_acoustic_fingerprint(&p.catalog_db, &edl.project_id, fingerprint)
+}
+/// Repetir um recibo já aplicado não muda nada: a publicação só soma trechos novos.
+fn replay_publications(p: &AppPaths) -> Result<()> {
+    let Ok(entries) = fs::read_dir(dir(p)) else { return Ok(()) };
+    let mut files: Vec<_> = entries.flatten().map(|f| f.path())
+        .filter(|f| f.extension().is_some_and(|x| x == "publication")).collect();
+    files.sort();
+    for file in files {
+        let bytes = match fs::read(&file) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // outro processo já aplicou
+            Err(e) => return Err(e.into()),
+        };
+        // Um recibo ilegível fica no disco, mas não pode travar toda auditoria.
+        let Ok((title, edl, channel, fingerprint)) = serde_json::from_slice::<(String, Edl, String, String)>(&bytes) else { continue };
+        publish(p, &title, &edl, &channel, &fingerprint)?;
+        let _ = fs::remove_file(file);
+    }
+    Ok(())
+}
 /// Leva os vínculos de canal para o histórico do Auditor e lê o que já foi feito nesse canal.
 pub fn channel_history(p: &AppPaths, project_id: &str) -> Result<crate::creative::HistoryDigest> {
+    replay_publications(p)?;
     if p.catalog_db.exists() {
         let mut c = Connection::open(&p.catalog_db)?;
         crate::uniqueness::init_tables(&c)?;
@@ -118,18 +155,22 @@ pub fn channel_history(p: &AppPaths, project_id: &str) -> Result<crate::creative
     Ok(digest)
 }
 /// Limites do Auditor com os ajustes de Inteligência > Originalidade.
-pub fn originality_rules(p: &AppPaths) -> Result<crate::creative::OriginalityRules> {
+pub fn originality_rules(p: &AppPaths, channel: &str) -> Result<crate::creative::OriginalityRules> {
     let prefs = prefs(p)?;
     let mut rules = crate::creative::OriginalityRules::default();
     if let Some(limit) = prefs["cumulative_block"].as_f64() {
         rules.cumulative_block_pct = (limit > 0.0).then_some(limit.min(100.0));
     }
     rules.drafts_block = prefs["drafts_block"] == true;
+    let profile = get(&db(p)?, "channel", channel)?;
+    if let Some(pct) = profile["base_min_pct"].as_f64() { rules.base_min_pct = pct.clamp(0.0, 100.0); }
+    if let Some(count) = profile["base_min_recordings"].as_f64() { rules.base_min_recordings = count.clamp(1.0, 12.0) as usize; }
     Ok(rules)
 }
 /// Auditoria desta mixagem contra o histórico como ele está agora.
 pub fn originality_now(p: &AppPaths, e: &Edl) -> Result<crate::creative::OriginalityReport> {
-    crate::creative::audit_originality(&p.catalog_db, e, &channel_history(p, &e.project_id)?, &originality_rules(p)?)
+    let history = channel_history(p, &e.project_id)?;
+    crate::creative::audit_originality(&p.catalog_db, e, &history, &originality_rules(p, &history.channel_id)?)
 }
 pub fn id() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -441,6 +482,7 @@ pub fn control(p: &AppPaths, op: &str, v: V) -> Result<V> {
     let mut c = db(p)?;
     match op {
         "read" => {
+            let _ = replay_publications(p); // a auditoria repete e mostra o erro
             for f in fs::read_dir(dir(p))?.flatten() {
                 if f.path().extension().is_some_and(|x| x == "receipt") {
                     if let Ok(bytes) = fs::read(f.path()) {
@@ -944,6 +986,23 @@ mod tests {
         assert_eq!(crate::uniqueness::export_history(&originality(&p)?)?, before);
         assert_eq!(restore(&p, pw, &f, true)?, 0);
         assert_eq!(crate::uniqueness::export_history(&originality(&p)?)?, before);
+        Ok(())
+    }
+    #[test]
+    fn failed_publication_is_replayed_before_auditing() -> Result<()> {
+        let p = root();
+        let edl = crate::uniqueness::tests::make_edl("saiu", "clip", 0.0, 60.0);
+        let twin = crate::uniqueness::tests::make_edl("copia", "clip", 0.0, 60.0);
+        let c = crate::catalog::init_db(&p.catalog_db)?;
+        crate::uniqueness::init_tables(&c)?;
+        c.execute_batch("CREATE TRIGGER falha BEFORE INSERT ON projects_history BEGIN SELECT RAISE(ABORT, 'falha simulada'); END")?;
+        assert!(publish_export(&p, "Saiu", &edl, "main", "abc").is_err());
+        assert!(originality_now(&p, &twin).is_err(), "auditar sem o recibo aprovaria uma cópia");
+        c.execute_batch("DROP TRIGGER falha")?;
+        assert!(originality_now(&p, &twin)?.blocks);
+        assert!(!fs::read_dir(dir(&p))?.flatten().any(|f| f.path().extension().is_some_and(|x| x == "publication")));
+        fs::write(dir(&p).join("0.publication"), "ilegível")?;
+        assert!(originality_now(&p, &twin)?.blocks);
         Ok(())
     }
     #[test]

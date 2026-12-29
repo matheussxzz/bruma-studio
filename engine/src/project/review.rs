@@ -47,8 +47,9 @@ pub(super) fn markdown(report: &ReportPayload) -> String {
     let mut md = report.summary_md.clone();
     if let Some(o) = &report.originality {
         md+=&format!("\n\n## Originalidade · {}\n\n- Maior vídeo {:.1}% (máximo 25,0%) · {}\n- Maior vídeo do mesmo canal {:.1}% (máximo 18,0%)\n- Acumulado no canal {:.1}% ({})\n- Acumulado geral {:.1}%\n\nDistância criativa {:.4} · Semelhança {:.4} (máximo 0,35)\n",
-            if o.approved{"Aprovada"}else{"Reprovada"},o.max_source_reuse_pct,o.closest_video.as_deref().unwrap_or("sem coincidência"),o.same_channel_max_reuse_pct,
+            o.headline(),o.max_source_reuse_pct,o.closest_video.as_deref().unwrap_or("sem coincidência"),o.same_channel_max_reuse_pct,
             o.same_channel_cumulative_reuse_pct,o.cumulative_limit_pct.map_or("só avisa".into(),|limit|format!("máximo {limit:.1}%")),o.global_cumulative_reuse_pct,o.creative_distance,o.creative_similarity);
+        if o.compared_videos.is_some(){md+=&format!("\nBase com {} gravação(ões) · material distinto {:.1}% da duração · {:.1}% volta a gravações já usadas neste vídeo\n",o.base_recordings,o.base_distinct_pct,o.internal_reuse_pct);}
         if !o.channel_cooldown_violations.is_empty(){md+=&format!("\nJá tocaram nos últimos {} vídeos do canal: {}.\n",creative::CHANNEL_COOLDOWN_VIDEOS,o.channel_cooldown_violations.join(", "));}
     }
     if let Some((similarity, title)) = report.export_measurement.as_ref().and_then(|m| m.acoustic_match.as_ref()) {

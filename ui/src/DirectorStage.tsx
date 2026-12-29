@@ -1,3 +1,4 @@
+import {verdictLabel} from './originality'
 import {createContext,useContext,useLayoutEffect,useRef,useState,type Dispatch,type SetStateAction,type ReactNode} from 'react'
 import {invoke} from "@tauri-apps/api/core"
 import {useStudio} from './stores/studioStore'
@@ -175,7 +176,7 @@ function DirectorStage({request,toggle,stopAudio,close,finished}:{request:Reques
     cancel,back:()=>dismiss(null),paused:!!(waiting||cancelling||error),
     playing,busy,toggle,redo,open:close,hold:()=>holdResult(true),
     detail:done&&project?.edl?[
-      orig?(orig.approved?'Aprovado':'Revisar')+' · reuso '+orig.max_source_reuse_pct.toFixed(1).replace('.',',')+'%, distância criativa '+orig.creative_distance.toFixed(2):'Mixagem concluída',
+      orig?verdictLabel(orig)+' · reuso '+orig.max_source_reuse_pct.toFixed(1).replace('.',',')+'%, distância criativa '+orig.creative_distance.toFixed(2):'Mixagem concluída',
       value(target,' LUFS'),project.edl.tracks.length+' faixas'
     ].join(' · '):detail,
     reuse:value(typeof reuse==='number'?reuse.toFixed(1):reuse,'%'),distance:value(distance),lufs:value(target,' LUFS'),

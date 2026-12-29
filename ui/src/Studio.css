@@ -204,3 +204,50 @@
 [data-mode=light] .modal-card .apple-segmented{background:#d9e5f2;border-color:#b9cbe0}
 [data-mode=light] .modal-card .apple-segmented-pill{background:#fff}
 #studio19 .timeline-clip-actions button:disabled,#studio19 .inspect .btn:disabled{opacity:.75}
+
+/* Caixas de seleção do painel: fechadas e abertas, legíveis nos dois temas. */
+#studio19 .inspect select,#studio19 .inspect select option{background:#1d2b40;color:#f2f6fc;color-scheme:dark}
+html[data-mode=light] #studio19 .inspect select,html[data-mode=light] #studio19 .inspect select option{background:#fff;color:#152b41;color-scheme:light}
+.keep-manual{display:inline-flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap;cursor:pointer}
+.toast span{white-space:pre-line}
+
+/* 3.14: ferramentas da timeline */
+#studio19 .tl-tools{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 12px;font-size:12px;color:var(--text-primary)}
+#studio19 .tl-tools>span{display:inline-flex;align-items:center;gap:2px}
+#studio19 .tl-tools label{display:inline-flex;align-items:center;gap:5px;color:var(--text-secondary)}
+#studio19 .tl-tools :is(button,select,input){height:26px;padding:0 9px;border:0;border-radius:8px;font:inherit;color:var(--text-primary);background:var(--glass-surface-hover);box-shadow:inset 0 0 0 1px var(--divider)}
+#studio19 .tl-tools input{width:46px;text-align:right}
+#studio19 .tl-tools .clock-field,#studio19 .tl-marks .clock-field{width:96px;text-align:center}
+#studio19 .tl-tools button[aria-pressed=true]{background:#0a66d6;color:#fff}
+#studio19 .tl-tools :is(button,select):disabled{opacity:.45}
+#studio19 .tl-tools option,.popup19 .pv-ctx option{background:#1b2636;color:#fff}
+html[data-mode=light] #studio19 .tl-tools option,html[data-mode=light] .popup19 .pv-ctx option{background:#fff;color:#14202f}
+#studio19 .tl-range{background:var(--glass-surface-hover);border-radius:10px;margin:0 8px 4px}
+#studio19 .tl-span{position:absolute;inset-block:0;z-index:2;pointer-events:none}
+#studio19 .tl-span i{position:absolute;inset-inline:0;background:#4aa3ff38;box-shadow:inset 1px 0 #7cc0ff,inset -1px 0 #7cc0ff}
+#studio19 .tl-flags{position:absolute;inset:0 0 auto;height:28px;pointer-events:none;z-index:3;overflow:hidden}
+#studio19 .tl-flags span{position:absolute;top:15px;transform:translateX(-5px);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 5px 0 1px;border-radius:5px;font-size:10px;line-height:13px;background:#ffc24a;color:#241600;cursor:ew-resize;pointer-events:auto;touch-action:none;user-select:none}
+#studio19 .tl-tip{position:absolute;z-index:9;pointer-events:none;max-width:250px;padding:4px 9px;border-radius:8px;background:#102139f5;color:#fff;font-size:12px;font-variant-numeric:tabular-nums}
+#studio19 .row-drop{position:absolute;inset-inline:0;height:3px;z-index:5;background:#4aa3ff;pointer-events:none}
+#studio19 .th-title-wrap{cursor:grab;touch-action:none}
+#studio19 .timeline-area:focus{outline:none}
+#studio19 .tl-marks{flex:none;max-height:190px;overflow:auto;margin:4px 8px;padding:6px 10px;border-radius:12px;background:var(--glass-surface-hover);color:var(--text-primary);font-size:12px}
+#studio19 .tl-marks :is(header,li){display:flex;align-items:center;gap:6px;padding:2px 0}
+#studio19 .tl-marks header b{flex:1}
+#studio19 .tl-marks ul{margin:0;padding:0;list-style:none}
+#studio19 .tl-marks li[aria-current]{box-shadow:inset 3px 0 #4aa3ff;padding-left:8px}
+#studio19 .tl-marks :is(button,input){height:24px;padding:0 8px;border:0;border-radius:7px;font:inherit;color:inherit;background:var(--glass-surface-hover)}
+#studio19 .tl-marks li>input:not(.clock-field){flex:1;min-width:80px}
+#studio19 .tl-marks .go{min-width:42px}
+#studio19 .tl-marks small{width:62px;text-align:right;color:var(--text-secondary)}
+#studio19 .tl-marks :disabled{opacity:.4}
+#studio19 dialog.keys14{width:min(760px,94vw);max-height:86vh;overflow:auto}
+#studio19 .keys14 header{display:flex;align-items:center;gap:8px}
+#studio19 .keys14 h2{flex:1;margin:0;font-size:18px}
+#studio19 .keys14-list{columns:2 300px;column-gap:26px}
+#studio19 .keys14-list h3{margin:12px 0 4px;font-size:12px;color:var(--text-secondary)}
+#studio19 .keys14-list section>div{display:flex;align-items:center;gap:6px;break-inside:avoid;padding:2px 0;font-size:12.5px}
+#studio19 .keys14-list span{flex:1}
+#studio19 .keys14-list button{padding:4px 9px;border-radius:7px;white-space:nowrap}
+#studio19 .keys14-list button[aria-pressed=true]{background:#0a66d6;color:#fff}
+.popup19 .pv-ctx-form :is(select,input[type=range]){height:26px;border:0;border-radius:7px;background:var(--pv-well);color:var(--pv-text);font:inherit}

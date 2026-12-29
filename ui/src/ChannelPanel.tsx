@@ -50,6 +50,8 @@ export function ChannelPanel({channels,projects,history,draft,set,current,pendin
  <label className="ch-learn"><input type="checkbox" checked={!!model.headphone} onChange={e=>template({headphone:e.target.checked})}/> Modo fone binaural</label>
  <div role="group" aria-label="Sensações preferidas"><small>Sensações preferidas · a primeira já vem marcada no novo projeto</small><div className="ch-moods">{SENSATIONS.map(m=>{const n=liked.indexOf(m.id);return <button key={m.id} aria-pressed={n>=0} onClick={()=>template({sensations:n>=0?liked.filter(x=>x!==m.id):[...liked,m.id]})}>{n>=0&&n+1+'. '}{m.label}</button>})}</div></div>
  {draft.template&&<button onClick={()=>{const {template:_,...rest}=draft;set(rest)}}>Tirar o modelo</button>}</details>
+ <div className="ch-fields"><label>Mínimo de material diferente na chuva (vídeos de até 1 h), em %<input type="number" min={0} max={100} value={draft.base_min_pct??15} onChange={e=>set({...draft,base_min_pct:+e.target.value})}/></label>
+ <label>Mínimo de gravações diferentes na chuva (vídeos longos)<input type="number" min={1} max={12} value={draft.base_min_recordings??3} onChange={e=>set({...draft,base_min_recordings:+e.target.value})}/></label></div>
  <label className="ch-learn"><input type="checkbox" checked={!!draft.learn} onChange={e=>set({...draft,learn:e.target.checked})}/> Aprender com as exportações</label>
  <div className="ch-actions">{draft.id?<button disabled={pending} onClick={()=>Z(!reset)}>Reiniciar aprendizado</button>:<button disabled={pending} onClick={()=>set(channels.find(c=>c.id===current)||{})}>Cancelar</button>}
  <button className="ci-on" disabled={pending||!name||duplicate} onClick={save}>{draft.id?'Salvar e usar':'Criar e usar'}</button></div>

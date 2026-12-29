@@ -115,6 +115,7 @@ impl Draft {
             "chat_transcript.jsonl",
             "designer-plan.json",
             "ai_brief.json",
+            "variation.json",
             "designer-plan.json.tmp",
             "ai_brief.json.tmp",
             "manifest.json.tmp",
@@ -198,6 +199,7 @@ mod tests {
     fn removes_only_cancelled_draft_and_keeps_other_active_pointer() {
         let (paths, info, draft) = setup();
         let bundle = Path::new(&info.bundle_path);
+        fs::write(bundle.join("variation.json"), b"{}").unwrap();
         let other =
             project::create_project(&paths, "Outro", None, None, None, None, 36000, None).unwrap();
         assert!(draft.discard(&paths, bundle, "wrong").is_err());

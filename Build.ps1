@@ -12,6 +12,8 @@ if(!$SomentePacote){
  if($LASTEXITCODE){throw 'npm ci'}
  npm.cmd --prefix ui run build
  if($LASTEXITCODE){throw 'Interface'}
+ # O executável é público: sem isto, ele guarda a pasta pessoal de quem compilou.
+ $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"+[char]31+"--remap-path-prefix=$PSScriptRoot=bruma"
  cargo build --release --workspace --locked
  if($LASTEXITCODE){throw 'Compilação'}
 }

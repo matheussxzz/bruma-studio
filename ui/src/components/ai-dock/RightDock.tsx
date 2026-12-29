@@ -1,9 +1,16 @@
+import { toast, clearToastErrors } from "../../Toasts";
+import { panLabel } from "../../text";
+import { duplicateWithNotice } from "../timeline/duplicate";
+import { rippleOn, setRipple } from "../timeline/clipEdits";
 import { Icon, type IconName } from "../apple/Icon";
 import { useEffect, useRef, useState } from "react";
 import { useStudio } from "../../stores/studioStore";
+import { api } from "../../ipc/api";
 import type { DspChain, Edl, Track } from "../../ipc/types";
 import { trackAccent as paletteAccent } from "../timeline/trackPalette";
-import { clipLength, continuousJoins, frameTime, moveClip } from "../timeline/clipEdits";
+import { continuousJoins } from "../timeline/clipEdits";
+import { DSP_PRESETS } from "./dspPresets";
+import { SleepPanel } from "../intake/SleepPanel";
 import { AppleSegmented } from "../apple/AppleSegmented";
 import { AppleSlider } from "../apple/AppleSlider";
 import { AppleSwitch } from "../apple/AppleSwitch";
@@ -36,6 +43,8 @@ interface SpeechRecognitionLike {
   stop: () => void;
 }
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+const pct1 = (value?: number) => value == null ? "—" : value.toFixed(1).replace(".", ",") + "%";
 
 function getSpeechCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
@@ -86,89 +95,6 @@ const QUICK_CHIPS = [
   "Mais chuva forte entre 2h e 5h",
 ];
 
-interface DspPreset {
-  id: string;
-  label: string;
-  patch: Partial<DspChain>;
-}
-
-const DSP_PRESETS: DspPreset[] = [
-  {
-    id: "puro",
-    label: "Puro / Transparente",
-    patch: {
-      bypass_all: false,
-      eq_enabled: true,
-      highpass_hz: 26,
-      lowpass_hz: 19500,
-      anti_hiss_air_shelf_db: 0,
-      eq_3band: { low_db: 0, mid_db: 0, high_db: 0 },
-      occlusion_enabled: false,
-      window_occlusion_pct: 0,
-      reverb_enabled: false,
-      stereo_enabled: false,
-      stereo_width: 1.0,
-      warmth_enabled: false,
-      tape_warmth_pct: 0,
-      autopan_enabled: false,
-    },
-  },
-  {
-    id: "vidro",
-    label: "Vidro Suave",
-    patch: {
-      bypass_all: false,
-      eq_enabled: true,
-      highpass_hz: 32,
-      lowpass_hz: 16000,
-      anti_hiss_air_shelf_db: -1.4,
-      occlusion_enabled: true,
-      window_occlusion_pct: 42,
-      reverb_enabled: true,
-      reverb_mix: 0.14,
-      reverb_pre_delay_ms: 14,
-      reverb_room_size: 0.45,
-      reverb_damping: 0.55,
-      warmth_enabled: false,
-    },
-  },
-  {
-    id: "vale",
-    label: "Vale Espacial",
-    patch: {
-      bypass_all: false,
-      eq_enabled: true,
-      highpass_hz: 28,
-      lowpass_hz: 18500,
-      anti_hiss_air_shelf_db: -0.6,
-      occlusion_enabled: false,
-      window_occlusion_pct: 0,
-      reverb_enabled: true,
-      reverb_mix: 0.28,
-      reverb_pre_delay_ms: 28,
-      reverb_room_size: 0.72,
-      reverb_damping: 0.42,
-      stereo_enabled: true,
-      stereo_width: 1.35,
-    },
-  },
-  {
-    id: "calor",
-    label: "Calor Analógico",
-    patch: {
-      bypass_all: false,
-      eq_enabled: true,
-      highpass_hz: 30,
-      lowpass_hz: 14500,
-      anti_hiss_air_shelf_db: -2.2,
-      eq_3band: { low_db: 1.2, mid_db: 0, high_db: -0.8 },
-      occlusion_enabled: false,
-      warmth_enabled: true,
-      tape_warmth_pct: 36,
-    },
-  },
-];
-
 interface Props {
   onJumpAndPlay: (sec: number) => void;
   /** Toca de `start` a `end` e para (Ouvir emenda). */
@@ -202,7 +128,10 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
     mergeTrackClips,
     playheadSec,
   } = useStudio();
-  const [clipMsg, setClipMsg] = useState<{ text: string; error: boolean } | null>(null);
+  const setClipMsg = (message: { text: string; error: boolean } | null) => message ? toast(message.text, message) : clearToastErrors();
+  const [ripple, changeRipple] = useState(rippleOn);
+  const [spaces, setSpaces] = useState<[string, string][]>([]);
+  useEffect(() => { void api.listIrs().then(setSpaces); }, []);
   const [mergeBusy, setMergeBusy] = useState(false);
 
   const [dockWidth, setDockWidth] = useState(410);
@@ -378,21 +307,11 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
     }
   };
   const duplicateClip = () => {
-    if (!edl || !selTrack || !selSeg) return;
-    const length = clipLength(selSeg);
-    // Na agulha, se ela estiver depois do começo do clipe; senão logo depois dele, com 4 s de cruzamento.
-    const start = playheadSec > selSeg.timeline_start_sec + 0.016
-      ? playheadSec : selSeg.timeline_end_sec - Math.min(4, length * 0.4);
-    if (start + length > edl.total_duration_sec + 1 / edl.sample_rate) {
-      setClipMsg({ text: "Não cabe: ponha a agulha onde a cópia caiba antes do fim do projeto.", error: true });
-      return;
-    }
-    const copy = { ...moveClip(selSeg, frameTime(start, edl.sample_rate)), segment_id: `seg_${crypto.randomUUID().replaceAll("-", "")}` };
-    setClipMsg(null);
-    commitEdl({ ...edl, tracks: edl.tracks.map((t) => t.id === selTrack.id
-      ? { ...t, segments: [...t.segments, copy].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec) } : t) })
-      .then(() => selectItem(selTrack.id, copy.segment_id))
-      .catch((cause) => setClipMsg({ text: String(cause), error: true }));
+    if (!selTrack || !selSeg) return;
+    duplicateWithNotice(selTrack.id, selSeg.segment_id, (next, [id]) => {
+      commitEdl(next).catch((cause) => setClipMsg({ text: String(cause), error: true }));
+      selectItem(selTrack.id, id);
+    });
   };
   const joins = selTrack ? continuousJoins(selTrack.segments) : [];
   const auditionJoin = () => {
@@ -677,9 +596,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                     bipolar
                     accentColor={trackAccent}
                     value={selTrack.pan}
-                    formatValue={(v) =>
-                      Math.abs(v) < 0.01 ? "Centro" : v < 0 ? `L ${Math.round(-v * 100)}%` : `R ${Math.round(v * 100)}%`
-                    }
+                    formatValue={panLabel}
                     onChange={(val) => mutateTrack((t) => { t.pan = val; }, false)}
                     onCommit={(val) => mutateTrack((t) => { t.pan = val; }, true)}
                   />
@@ -691,7 +608,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                   </div>
                   <div className="pv-clip-actions" role="group" aria-label="Ações da camada e do clipe">
                     <button type="button" className="btn" disabled={!selSeg}
-                      title="Copia o clipe selecionado para a agulha (ou logo depois dele)." onClick={duplicateClip}>Duplicar clipe</button>
+                      title={ripple ? "Copia logo depois do clipe e empurra os seguintes." : "Copia para o próximo espaço livre da camada."} onClick={duplicateClip}>Duplicar clipe</button>
                     <button type="button" className="btn" disabled={mergeBusy || selTrack.segments.length < 2}
                       title="Junta todos os clipes da faixa num WAV de 32 bits." onClick={() => void mergeTrack()}>
                       {mergeBusy ? "Mesclando…" : "Mesclar faixa"}</button>
@@ -702,9 +619,16 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                       title={selTrack.role === "base_ambience" ? "A camada base não pode ser excluída." : "Apaga esta camada do projeto."}
                       onClick={deleteTrack}>Excluir camada</button>
                   </div>
-                  {clipMsg && <p className={"pv-clip-msg" + (clipMsg.error ? " is-error" : "")} role={clipMsg.error ? "alert" : "status"}>{clipMsg.text}</p>}
+                  <label className="ripple-option"><input type="checkbox" checked={ripple} onChange={(e) => { setRipple(e.target.checked); changeRipple(e.target.checked); }} /> Ao duplicar, empurrar os clipes seguintes</label>
                 </div>
               </div>
+
+              <details className="plugin-card">
+                <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Sono (vídeo inteiro)</summary>
+                <div className="plugin-card-body" style={{ marginTop: 10 }}>
+                  {edl && <SleepPanel edl={edl} onChange={(patch, commit) => mutateEdl((d) => ({ ...d, ...patch }), commit)} />}
+                </div>
+              </details>
 
               {/* Presets Rápidos de DSP */}
               <div className="plugin-card">
@@ -796,7 +720,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                       accentColor={trackAccent}
                       disabled={!eqEnabled || masterBypass}
                       value={dsp.eq_3band?.low_db ?? 0}
-                      formatValue={(v) => `${v >= 0 ? `+${v.toFixed(1)}` : v.toFixed(1)}`}
+                      formatValue={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)} dB`}
                       onChange={(v) =>
                         mutateTrackDsp({ eq_3band: { ...(dsp.eq_3band ?? {}), low_db: v }, eq_enabled: true }, false)
                       }
@@ -815,7 +739,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                       accentColor={trackAccent}
                       disabled={!eqEnabled || masterBypass}
                       value={dsp.eq_3band?.mid_db ?? 0}
-                      formatValue={(v) => `${v >= 0 ? `+${v.toFixed(1)}` : v.toFixed(1)}`}
+                      formatValue={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)} dB`}
                       onChange={(v) =>
                         mutateTrackDsp({ eq_3band: { ...(dsp.eq_3band ?? {}), mid_db: v }, eq_enabled: true }, false)
                       }
@@ -834,7 +758,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                       accentColor={trackAccent}
                       disabled={!eqEnabled || masterBypass}
                       value={dsp.eq_3band?.high_db ?? 0}
-                      formatValue={(v) => `${v >= 0 ? `+${v.toFixed(1)}` : v.toFixed(1)}`}
+                      formatValue={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)} dB`}
                       onChange={(v) =>
                         mutateTrackDsp({ eq_3band: { ...(dsp.eq_3band ?? {}), high_db: v }, eq_enabled: true }, false)
                       }
@@ -931,6 +855,20 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                   />
                 </div>
                 <div className="plugin-card-body">
+                  <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12 }}>
+                    Espaço
+                    <select
+                      disabled={!reverbEnabled || masterBypass}
+                      value={dsp.ir_preset ?? ""}
+                      onChange={(event) => mutateTrackDsp({ ir_preset: event.target.value || undefined }, true)}
+                    >
+                      <option value="">Natural (ajustável)</option>
+                      {dsp.ir_preset && !spaces.some(([id]) => id === dsp.ir_preset) && (
+                        <option value={dsp.ir_preset}>{dsp.ir_preset}</option>
+                      )}
+                      {spaces.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                  </label>
                   <AppleSlider
                     label="Mix Wet"
                     min={0}
@@ -964,7 +902,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                     step={1}
                     defaultValue={50}
                     accentColor={trackAccent}
-                    disabled={!reverbEnabled || masterBypass}
+                    disabled={!reverbEnabled || masterBypass || Boolean(dsp.ir_preset)}
                     value={Math.round((dsp.reverb_room_size ?? 0.5) * 100)}
                     formatValue={(v) => `${Math.round(v)}%`}
                     onChange={(v) => mutateTrackDsp({ reverb_room_size: v / 100 }, false)}
@@ -977,7 +915,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                     step={1}
                     defaultValue={50}
                     accentColor={trackAccent}
-                    disabled={!reverbEnabled || masterBypass}
+                    disabled={!reverbEnabled || masterBypass || Boolean(dsp.ir_preset)}
                     value={Math.round((dsp.reverb_damping ?? 0.5) * 100)}
                     formatValue={(v) => `${Math.round(v)}%`}
                     onChange={(v) => mutateTrackDsp({ reverb_damping: v / 100 }, false)}
@@ -1227,11 +1165,17 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
           {report?.originality && <section className="audit-panel">
             <strong>Originalidade · {report.originality.approved ? "Aprovada" : "Reprovada"}</strong>
             <div className="audit-values">
-              <div data-fail={report.originality.max_source_reuse_pct > 25}>Reuso<b>{report.originality.max_source_reuse_pct.toFixed(2)}%</b>Até 25%</div>
+              <div data-fail={report.originality.max_source_reuse_pct > 25 || (report.originality.same_channel_max_reuse_pct ?? 0) > 18}>Maior vídeo<b>{pct1(report.originality.max_source_reuse_pct)}</b>Até 25,0% · neste canal {pct1(report.originality.same_channel_max_reuse_pct)} de 18,0%</div>
+              <div data-fail={(report.originality.same_channel_cumulative_reuse_pct ?? 0) > (report.originality.cumulative_limit_pct ?? Infinity)}>Acumulado no canal<b>{pct1(report.originality.same_channel_cumulative_reuse_pct)}</b>{report.originality.cumulative_limit_pct ? "Até " + pct1(report.originality.cumulative_limit_pct) : "Só avisa"}</div>
+              <div>Acumulado geral<b>{pct1(report.originality.global_cumulative_reuse_pct)}</b>Todos os canais</div>
+              <div>Dentro deste vídeo<b>{pct1(report.originality.internal_reuse_pct)}</b>Volta a gravações já usadas</div>
               <div data-fail={(report.originality.creative_similarity ?? 0) > .35}>Semelhança<b>{report.originality.creative_similarity?.toFixed(4) ?? "—"}</b>Até 0,35</div>
             </div>
             {report.originality.closest_video ? "Maior reuso com " + report.originality.closest_video : "Sem trechos em comum no histórico"}
+            {!!report.originality.channel_cooldown_violations?.length && <div>Já tocaram nos últimos 5 vídeos do canal · {report.originality.channel_cooldown_violations.join(", ")}</div>}
+            {!!report.originality.internal_repeats?.length && <div>Mais repetidas neste vídeo · {report.originality.internal_repeats.slice(0, 5).map(([name, count]) => `${name} (${count}×)`).join(", ")}</div>}
             <div>Distância criativa mínima · {report.originality.creative_similarity ? report.originality.creative_distance.toFixed(4) : "sem referência"}</div>
+            {report.export_measurement?.acoustic_match && <div>Similaridade acústica final: {pct1(report.export_measurement.acoustic_match[0])} (vs {report.export_measurement.acoustic_match[1]})</div>}
           </section>}
           {report?.export_measurement && <section className="audit-panel">
             <strong>Exportação integral</strong>

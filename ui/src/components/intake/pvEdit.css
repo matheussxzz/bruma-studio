@@ -224,7 +224,7 @@
 }
 .rain-studio .pv-edit .timeline-visible-span { color: var(--pv-text-3); font-family: var(--pv-mono); }
 .rain-studio .pv-edit .canvas-pane { background: var(--pv-bg); }
-.rain-studio .pv-edit .timeline-playhead { width: 1.5px; background: var(--pv-blue); box-shadow: none; will-change: left; }
+.rain-studio .pv-edit .timeline-playhead { width: 1.5px; background: var(--pv-blue); box-shadow: none; }
 .rain-studio .pv-edit .timeline-playhead::before { left: -5.25px; width: 12px; height: 12px; background: var(--pv-blue); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); filter: none; }
 .rain-studio .pv-edit .timeline-playhead span { background: var(--pv-blue); color: #fff; font-family: var(--pv-mono); }
 
@@ -415,8 +415,8 @@
 }
 
 /* Movimento reduzido: só esmaecer. */
-:root.lg-reduce-motion .pv-edit * { transition-property: opacity, background-color, color, border-color !important; }
-:root.lg-reduce-motion .pv-menu { transform: none !important; }
+html.calm .pv-edit * { transition-property: opacity, background-color, color, border-color !important; }
+html.calm .pv-menu { transform: none !important; }
 .rain-studio .pv-edit .apple-segmented-btn, .rain-studio .pv-edit .apple-segmented-btn[aria-pressed] { border: 0; background: transparent; min-height: 26px; padding: 0 8px; }
 .rain-studio .pv-edit .apple-segmented { border: 0; }
 

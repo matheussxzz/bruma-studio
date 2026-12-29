@@ -139,7 +139,7 @@ pub fn export_sesx<F: Fn(ExportProgress)>(
     let render_track = |i: usize| -> Result<()> {
         let track = &edl.tracks[i];
         // A camada sozinha, antes do fader e do pan (eles vão para a faixa do Audition).
-        let mut stem = edl.clone();
+        let mut stem = edl.clone().without_sleep_layers();
         let mut solo = track.clone();
         solo.gain_db = 0.0; solo.pan = 0.0; solo.mute = Some(false); solo.solo = Some(false);
         stem.tracks = vec![solo];

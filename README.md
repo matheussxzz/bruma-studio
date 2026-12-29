@@ -1,7 +1,30 @@
-# Bruma Studio 3.12.0
+# Bruma Studio 3.13.0
 
 Em Ajustes → Conectar e testar, confira as instalações e selecione a IA da imagem. O modo Individual mostra o título e os cinco atos quando a resposta chega. Para provedores diretos, o botão Planejar mapa solicita uma segunda análise. O Antigravity usa a importação da resposta do chat. Para o Qwen, inicie o Ollama local. A análise automática de provedores externos exige ativação e preserva textos já preenchidos.
 
+
+## Novidades da 3.13.0
+
+- **Originalidade por canal.** O relatório mostra o maior vídeo, o acumulado no canal e o acumulado geral. Dentro do mesmo canal, um vídeo novo repete no máximo 18% de cada anterior; em qualquer canal, 25%. O acumulado avisa acima de 30% e bloqueia acima de 45%.
+- **Rascunho e publicado.** Só vídeos publicados bloqueiam. O Encoder marca o projeto ao concluir, e Inteligência > Originalidade tem o botão manual e os limites.
+- **Histórico protegido.** O histórico de originalidade tem uma cópia fora do cache, volta sozinho se o catálogo for apagado e entra no backup criptografado. Em Inteligência > Backup, dá para reconstruí-lo pelos projetos salvos.
+- **Originalidade antes de exportar.** Se a mixagem repetir demais o que já foi publicado, a exportação mostra a porcentagem e os trechos, e oferece trocá-los numa nova variação ou exportar mesmo assim. O MCP informa as mesmas porcentagens do relatório.
+- **Impressão digital acústica.** Cada exportação guarda uma assinatura do som final (cerca de 4 KB por hora), e o relatório mostra a semelhança com o vídeo exportado mais parecido. Vídeos antigos só ganham a assinatura se forem exportados de novo.
+- **Busca no acervo.** Nomes em inglês, grudados ou com código numérico agora rendem etiquetas em português. O acervo é reetiquetado sozinho na primeira abertura, sem reler os áudios.
+- **Exportações longas.** O limitador de picos ficou várias vezes mais rápido em cenas de tempestade. O loop contínuo usa o processamento paralelo no vídeo todo, menos na cauda de 3 ou 5 minutos. As gravações guardadas inteiras na memória têm teto de 1 GB.
+- **Recursos de sono.** No painel **Manual**, em **Sono (vídeo inteiro)**: cama de ruído rosa, marrom ou grave quente por baixo da chuva (marrom a −28 dB nos vídeos novos de Dormir Profundo), modo fone BS2B com atraso entre os ouvidos e batida binaural opcional, desligada por padrão e só nos primeiros minutos. O Calor Analógico agora age só abaixo de 600 Hz.
+- **Fila do Encoder:** reenviar, subir e descer tarefas, pausar a próxima, limpar concluídos, limitar a CPU em 50% ou 75% e aviso do Windows ao concluir. O histórico guarda até 150 tarefas.
+- **Reverb natural e espaços.** O reverb ganhou um eco denso, sem tom metálico. Em cada faixa dá para trocar por Cabana de Madeira, Sala com Janela de Vidro, Vale Aberto ou Floresta Úmida, ou por um `.wav` seu na pasta `Dados-v1/IRs`. A janela, a largura e a distância acompanham os atos da narrativa.
+- **Trovões e emendas mais naturais.** O trovão distante perde agudos e ganha eco, e um não muda mais a posição do outro. Em Dormir Profundo, Acalmar e Meditar, os estalos secos são arredondados. A chuva evita emendar em estalos e saltos de volume, e as camadas novas recebem uma micro-afinação sutil.
+- **Volume e pico por formato.** MP3 e M4A não saem mais baixos que o WAV: só os picos altos são contidos. Depois de medir, o Encoder regrava o arquivo que passar do teto e avisa se ainda sobrar excesso.
+- **Exportação cancelada não deixa WAV.** O áudio é gravado em `.wav.part` e só vira `.wav` quando termina.
+- **Menos acesso.** A janela só lê arquivos dos projetos e não executa script embutido na página. Os caminhos fixos saíram do código: a pasta da IA local pode ser informada na variável `BRUMA_IA_LOCAL`.
+- **Gravações novas primeiro.** O Curador prefere as nunca usadas e descansa as que tocaram nos últimos 5 vídeos do canal.
+- **Editor mais direto.** Atalhos funcionam mesmo com um deslizante em foco: ← e → andam 10 s, com Shift 1 min, Home volta ao início e Ctrl+1 a 4 abrem Diretor, Manual, Relatório e Equipe. Com zoom, a roda do mouse rola a timeline para os lados, e há barra de rolagem horizontal.
+- **Duplicar sem cobrir.** A cópia vai para o próximo espaço livre da camada ou, se você preferir, empurra os clipes seguintes. Colar por cima de outro clipe gera aviso.
+- **Respostas visíveis.** A indexação do acervo e o Nivelar mostram o andamento, e o Nivelar informa o volume de cada faixa antes e depois. Textos e controles ficaram legíveis nos temas claro e escuro.
+- **Repetição dentro do vídeo.** O relatório mostra quanto o vídeo volta às próprias gravações, e uma nova variação não é comparada com o próprio rascunho.
+- **Modelo de som do canal e respiração orgânica.** Em Inteligência > Canais, cada canal guarda EQ, reverb, cama de ruído, modo fone e sensações. O botão ≈ da faixa varia o volume devagar, em até 1,5 dB.
 
 ## Novidades da 3.12.0
 
@@ -84,9 +107,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.12.0
+# Bruma Studio v3.13.0
 
-## Diretor de som · v3.12.0
+## Diretor de som · v3.13.0
 
 O Diretor alterna texturas dentro das janelas da narrativa, com alvo de seis sons simultâneos. Preserva a base, prioridades, eventos e origens manuais. Pode passar de seis quando necessário para manter os trechos. A timeline comporta até 16 faixas.
 
@@ -124,7 +147,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v3.12.0
+## Carregamento e controles da v3.13.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 
@@ -215,7 +238,7 @@ Clique no título do LCD para renomear a sessão. Em Arquivo, salve uma cópia d
 
 Use Importar áudio para inserir uma gravação local na agulha. O mixer aplica ganho, panorama e EQ de três bandas à sessão. Prévia sintética oferece uma audição alternativa em Web Audio, separada da exportação. Consulte as [novidades](4%20-%20Documentacao/Novidades.md) para detalhes.
 
-## Multipista e instalação na versão 3.12.0
+## Multipista e instalação na versão 3.13.0
 
 As faixas mostram ganho, pan, M para silenciar, S para ouvir em solo e a quantidade de clipes. A seleção intensifica a cor da própria faixa. Use o botão direito sobre a forma de onda ou o nome da faixa para estender, editar a narrativa pelo Diretor ou excluir. A camada base continua protegida. O controle Mixagem altera apenas a monitoração nativa.
 
@@ -242,8 +265,8 @@ Arraste uma imagem para o Diretor de som. Ajuste título, narrativa, duração e
 
 ## Instalar ou usar o portátil
 
-- **Instalador.** Baixe e execute `Bruma-Studio-v3.12.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
-- **Portátil.** Baixe `Bruma-Studio-v3.12.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
+- **Instalador.** Baixe e execute `Bruma-Studio-v3.13.0-x64.exe`. A instalação padrão fica em `%LOCALAPPDATA%\Programs\Bruma Studio`.
+- **Portátil.** Baixe `Bruma-Studio-v3.13.0-portatil.zip`, extraia o ZIP inteiro para uma pasta em que você possa gravar arquivos e abra `Bruma Studio.exe`. Mantenha os arquivos extraídos juntos.
 - Os dois pacotes incluem Bruma Studio, Bruma-MCP, Bruma-Chuva e FFmpeg. O Windows precisa do **Microsoft Edge WebView2 Runtime**. O arquivo `SHA256.txt` da release permite verificar os downloads com `Get-FileHash`.
 - O ZIP **Source code** gerado pelo GitHub é destinado à compilação. Para abrir o aplicativo diretamente, use o instalador ou o ZIP portátil da release.
 

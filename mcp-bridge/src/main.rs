@@ -111,10 +111,9 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "project_check_uniqueness",
-            "description": "Verifica no Project Uniqueness Registry se a combinação de clipes, fatias e seed é 100% inédita frente aos vídeos anteriores.",
+            "description": "Mede a originalidade do projeto ativo com o mesmo Auditor do Studio: max_source_reuse_pct, same_channel_cumulative_reuse_pct e global_cumulative_reuse_pct valem para a mixagem salva (null se ainda não houver). Com candidate_clips, também compara essa combinação de clipes, fatias e seed com todo o histórico (is_unique, collision_score_pct).",
             "inputSchema": {
                 "type": "object",
-                "required": ["candidate_clips", "seed"],
                 "properties": {
                     "candidate_clips": { "type": "array", "items": { "type": "string" } },
                     "slice_windows": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
@@ -194,7 +193,7 @@ fn tool_definitions() -> Value {
                     "solo": { "type": "boolean" },
                     "dsp_chain": {
                         "type": "object",
-                        "description": "Patch parcial de DspChain v4 (pan_automation [{time_sec,pan}], distance_automation [{time_sec,distance 0..1}], spatial_enabled, slow_drift_enabled, slow_drift_depth_db [0..4], slow_drift_seed, bypass_all, eq_enabled, occlusion_enabled, reverb_enabled, reverb_pre_delay_ms [0..60], stereo_enabled, warmth_enabled, autopan_enabled, highpass_hz, lowpass_hz, anti_hiss_air_shelf_db, de_harsh_band_hz, de_harsh_cut_db, downward_expander_enabled, eq_3band, reverb_mix, reverb_room_size, reverb_damping, window_occlusion_pct, stereo_width, wind_autopan_hz, wind_autopan_depth, tape_warmth_pct, de_clicker_enabled)."
+                        "description": "Patch parcial de DspChain v4 (pan_automation [{time_sec,pan}], distance_automation [{time_sec,distance 0..1}], spatial_enabled, slow_drift_enabled, slow_drift_depth_db [0..4], slow_drift_seed, thunder_distance_tone, sleep_safe_thunder, ir_preset (cabana_madeira, sala_janela_vidro, vale_aberto, floresta_umida ou um .wav da pasta IRs; null volta ao reverb natural), scene_automation [{time_sec,occlusion_pct,width,distance}], bypass_all, eq_enabled, occlusion_enabled, reverb_enabled, reverb_pre_delay_ms [0..60], stereo_enabled, warmth_enabled, autopan_enabled, highpass_hz, lowpass_hz, anti_hiss_air_shelf_db, de_harsh_band_hz, de_harsh_cut_db, downward_expander_enabled, eq_3band, reverb_mix, reverb_room_size, reverb_damping, window_occlusion_pct, stereo_width, wind_autopan_hz, wind_autopan_depth, tape_warmth_pct, de_clicker_enabled)."
                     },
                     "segments": { "type": "array" },
                     "append_segments": { "type": "boolean" },
@@ -233,7 +232,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "studio_set_headphone_mode",
-            "description": "Liga/desliga o modo fone (crossfeed binaural leve no master) da EDL ativa.",
+            "description": "Liga/desliga o modo fone (crossfeed BS2B no master e atraso entre os ouvidos nas camadas deslocadas) da EDL ativa.",
             "inputSchema": {
                 "type": "object",
                 "required": ["enabled"],
@@ -509,8 +508,25 @@ fn handle_tool(ctx: &Ctx, name: &str, args: Value) -> Result<Value> {
                 })
                 .unwrap_or_default();
             let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(1);
-            let rep = uniqueness::check_uniqueness(&ctx.paths.catalog_db, &clips, &windows, seed)?;
-            Ok(serde_json::to_value(rep)?)
+            // shortcut: só as 200 fatias mais recentes vão na resposta, para não encher o contexto da IA; o total vai junto.
+            let mut out = json!({});
+            if !clips.is_empty() {
+                let mut rep = uniqueness::check_uniqueness(&ctx.paths.catalog_db, &clips, &windows, seed)?;
+                let total = rep.previously_used_slices.len();
+                rep.previously_used_slices.truncate(200);
+                out = serde_json::to_value(rep)?;
+                out["previously_used_slices_total"] = json!(total);
+            }
+            let edl = ctx.active_bundle().ok().map(|b| b.join("edl.json")).filter(|f| f.exists());
+            let originality = match edl {
+                Some(file) => serde_json::to_value(audion_engine::memory::originality_now(&ctx.paths, &serde_json::from_slice(&std::fs::read(file)?)?)?)?,
+                None => Value::Null,
+            };
+            for key in ["max_source_reuse_pct", "same_channel_cumulative_reuse_pct", "global_cumulative_reuse_pct"] {
+                out[key] = originality[key].clone();
+            }
+            out["originality"] = originality;
+            Ok(out)
         }
         "project_apply_edl_draft" => {
             let bundle = ctx.active_bundle()?;
@@ -780,6 +796,7 @@ fn handle_tool(ctx: &Ctx, name: &str, args: Value) -> Result<Value> {
                     pan: args.get("pan").and_then(|v| v.as_f64()).unwrap_or(0.0),
                     mute: args.get("mute").and_then(|v| v.as_bool()).or(Some(false)),
                     solo: args.get("solo").and_then(|v| v.as_bool()).or(Some(false)),
+                    meander: None,
                     dsp_chain,
                     segments: segs,
                 });
@@ -1154,7 +1171,7 @@ mod tests {
                     gain_db: -3.0,
                     pan: 0.0,
                     mute: Some(false),
-                    solo: Some(false),
+                    solo: Some(false), meander: None,
                     dsp_chain: Some(DspChain {
                         bypass_all: Some(false),
                         occlusion_enabled: Some(false),
@@ -1191,7 +1208,7 @@ mod tests {
                     gain_db: -8.0,
                     pan: 0.1,
                     mute: Some(false),
-                    solo: Some(false),
+                    solo: Some(false), meander: None,
                     dsp_chain: None,
                     segments: vec![Segment {
                         home_window_sec: None, stereo_width: None,
@@ -1218,7 +1235,7 @@ mod tests {
                 },
             ],
             chapter_markers: vec![],
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -1266,6 +1283,27 @@ mod tests {
             added_trk.dsp_chain.as_ref().unwrap().reverb_pre_delay_ms,
             Some(22.0)
         );
+
+        // As porcentagens são as do relatório do Studio, mesmo com o histórico passando de 200 fatias.
+        let mut published = after_add.clone();
+        published.project_id = "publicado".into();
+        published.tracks.retain(|t| t.id == "base_chuva");
+        published.tracks[0].segments[0].source_end_sec = 70.0;
+        uniqueness::record_publication(&ctx.paths.catalog_db, "Publicado", &published, "main").unwrap();
+        let mut filler = published.clone();
+        filler.project_id = "recente".into();
+        filler.tracks[0].segments = (0..250).map(|i| Segment { segment_id: format!("f{i}"), source_clip_id: "outra".into(),
+            source_start_sec: i as f64 * 10.0, source_end_sec: i as f64 * 10.0 + 5.0, ..published.tracks[0].segments[0].clone() }).collect();
+        uniqueness::record_publication(&ctx.paths.catalog_db, "Recente", &filler, "main").unwrap();
+        std::fs::write(bundle.join("report.json"), r#"{"summary_md":"","layers_breakdown":[],"qa_badge":null,"audition_bookmarks":[]}"#).unwrap();
+        project::save_edl_versioned(&bundle, &after_add).unwrap();
+        let report = project::load_project_state(&ctx.paths, &bundle).unwrap().report.unwrap().originality.unwrap();
+        let checked = handle_tool(&ctx, "project_check_uniqueness", json!({ "candidate_clips": [clips[0].clip_id], "seed": 1 })).unwrap();
+        assert!(report.max_source_reuse_pct > 1.0);
+        assert_eq!(checked["max_source_reuse_pct"], json!(report.max_source_reuse_pct));
+        assert_eq!(checked["same_channel_cumulative_reuse_pct"], json!(report.same_channel_cumulative_reuse_pct));
+        assert_eq!(checked["global_cumulative_reuse_pct"], json!(report.global_cumulative_reuse_pct));
+        assert!(checked["previously_used_slices"].as_array().unwrap().contains(&json!([clips[0].clip_id, 0.0, 70.0])), "a fatia antiga ainda aparece: {checked}");
 
         // Remove track when >= 2 tracks exist
         let rem_res = handle_tool(

@@ -1,3 +1,7 @@
+import { toast, clearToastErrors } from "../../Toasts";
+import { isTyping } from "../../deskKeys";
+import { plural } from "../../text";
+import { duplicateWithNotice } from "./duplicate";
 import {TrackGain,TrackPan} from './TrackLevels'
 import {useShallow} from "zustand/react/shallow"
 import {createPortal} from "react-dom"
@@ -8,9 +12,11 @@ import { P } from "./multipista"
 import "./multipista.css"
 function Glyph({name}:{name:string}){return <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{P[name]?.map((d,i)=><path key={i} d={d}/>)}</svg>}
 import { TimelineTrackScroll } from "./TimelineTrackScroll";
-import { clipEnd, clipLength, contentEnd, continuousJoins, copyRange, duplicateTrack, frameTime, gainClip, groupLimits, linearClipFades, placeClip, placeGroup, repeatClip, splitClip, trimClip, trimLimits, withDuration } from "./clipEdits";
+import { clipEnd, clipLength, contentEnd, continuousJoins, copyRange, coveredClips, duplicateTrack, frameTime, gainClip, groupLimits, linearClipFades, placeClip, placeGroup, repeatClip, rippleOn, splitClip, trimClip, trimLimits, withDuration } from "./clipEdits";
 
 import { trackAccent } from "./trackPalette";
+import { meanderDb } from "./meander";
+import { ClipBadge } from "../ClipBadge";
 import { localClipLabel } from "./clipNames";
 import { TrackContextMenu, type TrackMenuAt } from "./TrackContextMenu";
 import { api } from "../../ipc/api";
@@ -243,11 +249,14 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     if (pointerFrame.current !== null) cancelAnimationFrame(pointerFrame.current);
   }, []);
   const [mergeBusy, setMergeBusy] = useState(false);
-  const [clipMessage, setClipMessage] = useState<{ text: string; error: boolean }>();
+  const setClipMessage = (message?: { text: string; error: boolean }) => message ? toast(message.text, message) : clearToastErrors();
   // Seleção retangular em várias faixas (6.11.36), Alt + arrastar copia e bordas aparam os clipes.
   const [sel, setSel] = useState<{ tracks: string[]; start: number; end: number; clips: string[] } | null>(null);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [hoverMove, setHoverMove] = useState<"move" | "trim" | null>(null);
+  /** Emenda sob o ponteiro. Ao sair ela fica com `on: false`, para o destaque sumir aos poucos. */
+  const [hoverJoin, setHoverJoin] = useState<{ track: string; start: number; end: number; on: boolean }>();
+  const [heard, setHeard] = useState(0);
   const boxRef = useRef<{ x: number; y: number; moved?: boolean } | null>(null);
   const [trim, setTrim] = useState<{ edge: "left" | "right"; ids: string[]; delta: number } | null>(null);
   const trimRef = useRef<{ edge: "left" | "right"; ids: string[]; x: number; lo: number; hi: number; delta: number; moved?: boolean } | null>(null);
@@ -435,6 +444,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     ctx.fillStyle = laneBg;
     ctx.fillRect(0, RULER_H, rect.width, Math.max(0, rect.height - RULER_H));
 
+    const curves = theme === "light" ? ["#7a5200", "#00607a", "#123c66"] : ["#f9dc75", "#7fe3ff", "#ffffff"];
     const scrollTop = laneViewport.top;
     const tracks = drawingEdl?.tracks ?? [];
     const anySolo = tracks.some(t=>t.solo);
@@ -537,19 +547,28 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           }
         }
 
-        // 5. Curva de automação luminosa
-        if (isSel && seg.automation_points && seg.automation_points.length >= 2) {
-          ctx.strokeStyle = "#f9dc75";
-          ctx.lineWidth = 1.5;
+        // 5. Curvas sobre o clipe: volume (cheia), distância (tracejada, perto = alto) e respiração orgânica (onda).
+        const curve = (points: [number, number][], colour: string, dash: number[] = []) => {
+          if (points.length < 2) return;
+          ctx.strokeStyle = colour;
+          ctx.globalAlpha = isSel ? 1 : 0.5;
+          ctx.lineWidth = isSel ? 1.6 : 1.2;
+          ctx.setLineDash(dash);
           ctx.beginPath();
-          seg.automation_points.forEach((pt, pi) => {
-            const px = toX(pt.time_sec);
-            const normDb = Math.max(0, Math.min(1, (pt.gain_db + 18) / 22));
-            const py = clipY + clipH - 8 - normDb * (clipH - headerH - 14);
-            if (pi === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          });
+          for (const [sec, level] of points) ctx.lineTo(toX(sec), clipY + clipH - 8 - Math.max(0, Math.min(1, level)) * (clipH - headerH - 14));
           ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+        };
+        curve((seg.automation_points ?? []).map(pt => [pt.time_sec, (pt.gain_db + 18) / 22]), curves[0]);
+        curve((trk.dsp_chain?.distance_automation ?? []).map(pt => [pt.time_sec, 1 - pt.distance]), curves[1], [5, 4]);
+        if (trk.meander && edl) {
+          const wave: [number, number][] = [];
+          for (let px = x0; px <= x1 + 3; px += 3) {
+            const sec = viewStartSec + px * dtPerPx;
+            wave.push([sec, 0.5 + meanderDb(edl.project_id, trk.id, sec) / 6]);
+          }
+          curve(wave, curves[2]);
         }
 
         if(headerH && w>30){
@@ -766,7 +785,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     const shortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || mergeBusy || !edl || document.querySelector('dialog[open],.encoder,.pv-ctx,[popover]:popover-open')) return;
       const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input,textarea,select,[role=textbox]"))) return;
+      if (isTyping(target)) return;
       const state = useStudio.getState();
       if (state.settingsOpen || state.exportOpen || state.variationBusy) return;
       if (event.altKey) {
@@ -825,7 +844,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
   function copyClips(ids: string[]) {
     if (!edl) return;
     clipboardRef.current = edl.tracks.flatMap((track, row) => track.segments.filter(seg => ids.includes(seg.segment_id)).map(seg => ({ row, seg })));
-    setClipMessage({ text: `${ids.length} clipe(s) copiado(s). Escolha a camada, posicione o cursor e Ctrl+V.`, error: false });
+    setClipMessage({ text: `${plural(ids.length, "clipe copiado", "clipes copiados")}. Escolha a camada, posicione o cursor e Ctrl+V.`, error: false });
   }
 
   function removeClips(ids: string[]) {
@@ -857,6 +876,8 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     setClipMessage(undefined);
     void commitEdl(next).catch(cause => setClipMessage({ text: String(cause), error: true }));
     setSel(null);
+    const covered = coveredClips(next, ids);
+    if (covered) toast(`Atenção: ficou por cima de ${plural(covered, "clipe", "clipes")} na camada. Ctrl+Z desfaz.`, { ms: 8000 });
     const track = next.tracks.find(track => track.segments.some(seg => ids.includes(seg.segment_id)));
     if (!track) return;
     const mine = track.segments.map(seg => seg.segment_id).filter(id => ids.includes(id));
@@ -882,17 +903,8 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     } catch (cause) { setClipMessage({ text: cause instanceof Error ? cause.message : String(cause), error: true }); }
   }
 
-  /** Duplica no cursor ou, com o cursor antes do clipe, logo depois dele; o que passar do fim é aparado. */
   function duplicateSelection() {
-    if (!edl || !selectedClip) return;
-    const after = selectedClip.timeline_end_sec - Math.min(4, clipLength(selectedClip) * .4);
-    const start = playheadSec > selectedClip.timeline_start_sec + .016 ? playheadSec : after;
-    if (start >= edl.total_duration_sec - 5 && start === after) {
-      setClipMessage({ text: "O clipe já chega ao fim. Posicione o cursor onde a cópia deve começar.", error: true });
-      return;
-    }
-    const { edl: next, ids } = placeGroup(edl, [selectedClip.segment_id], frameTime(Math.min(start, edl.total_duration_sec - 1) - selectedClip.timeline_start_sec, edl.sample_rate), 0, true);
-    commitCopy(next, ids);
+    if (selectedTrack && selectedClip) duplicateWithNotice(selectedTrack.id, selectedClip.segment_id, commitCopy);
   }
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1017,6 +1029,11 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
       return;
     }
     setHoverMove(edgeAt(e.clientX,e.clientY) ? "trim" : null);
+    const over = clipAt(e.clientX, e.clientY);
+    const reach = 6 * viewSpan / Math.max(1, rect.width);
+    const join = over && continuousJoins(over.track.segments).find(j => over.time >= j.start - reach && over.time <= j.end + reach);
+    setHoverJoin(old => !join ? old?.on ? { ...old, on: false } : old
+      : old?.on && old.track === over.track.id && old.start === join.start ? old : { track: over.track.id, start: join.start, end: join.end, on: true });
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1231,8 +1248,20 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    if (!e.ctrlKey) return;
+  const wheel = useRef((_: WheelEvent) => {});
+  wheel.current = (e: WheelEvent) => {
+    const width = canvasRef.current?.clientWidth;
+    if (!width) return;
+    if (!e.ctrlKey) {
+      // Sobre os nomes das faixas, ou sem zoom, a roda continua rolando as camadas.
+      const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (viewSpan >= totalSec - 1e-6 || (!sideways && (e.target as HTMLElement).closest(".track-headers"))) return;
+      e.preventDefault();
+      const delta = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode ? 16 : 1);
+      const ns = Math.max(0, Math.min(totalSec - viewSpan, viewStartSec + delta * viewSpan / width));
+      setViewport(ns, ns + viewSpan);
+      return;
+    }
     e.preventDefault();
     const span = viewEndSec - viewStartSec;
     const factor = e.deltaY > 0 ? 1.25 : 0.78;
@@ -1242,6 +1271,38 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     const ns = Math.max(0, Math.min(totalSec - newSpan, center - newSpan * anchor));
     setViewport(ns, ns + newSpan);
   };
+
+  // `passive: false`: o React registra a roda como passiva e não deixaria segurar a rolagem.
+  const areaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const area = areaRef.current, listener = (e: WheelEvent) => wheel.current(e);
+    area?.addEventListener("wheel", listener, { passive: false });
+    return () => area?.removeEventListener("wheel", listener);
+  }, []);
+  // Desfazer e refazer trocam os clipes: nada da versão anterior pode continuar pintado.
+  const historyRevision = useStudio(s => s.historyRevision);
+  useEffect(() => {
+    if (!historyRevision) return;
+    groupRef.current = trimRef.current = boxRef.current = null;
+    setSel(null); setMarquee(null); setGroup(null); setTrim(null); setHoverJoin(undefined);
+    setDrawingSize(size => size + 1);
+  }, [historyRevision]);
+
+  const barDrag = useRef<number | null>(null);
+  const moveBar = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rail = e.currentTarget.getBoundingClientRect();
+    if (barDrag.current === null || !rail.width) return;
+    const ns = Math.max(0, Math.min(totalSec - viewSpan, (e.clientX - rail.left) / rail.width * totalSec - barDrag.current));
+    setViewport(ns, ns + viewSpan);
+  };
+  const [headWidth, setHeadWidth] = useState(() => Number(localStorage.getItem("bruma.trackHeadWidth")) || 0);
+  useEffect(() => {
+    // Na raiz do editor: a faixa da mixagem e a régua usam a mesma largura.
+    const root = areaRef.current?.closest<HTMLElement>("#studio19");
+    if (headWidth) root?.style.setProperty("--track-head-w", headWidth + "px");
+    else root?.style.removeProperty("--track-head-w");
+    localStorage.setItem("bruma.trackHeadWidth", String(headWidth));
+  }, [headWidth]);
 
   const applyTrackUpdate = (trackId: string, fn: (t: Track) => Track) => {
     if (!edl) return;
@@ -1265,6 +1326,13 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     setViewport(ns, ns + nsSpan);
   };
 
+  const floatRef = useRef<HTMLDivElement>(null);
+  const [floatHalf, setFloatHalf] = useState(248);
+  useLayoutEffect(() => {
+    const width = floatRef.current?.offsetWidth;
+    if (width) setFloatHalf(Math.ceil(width / 2) + 6);
+  }, [keys.length, selectedClip?.segment_id, mergeBusy, drawingSize]);
+
   // Barra de clipe flutua sobre o clipe selecionado (como o menu de seleção do macOS); sem clipe visível, fica no canto.
   const floatStyle: React.CSSProperties = (() => {
     const index = selectedTrack ? (edl?.tracks ?? []).indexOf(selectedTrack) : -1;
@@ -1275,11 +1343,11 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
     const top = laneTops[index] - laneViewport.top;
     if (end <= start || top < RULER_H - laneHeights[index] + 8 || top > (laneViewport.height || 0)) return { right: 12, top: RULER_H + 8 };
     const center = ((start + end) / 2 - viewStartSec) / span;
-    return { left: `clamp(min(50%,248px), ${center * 100}%, max(50%,100% - 248px))`, top: top<RULER_H+44?Math.max(RULER_H+2,Math.min(laneViewport.height-45,top+laneHeights[index])):top-44, transform: "translateX(-50%)" };
+    return { left: `clamp(min(50%,${floatHalf}px), ${center * 100}%, max(50%,100% - ${floatHalf}px))`, top: top<RULER_H+44?Math.max(RULER_H+2,Math.min(laneViewport.height-45,top+laneHeights[index])):top-44, transform: "translateX(-50%)" };
   })();
 
   return (
-    <div className={"timeline-area at-timeline" + (compact ? " timeline-compact" : "")}>
+    <div ref={areaRef} className={"timeline-area at-timeline" + (compact ? " timeline-compact" : "")}>
       {act&&edl&&<dialog className="act18" ref={d=>{if(d&&!d.open)d.showModal()}} onCancel={()=>setAct(undefined)}><form onSubmit={e=>{
         e.preventDefault()
         const name=String(new FormData(e.currentTarget).get("act")).trim()
@@ -1317,7 +1385,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
             setTimecodeDraft(null);
             event.currentTarget.blur();
           }} />
-        <div className="overview-left-meta"><span className="camadas-label">CAMADAS</span><button className="add-track-mini" disabled={addLayerDisabled} onClick={onAddLayer}>+ Nova</button></div></div><div className="overview-right"><div className="minimap-box"><i className="needle18" style={{left:(playheadSec*100/totalSec)+"%"}}/>
+        <div className="overview-left-meta"><span className="camadas-label">CAMADAS</span><button className="add-track-mini" disabled={addLayerDisabled} onClick={onAddLayer}>+ Nova</button></div></div><div className="overview-right"><div className="minimap-box"><i className="needle18" style={{transform:"translateX("+playheadSec*100/totalSec+"cqw)"}}/>
           <canvas
             ref={minimapRef}
             onPointerDown={handleMinimapPointerDown}
@@ -1359,6 +1427,15 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
         onViewport={onLaneViewport}
       >
         <div className="track-headers" style={{ height: trackContentHeight }}>
+          <div className="th-width" role="separator" aria-orientation="vertical" aria-label="Largura dos nomes das faixas"
+            title="Arraste para alargar os nomes das faixas. Duplo clique volta ao normal."
+            onDoubleClick={() => setHeadWidth(0)}
+            onPointerDown={e => { if (e.button === 0) { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); } }}
+            onPointerMove={e => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const left = e.currentTarget.parentElement!.getBoundingClientRect().left;
+              setHeadWidth(Math.round(Math.max(200, Math.min(520, e.clientX - left))));
+            }} />
           <div
             className="timeline-track-ruler au-toolrow"
             style={{
@@ -1417,6 +1494,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
 <div className="th-actions">
 <button className={'ms-btn'+(t.mute?' mute-on':'')} aria-pressed={!!t.mute} title="Mutar faixa" onClick={()=>applyTrackUpdate(t.id,tr=>({...tr,mute:!tr.mute}))}>M</button>
 <button className={'ms-btn'+(t.solo?' solo-on':'')} aria-pressed={!!t.solo} title="Solar faixa" onClick={()=>applyTrackUpdate(t.id,tr=>({...tr,solo:!tr.solo}))}>S</button>
+<button className={'ms-btn meander-btn'+(t.meander?' on':'')} aria-pressed={!!t.meander} aria-label="Respiração orgânica" title="Respiração orgânica (Meander): o volume deriva devagar, até ±1,5 dB, em ciclos de 6 a 18 min" onClick={()=>applyTrackUpdate(t.id,({meander,...tr})=>meander?tr:{...tr,meander:true})}>≈</button>
 <button className="more-btn" title="Opções da faixa" onClick={e=>openMenu(e,t)}>⋯</button></div></div>
 {lh>=44&&<div className="th-controls">
   <TrackGain track={t} onError={text=>setClipMessage({error:true,text})}/>
@@ -1434,7 +1512,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           <canvas
             ref={canvasRef}
             aria-label="Clipes e formas de onda da timeline"
-            title="Arraste pela faixa do nome para mover o clipe e pelas bordas para encurtar ou esticar. Arraste no corpo para selecionar com o retângulo, em uma ou várias faixas; Alt + arrastar um clipe ou a seleção cria uma cópia. Botão direito abre copiar, repetir e volume."
+            title="Arraste pela faixa do nome para mover o clipe e pelas bordas para encurtar ou esticar. Arraste no corpo para selecionar com o retângulo, em uma ou várias faixas; Alt + arrastar um clipe ou a seleção cria uma cópia. Botão direito abre copiar, repetir e volume. Sobre os clipes: linha amarela = volume, tracejada = distância, onda = respiração orgânica."
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
@@ -1444,10 +1522,9 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
               setGroup(null);setTrim(null);setMarquee(null)
               if(scrubbingRef.current){scrubbingRef.current=false;setIsScrubbing(false);onScrub?.(useStudio.getState().playheadSec,"end")}
             }}
-            onPointerLeave={() => setHoverRuler(false)}
+            onPointerLeave={() => { setHoverRuler(false); setHoverJoin(old => old && { ...old, on: false }); }}
             onClick={handleCanvasClick}
             onContextMenu={e => { const hit = clipAt(e.clientX, e.clientY); openMenu(e, hit?.track, hit?.clip, hit?.time); }}
-            onWheel={handleWheel}
             style={{
               width: "100%",
               height: "100%",
@@ -1456,6 +1533,12 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
               touchAction: "none",
             }}
           />
+          {hoverJoin && (() => {
+            const row = (edl?.tracks ?? []).findIndex(t => t.id === hoverJoin.track);
+            return row >= 0 && laneTops[row] >= laneViewport.top + RULER_H - laneHeights[row] && <i className={"join-glow" + (hoverJoin.on ? " on" : "")} aria-hidden="true"
+              style={{ left: `${(hoverJoin.start - viewStartSec) * 100 / viewSpan}%`, width: `${(hoverJoin.end - hoverJoin.start) * 100 / viewSpan}%`,
+                top: laneTops[row] - laneViewport.top + 6, height: laneHeights[row] - 12 }} />;
+          })()}
           <div className="au-acts" aria-label="Atos da sessão">
             {edl?.chapter_markers.map((marker,i,all)=>{
               const a=Math.max(viewStartSec,marker.time_sec)
@@ -1473,7 +1556,7 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
             }
             return box && box.width > 1 && box.height > 1 ? <div className="timeline-marquee" aria-hidden="true" style={{...box,background:"transparent",border:"1px dashed #fff"}} /> : null;
           })()}
-          <div className="timeline-clip-actions pv-float" role="toolbar" aria-label="Edição de clipes" style={keys.length&&!group&&!trim&&!marquee&&!isScrubbing?floatStyle:{display:"none"}}>
+          <div ref={floatRef} className="timeline-clip-actions pv-float" role="toolbar" aria-label="Edição de clipes" style={keys.length&&!group&&!trim&&!marquee&&!isScrubbing?floatStyle:{display:"none"}}>
         {selectedClip&&keys.length===1&&<>
           <button type="button" title="Enquadrar clipe na timeline" onClick={()=>{
             const margin=Math.max(2.5,clipLength(selectedClip)*.06)
@@ -1483,34 +1566,48 @@ export function TimelineStage({ onSeekPlay, onScrub, compact = false, expanded =
           <button disabled={mergeBusy} onClick={()=>nudge(1)} title="Avançar 1 s · Alt + →">+1 s</button>
           <button type="button" disabled={mergeBusy} onClick={splitSelection} title="Dividir no cursor · Ctrl+K">Cortar</button>
         </>}
-        {onAuditionJoin && selectedTrack && continuousJoins(selectedTrack.segments).length > 0 && <button type="button" onClick={() => {
+        {onAuditionJoin && selectedTrack && continuousJoins(selectedTrack.segments).length > 0 && <button type="button" className="join-listen" title="Toca de 3 s antes a 3 s depois da emenda mais próxima" onClick={() => {
+          setHeard(n => n + 1);
           const joins = continuousJoins(selectedTrack.segments);
           const related = selectedClip ? joins.filter(join => join.incomingId === selectedClip.segment_id || join.outgoingId === selectedClip.segment_id) : [];
           const nearest = (related.length ? related : joins).reduce((a, b) => Math.abs(a.start - playheadSec) <= Math.abs(b.start - playheadSec) ? a : b);
           onAuditionJoin(Math.max(0, nearest.start - 3), Math.min(totalSec, nearest.end + 3));
-        }}>Ouvir emenda</button>}
+        }}>{heard > 0 && <i key={heard} aria-hidden="true" />}Ouvir emenda</button>}
         <button type="button" disabled={mergeBusy || (selectedTrack?.segments.length ?? 0) < 2} onClick={() => void mergeSelection()}
           title="Selecione clipes na mesma faixa com Ctrl + clique, ou mescle a faixa inteira.">
           {mergeBusy ? "Mesclando…" : keys.length > 1 ? `Mesclar ${keys.length} clipes` : "Mesclar faixa"}
         </button>
         {selectedClip && keys.length===1 && <>
 
-          <button type="button" disabled={mergeBusy} title="Duplicar no cursor ou após o clipe · Ctrl+D" onClick={duplicateSelection}>Duplicar</button>
+          <button type="button" disabled={mergeBusy} title={(rippleOn() ? "Copia logo depois e empurra os clipes seguintes" : "Copia para o próximo espaço livre da camada") + " · Ctrl+D"} onClick={duplicateSelection}>Duplicar</button>
           <button type="button" disabled={mergeBusy} title="Colocar mais deste som na camada" aria-haspopup="menu"
             onClick={e => { const r = e.currentTarget.getBoundingClientRect(); if (selectedTrack && edl) setMenu({ x: r.left, y: r.bottom + 6, track: selectedTrack, number: edl.tracks.indexOf(selectedTrack) + 1, clip: selectedClip, start: "repeat" }); }}>Repetir…</button>
         </>}
         <button onClick={clearSelection} aria-label="Desmarcar clipes" title="Desmarcar · Esc">×</button>
         {mergeBusy && <span role="status">Gravando o áudio da seleção.</span>}
       </div>
-          {clipMessage && <button className="clip-feedback" onClick={()=>setClipMessage(undefined)}><span role={clipMessage.error?"alert":"status"}>{clipMessage.text}</span> ×</button>}
+          {selectedClip && keys.length === 1 && !group && !trim && <div className="timeline-badge"><ClipBadge clipId={selectedClip.source_clip_id} /></div>}
           {(group||trim)&&<div className="clip-delta">{group?.copy?'Copiar':group?'Mover':'Aparar'} · {(group?.dt??trim?.delta??0)<0?'−':'+'}{fmtClock(Math.abs(group?.dt??trim?.delta??0))}</div>}
           {playheadRatio >= 0 && playheadRatio <= 1 && <div className="timeline-playhead" aria-hidden="true"
-            style={{ left: `${playheadRatio * 100}%` }}>
+            style={{ transform: `translateX(${playheadRatio * 100}cqw)` }}>
             {isScrubbing && <span className={playheadRatio > 0.86 ? "timeline-playhead-time-left" : ""}>{fmtHms(playheadSec)}</span>}
           </div>}
           </div>
         </div>
       </TimelineTrackScroll>
+      <div className="timeline-hbar" role="scrollbar" aria-label="Rolar a timeline na horizontal" aria-orientation="horizontal"
+        aria-valuemin={0} aria-valuemax={Math.round(totalSec - viewSpan)} aria-valuenow={Math.round(viewStartSec)}
+        onPointerDown={e => {
+          if (e.button !== 0) return;
+          const rail = e.currentTarget.getBoundingClientRect();
+          const at = (e.clientX - rail.left) / Math.max(1, rail.width) * totalSec;
+          barDrag.current = at >= viewStartSec && at <= viewEndSec ? at - viewStartSec : viewSpan / 2;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          moveBar(e);
+        }}
+        onPointerMove={moveBar} onLostPointerCapture={() => { barDrag.current = null; }}>
+        <i style={{ left: `${viewStartSec * 100 / totalSec}%`, width: `${viewSpan * 100 / totalSec}%` }} />
+      </div>
       {menu && createPortal(<div className="rain-studio popup19" style={{display:"contents"}}><TrackContextMenu at={menu} totalHours={totalSec / 3600}
         onExtend={async target => {
           const current = useStudio.getState().project?.edl;

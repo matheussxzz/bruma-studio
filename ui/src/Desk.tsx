@@ -2,13 +2,14 @@ import {version} from '../package.json'
 import {Capsule,StartMenu,Synth,WindowDots,importSound} from './Glass'
 import {EncoderButton} from "./Encoder"
 import {Mixer} from "./Multi"
-import {useRef,useState,useEffect} from 'react'
+import {useCallback,useRef,useState,useEffect} from 'react'
 import {LayerIdeas} from './LayerIdeas'
 import {useStudio} from './stores/studioStore'
 import {TimelineStage} from './components/timeline/TimelineStage'
 import {RightDock} from './components/ai-dock/RightDock'
 import {FileMenu,fileNewEvent} from './components/home/FileMenu'
 import {api} from './ipc/api'
+import {deskKey,DOCK_TABS,DOCK_LABELS,isTyping} from './deskKeys'
 import {mountSky} from './wallpaper'
 import {applyTheme} from './theme'
 import './components/intake/rainStudio.css'
@@ -38,13 +39,17 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
  },[])
  const [speed,setSpeed]=useState(1)
  const [mix,setMix]=useState(false)
- const s=useStudio(), edl=s.project?.edl, [note,M]=useState(''),[busy,B]=useState(false),[dock,P]=useState(false)
+ const s=useStudio(), edl=s.project?.edl, [note,N]=useState(''),[busy,B]=useState(false),[dock,P]=useState(false)
  const [adding,setAdding]=useState(false)
  const layer=useRef<HTMLDialogElement>(null),end=useRef<number|null>(null)
  useEffect(()=>{if(end.current!==null&&s.playheadSec>=end.current){end.current=null;stop()}},[s.playheadSec,stop])
  useEffect(()=>{function fresh(){home();setTimeout(()=>window.dispatchEvent(new Event(fileNewEvent)),150)}
  window.addEventListener(fileNewEvent,fresh);return()=>window.removeEventListener(fileNewEvent,fresh)},[home])
- async function job(fn:()=>Promise<unknown>,msg=''){M('');B(true);try{await fn();M(msg)}catch(e){M(String(e))}finally{B(false)}}
+ // Dentro do diálogo o erro aparece nele; fora, no canto.
+ const M=useCallback((text:string)=>{N(text);if(!text)clearToastErrors();else if(!layer.current?.open)toast(text,{error:true})},[])
+ async function job(fn:()=>Promise<unknown>,msg=''){M('');B(true);try{await fn();if(msg)toast(msg)}catch(e){M(String(e))}finally{B(false)}}
+ const level=()=>job(async()=>{const text=await s.runAgent('nivelador');if(text)toast(text,{sticky:true})})
+ const leveling=s.agentBusy==='nivelador'
  async function improve(){
  if(!edl)return
  const copy=structuredClone(edl)
@@ -58,6 +63,17 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
  await s.commitEdl(copy)
  }
  const jump=(time:number)=>{end.current=null;if(s.isPlaying)scrub(time,'end');else s.setPlayhead(time)}
+ // Lido pelo atalho sem refazer o ouvinte a cada quadro da agulha.
+ const keys=useRef((_:KeyboardEvent)=>{})
+ keys.current=e=>{
+  const el=e.target as HTMLElement|null, action=edl&&deskKey(e)
+  if(!action||isTyping(el)||el?.closest?.('[role=menu]')||s.exportOpen||s.settingsOpen||document.querySelector('.encoder,dialog[open],.compose-page,.pv-ctx'))return
+  // Antes dos controles: a seta anda a agulha sem mexer no deslizante que ficou com o foco.
+  e.preventDefault();e.stopPropagation()
+  if(action.tab){s.setDockTab(action.tab);P(true)}
+  else jump(action.by===undefined?0:Math.max(0,Math.min(total,useStudio.getState().playheadSec+action.by)))
+ }
+ useEffect(()=>{const press=(e:KeyboardEvent)=>keys.current(e);window.addEventListener('keydown',press,true);return()=>window.removeEventListener('keydown',press,true)},[])
  const audition=(a:number,b:number)=>{end.current=b;seek(a)}
 
  const [mode,setMode]=useState(document.documentElement.dataset.mode)
@@ -81,7 +97,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
  },[s.isPlaying,speed,scrub,total,stop])
  const zoom=Math.max(1,total/Math.max(.01,(s.viewEndSec||total)-s.viewStartSec))
  function magnify(z:number){const width=total/Math.max(1,Math.min(8,z)),start=Math.max(0,Math.min(total-width,s.playheadSec-width/2));s.setViewport(start,start+width)}
- const peak=(v:number)=>Math.min(100,Math.max(0,100+Math.log10(Math.max(.0001,v))*33.33))+'%'
+ const peak=(v:number)=>({transform:'scaleX('+Math.min(1,Math.max(0,1+Math.log10(Math.max(.0001,v))/3)).toFixed(4)+')'})
  return <div id="studio19" className="tahoe" data-theme={mode}><canvas id="wallpaper-canvas" aria-hidden="true"/><div className="app-shell">
     <header className="top-header glass-panel">
       <div className="header-left">
@@ -139,9 +155,9 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
           Limpar som
         </button>
 
-        <button className="glass-pill-btn" id="btn-level" onClick={()=>job(()=>s.runAgent('nivelador'),'Níveis revistos pelo Nivelador.')} disabled={busy||!edl||s.variationBusy||!!s.agentBusy} title="Equilibrar ganhos para o alvo da sessão">
+        <button className="glass-pill-btn" id="btn-level" onClick={level} aria-busy={leveling} disabled={busy||!edl||s.variationBusy||!!s.agentBusy} title="Equilibrar ganhos para o alvo da sessão">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
-          Nivelar
+          {leveling?'Nivelando'+(s.agentProgress?.[1]?` ${s.agentProgress[0]}/${s.agentProgress[1]}`:'')+'…':'Nivelar'}
         </button>
 
         <button className="glass-pill-btn" id="btn-variation" onClick={()=>job(async()=>{stop();await s.newVariation()})} disabled={busy||!edl||s.variationBusy||!!s.agentBusy} title="Recompor em outra sessão usando o mesmo título, duração e narrativa. As edições manuais ficam no original.">
@@ -172,8 +188,9 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
         </button>
       </div>
     </nav>
-{edl?<>{note&&<button className="notice" onClick={()=>M('')}>{note} ×</button>}
-<main className="workspace-wrap"><section className="main-stage glass-panel">
+{edl?<>
+<main className="workspace-wrap"><section className="main-stage glass-panel"><Toasts/>
+{leveling&&<div className="busy-strip" role="status"><progress {...(s.agentProgress?.[1]?{value:s.agentProgress[0],max:s.agentProgress[1]}:{})}/>Medindo o volume ao longo do vídeo e equilibrando as faixas…</div>}
 {mix?<div className="view-pane" id="view-mixer"><Synth stop={stop}/><Mixer onError={M}/></div>:<div className="view-pane" id="view-editor"><TimelineStage key={edl.project_id} theme={document.documentElement.dataset.mode} onSeekPlay={seek} onScrub={scrub} onAuditionJoin={audition} onAddLayer={()=>{M('');setAdding(true);layer.current?.showModal()}} addLayerDisabled={busy||s.variationBusy||!!s.agentBusy}/><div className="master-strip-row">
               <div className="master-head">
                 <div className="master-head-top">
@@ -190,15 +207,15 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
               </div>
               <div className="master-lane-summary">
                 <div className="master-sum-bar" aria-hidden="true">
-                  <div className="master-sum-fill" id="master-sum-l" style={{width:peak(s.liveMeter.peakL)}}></div>
-                  <div className="master-sum-fill" id="master-sum-r" style={{width:peak(s.liveMeter.peakR)}}></div>
+                  <div className="master-sum-fill" id="master-sum-l" style={peak(s.liveMeter.peakL)}></div>
+                  <div className="master-sum-fill" id="master-sum-r" style={peak(s.liveMeter.peakR)}></div>
                 </div>
                 <span className="master-sum-lufs tabular" id="master-sum-lufs">Alvo {edl.target_lufs} LUFS</span>
-              </div></div></div>}</section>{dock&&<div className="inspect glass-panel rain-studio"><nav>{(['inspector','chat','team','report'] as const).map((k,i)=><button key={k} aria-pressed={s.dockTab===k} onClick={()=>s.setDockTab(k)}>{['Manual','Diretor','Equipe','Relatório'][i]}</button>)}</nav><RightDock embeddedInSidebar onJumpAndPlay={seek} onAuditionJoin={audition}/></div>}</main>    <footer className="transport-dock glass-panel">
+              </div></div></div>}</section>{dock&&<div className="inspect glass-panel rain-studio"><nav>{DOCK_TABS.map((k,i)=><button key={k} title={'Ctrl+'+(i+1)} aria-pressed={s.dockTab===k} onClick={()=>s.setDockTab(k)}>{DOCK_LABELS[k]}</button>)}</nav><RightDock embeddedInSidebar onJumpAndPlay={seek} onAuditionJoin={audition}/></div>}</main>    <footer className="transport-dock glass-panel">
       <div className="dock-left">
         <div className="dock-tc-group">
           <span className="dock-tc tabular" id="dock-tc">{new Date(s.playheadSec*1000).toISOString().slice(11,23)}</span>
-          <span className="dock-meta tabular" id="dock-meta">{edl.tracks.length} faixas · {edl.sample_rate/1000} kHz</span>
+          <span className="dock-meta tabular" id="dock-meta">{plural(edl.tracks.length,'faixa','faixas')} · {edl.sample_rate/1000} kHz</span>
         </div>
         <button className={"speed-btn tabular"+(speed>1?" fast":"")} title="Velocidade da agulha · escuta por saltos" id="btn-speed" onClick={()=>setSpeed(speed===1?60:speed===60?300:1)}>{speed}×</button>
       </div>
@@ -207,14 +224,14 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
         <button className="transport-btn" id="btn-rewind-start" onClick={()=>jump(0)} title="Voltar ao início (Home)" aria-label="Voltar ao início">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
         </button>
-        <button className="transport-btn tabular" id="btn-back-10" onClick={()=>jump(Math.max(0,s.playheadSec-10))} title="Voltar 10 segundos (←)">−10 s</button>
+        <button className="transport-btn tabular" id="btn-back-10" onClick={()=>jump(Math.max(0,s.playheadSec-10))} title="Voltar 10 segundos (←) · 1 minuto (Shift+←)">−10 s</button>
         <button className="play-main-btn" id="btn-play" onClick={()=>{end.current=null;toggle()}} title="Tocar / Pausar (Espaço)" aria-pressed={s.isPlaying} aria-label={s.isPlaying?"Pausar":"Tocar"}>
           {s.isBufferingPreview?"…":s.isPlaying?"Ⅱ":<svg id="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>}
         </button>
         <button className="transport-btn" id="btn-stop" onClick={()=>{end.current=null;stop();s.setPlayhead(0)}} title="Parar e voltar ao início" aria-label="Parar">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>
         </button>
-        <button className="transport-btn tabular" id="btn-fwd-10" onClick={()=>jump(Math.min(total,s.playheadSec+10))} title="Avançar 10 segundos (→)">+10 s</button>
+        <button className="transport-btn tabular" id="btn-fwd-10" onClick={()=>jump(Math.min(total,s.playheadSec+10))} title="Avançar 10 segundos (→) · 1 minuto (Shift+→)">+10 s</button>
       </div>
 
       <div className="dock-right">
@@ -228,8 +245,8 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
             <span className="tabular" id="dock-lufs">{s.liveMeter.momentaryLufs?.toFixed(1)??'-∞'} LUFS</span>
           </div>
           <div className="dock-vu-stack" aria-hidden="true">
-            <div className="dock-vu-track"><div className="dock-vu-fill" id="dock-vu-l" style={{width:peak(s.liveMeter.peakL)}}></div></div>
-            <div className="dock-vu-track"><div className="dock-vu-fill" id="dock-vu-r" style={{width:peak(s.liveMeter.peakR)}}></div></div>
+            <div className="dock-vu-track"><div className="dock-vu-fill" id="dock-vu-l" style={peak(s.liveMeter.peakL)}></div></div>
+            <div className="dock-vu-track"><div className="dock-vu-fill" id="dock-vu-r" style={peak(s.liveMeter.peakR)}></div></div>
           </div>
         </div>
       </div></footer></>:<article><h2>{s.composing?'Compondo a paisagem sonora…':'Projeto sem mixagem'}</h2><p>{s.timelineCompositionError||s.project?.chat.at(-1)?.message}</p>
@@ -261,3 +278,5 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
  <footer><button type="button" disabled={busy} onClick={()=>layer.current?.close()}>Cancelar</button><button className="blue" disabled={busy}>{busy?'Criando…':'Adicionar'}</button></footer></form></dialog></div>
 }
 import {Creative} from './Creative'
+import {Toasts,toast,clearToastErrors} from './Toasts'
+import {plural} from './text'

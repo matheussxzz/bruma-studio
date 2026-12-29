@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "../../ipc/api";
 import { useStudio } from "../../stores/studioStore";
+import { plural } from "../../text";
+import { ScanStatus } from "../ScanStatus";
 import { SENSATIONS } from "./sensations";
 
 export type SavedRainProject = { id: string; title: string; durationSeconds: number; modifiedMs: number };
@@ -26,7 +28,7 @@ export function StudioVaultPanel({searchable=false}:{searchable?:boolean}={}) {
   return <section className="rain-home-card" aria-label="Acervo">
     <div className="rain-panel-head"><h3>Acervo</h3><span>Somente leitura</span></div>
     <p className="rain-vault-path" title={root}>{root || "Nenhuma pasta selecionada"}</p>
-    <p>{indexed} gravações · {categories.length} categorias</p>
+    {scanProgress ? <ScanStatus /> : <p>{plural(indexed, "gravação", "gravações")} · {plural(categories.length, "categoria", "categorias")}</p>}
     <div className="rain-home-actions">
       <button type="button" disabled={scanning} onClick={() => void changeFolder()}>Alterar pasta</button>
       <button type="button" disabled={scanning || !root} onClick={() => {
@@ -38,7 +40,6 @@ export function StudioVaultPanel({searchable=false}:{searchable?:boolean}={}) {
         <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg>
       </button>}
     </div>
-    {scanning && scanProgress && <progress aria-label="Indexando acervo" value={scanProgress.done} max={Math.max(1, scanProgress.total)} />}
     {error && <p role="alert">{error}</p>}
     {filter!==undefined&&<input className="np-input" type="search" autoFocus placeholder="Buscar categoria" aria-label="Buscar categoria" value={filter} onChange={e=>setFilter(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setFilter(undefined)}}}/>}
     {filter&&!shown.length&&<p role="status">Nenhuma categoria encontrada.</p>}

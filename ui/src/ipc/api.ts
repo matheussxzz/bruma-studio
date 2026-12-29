@@ -8,6 +8,7 @@ import type {
   AiModels,
   ScenePreview,
   SurfaceRecording,
+  ClipDiagnosis,
   LayerSuggestion,
   SoundDescription,
   AiSessionStart,
@@ -20,12 +21,10 @@ import type {
   ExportEstimate,
   ExportOptions,
   ExportProgress,
-  ImageAnalysis,
-  ImportAmbientWavResult,
   IntensityLevel,
   NativePlaybackState,
-  BrumaAmbientProjectPayload,
   PreviewResult,
+  OriginalityReport,
   ProjectInfo,
   ProjectState,
   Provider,
@@ -34,31 +33,16 @@ import type {
   ScenePlan,
   SensationId,
   Settings,
-  TrackOverview, AmbientArrangementPayload } from "./types";
+  TrackOverview } from "./types";
 
-export const isTauri = (): boolean =>
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/** Fora do app só existe a demonstração do `npm run dev`: a versão final não leva os dados dela. */
+const native = !import.meta.env.DEV || "__TAURI_INTERNALS__" in window;
+export const isTauri = (): boolean => native;
 
 export function toAssetSrc(localPath: string | null | undefined): string | null {
   if (!localPath) return null;
-  if (!isTauri()) return localPath;
+  if (!native) return localPath;
   return convertFileSrc(localPath);
-}
-
-/** Converte ArrayBuffer -> base64 em blocos seguros (sem estouro de pilha para WAVs grandes). */
-export function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
-    let chunk = "";
-    for (let j = 0; j < slice.length; j += 1) {
-      chunk += String.fromCharCode(slice[j]);
-    }
-    parts.push(chunk);
-  }
-  return btoa(parts.join(""));
 }
 
 /** Converte base64 padrão (ou data URL base64) -> ArrayBuffer limpo para transferência postMessage. */
@@ -76,14 +60,14 @@ export function base64ToArrayBuffer(b64: string): ArrayBuffer {
 
 export const api = {
   getSettings: (): Promise<Settings> =>
-    isTauri() ? invoke("get_settings") : mockApi.get_settings(),
+    native ? invoke("get_settings") : mockApi.get_settings(),
 
   updateSettings: (args: {
     exportsDir?: string | null;
     cacheMaxMb?: number | null;
     audioOutputDevice?: string | null; exclusivePreview?:boolean;
   }): Promise<Settings> =>
-    isTauri()
+    native
       ? invoke("update_settings", {
           exportsDir: args.exportsDir ?? null,
           cacheMaxMb: args.cacheMaxMb ?? null,
@@ -92,25 +76,28 @@ export const api = {
       : mockApi.update_settings(args),
 
   setVaultRoots: (roots: string[]): Promise<Settings> =>
-    isTauri() ? invoke("set_vault_roots", { roots }) : mockApi.set_vault_roots(roots),
+    native ? invoke("set_vault_roots", { roots }) : mockApi.set_vault_roots(roots),
 
   setProvider: (provider: Provider): Promise<Settings> =>
-    isTauri() ? invoke("set_provider", { provider }) : mockApi.set_provider(provider),
+    native ? invoke("set_provider", { provider }) : mockApi.set_provider(provider),
 
   listAudioDevices: (): Promise<AudioDeviceInfo[]> =>
-    isTauri() ? invoke("list_audio_devices") : mockApi.list_audio_devices(),
+    native ? invoke("list_audio_devices") : mockApi.list_audio_devices(),
+
+  /** Espaços do reverb: `[id, nome]`. */
+  listIrs: (): Promise<[string, string][]> => native ? invoke("list_irs") : Promise.resolve([]),
 
   getCacheStats: (): Promise<CacheStats> =>
-    isTauri() ? invoke("get_cache_stats") : mockApi.get_cache_stats(),
+    native ? invoke("get_cache_stats") : mockApi.get_cache_stats(),
 
   clearCache: (): Promise<CacheStats> =>
-    isTauri() ? invoke("clear_cache") : mockApi.clear_cache(),
+    native ? invoke("clear_cache") : mockApi.clear_cache(),
 
   scanVault: (): Promise<ScanSummary> =>
-    isTauri() ? invoke("scan_vault") : mockApi.scan_vault(),
+    native ? invoke("scan_vault") : mockApi.scan_vault(),
 
   getCategories: (): Promise<CategoryStat[]> =>
-    isTauri() ? invoke("get_categories") : mockApi.get_categories(),
+    native ? invoke("get_categories") : mockApi.get_categories(),
 
   createProject: (args: {
     directorSession?: boolean;
@@ -126,7 +113,7 @@ export const api = {
     /** Pasta escolhida no pop-up; vazio = Dados-v1. */
     location?: string | null;
   }): Promise<ProjectInfo> =>
-    isTauri()
+    native
       ? invoke("create_project", {
           directorSession: args.directorSession ?? false,
           title: args.title,
@@ -143,71 +130,60 @@ export const api = {
       : mockApi.create_project(args),
 
   listProjects: (): Promise<ProjectInfo[]> =>
-    isTauri() ? invoke("list_projects") : mockApi.list_projects(),
+    native ? invoke("list_projects") : mockApi.list_projects(),
 
   openProject: (slug: string): Promise<ProjectState> =>
-    isTauri() ? invoke("open_project", { slug }) : mockApi.open_project(slug),
+    native ? invoke("open_project", { slug }) : mockApi.open_project(slug),
 
   getProjectState: (): Promise<ProjectState | null> =>
-    isTauri() ? invoke("get_project_state") : mockApi.get_project_state(),
+    native ? invoke("get_project_state") : mockApi.get_project_state(),
 
   extendLayer: (edl: Edl, trackId: string, target: number): Promise<Edl> =>
     invoke("extend_layer", { edl, trackId, target }),
 
   saveEdl: (edl: Edl): Promise<ProjectState> =>
-    isTauri() ? invoke("save_edl", { edl }) : mockApi.save_edl(edl),
+    native ? invoke("save_edl", { edl }) : mockApi.save_edl(edl),
 
   nativeUpdateEdl: (edl: Edl): Promise<void> =>
-    isTauri() ? invoke("native_update_edl", { edl }) : mockApi.native_update_edl(edl),
+    native ? invoke("native_update_edl", { edl }) : mockApi.native_update_edl(edl),
 
   mergeTrackClips: (trackId: string, segmentIds: string[], expectedVersion: number): Promise<[ProjectState, string]> =>
-    isTauri() ? invoke("merge_track_clips", { trackId, segmentIds, expectedVersion })
+    native ? invoke("merge_track_clips", { trackId, segmentIds, expectedVersion })
       : Promise.reject("A mesclagem de áudio está disponível no aplicativo para Windows."),
 
   redoEdl: (): Promise<ProjectState> =>
-    isTauri() ? invoke("redo_edl") : mockApi.undo_edl(),
+    native ? invoke("redo_edl") : mockApi.undo_edl(),
   undoEdl: (): Promise<ProjectState> =>
-    isTauri() ? invoke("undo_edl") : mockApi.undo_edl(),
+    native ? invoke("undo_edl") : mockApi.undo_edl(),
 
   getTrackOverviews: (points: number): Promise<TrackOverview[]> =>
-    isTauri() ? invoke("get_track_overviews", { points }) : mockApi.get_track_overviews(points),
-
-  getClipPeaks: (args: {
-    clipId: string;
-    startSec: number;
-    endSec: number;
-    buckets: number;
-  }): Promise<number[]> =>
-    isTauri() ? invoke("get_clip_peaks", args) : mockApi.get_clip_peaks(args),
+    native ? invoke("get_track_overviews", { points }) : mockApi.get_track_overviews(points),
 
   translateClipNames: (filenames: string[]): Promise<Record<string, string>> =>
-    isTauri() ? invoke("translate_clip_names", { filenames }) : Promise.resolve({}),
+    native ? invoke("translate_clip_names", { filenames }) : Promise.resolve({}),
 
   previewRender: (startSec: number, durationSec: number): Promise<PreviewResult> =>
-    isTauri()
+    native
       ? invoke("preview_render", { startSec, durationSec })
       : mockApi.preview_render(startSec, durationSec),
 
   nativePlay: (startSec: number, miniOutput?: string | null): Promise<PreviewResult> =>
-    isTauri() ? invoke("native_play", { startSec, miniOutput:miniOutput ?? null }) : mockApi.native_play(startSec),
+    native ? invoke("native_play", { startSec, miniOutput:miniOutput ?? null }) : mockApi.native_play(startSec),
 
   nativeStop: (): Promise<void> =>
-    isTauri() ? invoke("native_stop") : mockApi.native_stop(),
+    native ? invoke("native_stop") : mockApi.native_stop(),
 
   nativeSeek: (positionSec: number): Promise<boolean> =>
-    isTauri() ? invoke("native_seek", { positionSec }) : Promise.resolve(false),
+    native ? invoke("native_seek", { positionSec }) : Promise.resolve(false),
 
   nativeVolume: (volume: number): Promise<void> =>
-    isTauri() ? invoke("native_volume", { volume }) : Promise.resolve(),
+    native ? invoke("native_volume", { volume }) : Promise.resolve(),
 
   nativePrepare: (startSec: number): Promise<void> =>
-    isTauri() ? invoke("native_prepare", { startSec }) : Promise.resolve(),
+    native ? invoke("native_prepare", { startSec }) : Promise.resolve(),
 
   nativePosition: (): Promise<NativePlaybackState> =>
-    isTauri() ? invoke("native_position") : mockApi.native_position(),
-
-  analyzeImage: (args: { imagePath: string | null; title: string }): Promise<ImageAnalysis> =>
-    isTauri() ? invoke("analyze_image", args) : mockApi.analyze_image(args),
+    native ? invoke("native_position") : mockApi.native_position(),
 
   analyzeSceneBrief: (args: {
     imagePath?: string | null;
@@ -216,7 +192,7 @@ export const api = {
     sensation?: SensationId | null;
     intensity?: IntensityLevel | null;
   }): Promise<ScenePlan> =>
-    isTauri()
+    native
       ? invoke("analyze_scene_brief", {
           imagePath: args.imagePath ?? null,
           title: args.title ?? null,
@@ -227,50 +203,44 @@ export const api = {
       : mockApi.analyze_scene_brief(args),
 
   estimateExport: (opts: ExportOptions): Promise<ExportEstimate> =>
-    isTauri() ? invoke("estimate_export", { opts }) : mockApi.estimate_export(opts),
+    native ? invoke("estimate_export", { opts }) : mockApi.estimate_export(opts),
 
-  startExport: (opts: ExportOptions): Promise<void> =>
-    isTauri() ? invoke("start_export", { opts }) : mockApi.start_export(),
+  checkExportOriginality: (): Promise<OriginalityReport> =>
+    native ? invoke("check_export_originality") : mockApi.check_export_originality(),
 
-  cancelExport: (): Promise<void> =>
-    isTauri() ? invoke("cancel_export") : mockApi.cancel_export(),
+  startExport: (opts: ExportOptions, confirmRepeats: boolean): Promise<void> =>
+    native ? invoke("start_export", { opts, confirmRepeats }) : mockApi.start_export(),
 
   getAiStatus: (): Promise<AiStatus> =>
-    isTauri() ? invoke("get_ai_status") : mockApi.get_ai_status(),
+    native ? invoke("get_ai_status") : mockApi.get_ai_status(),
 
   registerAntigravityMcp: (): Promise<AiStatus> =>
-    isTauri() ? invoke("register_antigravity_mcp") : mockApi.register_antigravity_mcp(),
+    native ? invoke("register_antigravity_mcp") : mockApi.register_antigravity_mcp(),
 
   cancelComposition: (projectId:string):Promise<string|null> => invoke("cancel_composition",{projectId}),
   startAiSession: (): Promise<AiSessionStart> =>
-    isTauri() ? invoke("start_ai_session") : mockApi.start_ai_session(),
+    native ? invoke("start_ai_session") : mockApi.start_ai_session(),
 
   /** v5: compõe já com o motor interno (quando o cérebro escolhido é um host MCP). */
   composeInternal: (): Promise<void> =>
-    isTauri() ? invoke("compose_internal") : Promise.resolve(),
+    native ? invoke("compose_internal") : Promise.resolve(),
 
   sendChatMessage: (text: string): Promise<void> =>
-    isTauri() ? invoke("send_chat_message", { text }) : mockApi.send_chat_message(text),
-
-  stopAiSession: (): Promise<void> =>
-    isTauri() ? invoke("stop_ai_session") : mockApi.stop_ai_session(),
+    native ? invoke("send_chat_message", { text }) : mockApi.send_chat_message(text),
 
   // ---------- v4 ----------
   listAiModels: (): Promise<AiModels> =>
-    isTauri() ? invoke("list_ai_models") : mockApi.list_ai_models(),
+    native ? invoke("list_ai_models") : mockApi.list_ai_models(),
 
   setAgentModel: (role: string, model: string): Promise<AiModels> =>
-    isTauri() ? invoke("set_agent_model", { role, model }) : mockApi.set_agent_model(role, model),
+    native ? invoke("set_agent_model", { role, model }) : mockApi.set_agent_model(role, model),
 
   /** Prévia em segundos: título e narrativa só a partir da imagem (o mapa vem depois). */
   previewLayers: (args: { title: string; description: string; durationSec: number }): Promise<ScenePreview> =>
-    isTauri() ? invoke("designer_preview_layers", args) : mockApi.preview_layers(args),
-
-  describeImageQuick: (args: { imagePath: string; notes?: string; previousTitle?: string }): Promise<{ title: string; text: string }> =>
-    isTauri() ? invoke("describe_image_quick", args) : Promise.reject(new Error("Prévia só no app.")),
+    native ? invoke("designer_preview_layers", args) : mockApi.preview_layers(args),
 
   describeImageSound: (args: { planner?:string; imagePath: string; title?: string; notes?: string; visual?: { durationSec: number; previousTitle: string; recordings: string[]; priorities?: import("../components/intake/rainScoreModel").Priorities } }): Promise<SoundDescription> =>
-    isTauri()
+    native
       ? invoke("describe_image_sound", {
           imagePath: args.imagePath,
           title: args.title ?? null,
@@ -280,113 +250,85 @@ export const api = {
         })
       : mockApi.describe_image_sound(args),
 
-  listStudioAgents: (): Promise<[string, string][]> =>
-    isTauri() ? invoke("list_studio_agents") : mockApi.list_studio_agents(),
-
   runStudioAgent: (role: string): Promise<string> =>
-    isTauri() ? invoke("run_studio_agent", { role }) : mockApi.run_studio_agent(role),
+    native ? invoke("run_studio_agent", { role }) : mockApi.run_studio_agent(role),
 
-  newVariation: (): Promise<ProjectInfo> =>
-    isTauri() ? invoke("new_variation") : mockApi.new_variation(),
+  newVariation: (avoidRepeats = false): Promise<ProjectInfo> =>
+    native ? invoke("new_variation", { avoidRepeats }) : mockApi.new_variation(),
 
   setProjectLoop: (seconds: number | null): Promise<ProjectInfo> =>
-    isTauri() ? invoke("set_project_loop", { seconds }) : mockApi.set_project_loop(seconds),
+    native ? invoke("set_project_loop", { seconds }) : mockApi.set_project_loop(seconds),
 
   addRequestedLayer: (name: string, description: string): Promise<string> =>
-    isTauri() ? invoke("add_requested_layer", { name, description }) : mockApi.add_requested_layer(name, description),
+    native ? invoke("add_requested_layer", { name, description }) : mockApi.add_requested_layer(name, description),
 
   /** Gravações do acervo que servem de base para a superfície escolhida. */
+  /** `library`: fora de um projeto, a contagem vale para o canal escolhido. */
+  diagnoseClip: (clipId: string, library: boolean): Promise<ClipDiagnosis> =>
+    native ? invoke("diagnose_clip", { clipId, library }) : mockApi.diagnose_clip(clipId),
   surfaceRecordings: (surface: string): Promise<SurfaceRecording[]> =>
-    isTauri() ? invoke("surface_recordings", { surface }) : mockApi.surface_recordings(surface),
+    native ? invoke("surface_recordings", { surface }) : mockApi.surface_recordings(surface),
   /** Ideias de camadas novas para o projeto aberto, fora as já vistas. */
   suggestLayers: (seen: string[], useAi: boolean): Promise<{ source: string; items: LayerSuggestion[] }> =>
-    isTauri() ? invoke("suggest_layers", { seen, useAi }) : mockApi.suggest_layers(seen, useAi),
+    native ? invoke("suggest_layers", { seen, useAi }) : mockApi.suggest_layers(seen, useAi),
   addSuggestedLayer: (suggestion: LayerSuggestion): Promise<string> =>
-    isTauri() ? invoke("add_suggested_layer", { suggestion }) : mockApi.add_requested_layer(suggestion.name, suggestion.why),
+    native ? invoke("add_suggested_layer", { suggestion }) : mockApi.add_requested_layer(suggestion.name, suggestion.why),
 
   /** v5: prévia da imagem como data URL (funciona com imagens de qualquer pasta). */
   /** Vídeo de até 15 s: um quadro para a capa e a grade de quadros que a IA lê. */
   prepareVideo: (path: string): Promise<{ cover: string; sheet: string; seconds: number; note: string }> =>
-    isTauri() ? invoke("prepare_video", { path }) : Promise.reject(new Error("A análise de vídeo só funciona no app.")),
+    native ? invoke("prepare_video", { path }) : Promise.reject(new Error("A análise de vídeo só funciona no app.")),
   loadImagePreview: (path: string): Promise<string> =>
-    isTauri() ? invoke("load_image_preview", { path }) : Promise.resolve(path),
+    native ? invoke("load_image_preview", { path }) : Promise.resolve(path),
 
   setHeadphoneMode: (enabled: boolean): Promise<void> =>
-    isTauri() ? invoke("set_headphone_mode", { enabled }) : mockApi.set_headphone_mode(enabled),
+    native ? invoke("set_headphone_mode", { enabled }) : mockApi.set_headphone_mode(enabled),
 
   openPath: (path: string): Promise<void> =>
-    isTauri() ? invoke("open_path", { path }) : mockApi.open_path(),
+    native ? invoke("open_path", { path }) : mockApi.open_path(),
 
   // ---------- v5.1: acervo local e pacotes ----------
   libraryStatus: (): Promise<LibraryStatus> =>
-    isTauri()
+    native
       ? invoke("library_status")
       : Promise.resolve({
-          roots: ["D:\\Meu Drive\\MEU NEGÓCIO\\CANAIS\\EDIÇÃO\\SFX\\pond5"],
-          cloud_roots: ["D:\\Meu Drive\\MEU NEGÓCIO\\CANAIS\\EDIÇÃO\\SFX\\pond5"],
+          roots: ["D:\\Acervo"],
+          cloud_roots: ["D:\\Acervo"],
           local_default: "C:\\…\\audion-studio-ai-v5\\acervo",
           local_exists: false,
           busy: false,
         }),
   copyLibraryToLocal: (dest: string | null): Promise<void> =>
-    isTauri() ? invoke("copy_library_to_local", { dest }) : Promise.resolve(),
-  cancelLibraryJob: (): Promise<void> => (isTauri() ? invoke("cancel_library_job") : Promise.resolve()),
+    native ? invoke("copy_library_to_local", { dest }) : Promise.resolve(),
+  cancelLibraryJob: (): Promise<void> => (native ? invoke("cancel_library_job") : Promise.resolve()),
   exportLibraryPack: (since: string | null, outFile: string): Promise<void> =>
-    isTauri() ? invoke("export_library_pack", { since, outFile }) : Promise.resolve(),
+    native ? invoke("export_library_pack", { since, outFile }) : Promise.resolve(),
   importLibraryPack: (pack: string): Promise<void> =>
-    isTauri() ? invoke("import_library_pack", { pack }) : Promise.resolve(),
+    native ? invoke("import_library_pack", { pack }) : Promise.resolve(),
   onLibraryProgress: (cb: (p: LibraryProgress) => void): Promise<UnlistenFn> =>
-    isTauri() ? listen<LibraryProgress>("library-progress", (e) => cb(e.payload)) : Promise.resolve(() => {}),
+    native ? listen<LibraryProgress>("library-progress", (e) => cb(e.payload)) : Promise.resolve(() => {}),
   onLibraryDone: (cb: (d: LibraryDone) => void): Promise<UnlistenFn> =>
-    isTauri() ? listen<LibraryDone>("library-done", (e) => cb(e.payload)) : Promise.resolve(() => {}),
+    native ? listen<LibraryDone>("library-done", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 
   onScanProgress: (cb: (p: ScanProgress) => void): Promise<UnlistenFn> =>
-    isTauri() ? listen<ScanProgress>("scan-progress", (e) => cb(e.payload)) : Promise.resolve(() => {}),
+    native ? listen<ScanProgress>("scan-progress", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 
   onProjectUpdated: (cb: () => void): Promise<UnlistenFn> =>
-    isTauri() ? listen("project-updated", () => cb()) : Promise.resolve(() => {}),
+    native ? listen("project-updated", () => cb()) : Promise.resolve(() => {}),
 
   onOpenRequest: (cb: () => void): Promise<UnlistenFn> =>
-    isTauri() ? listen("abrir-projeto", () => cb()) : Promise.resolve(() => {}),
+    native ? listen("abrir-projeto", () => cb()) : Promise.resolve(() => {}),
   takeOpenRequest: (): Promise<string | null> =>
-    isTauri() ? invoke("take_open_request") : Promise.resolve(null),
+    native ? invoke("take_open_request") : Promise.resolve(null),
 
   onExportProgress: (cb: (p: ExportProgress) => void): Promise<UnlistenFn> =>
-    isTauri() ? listen<ExportProgress>("export-progress", (e) => cb(e.payload)) : Promise.resolve(() => {}),
+    native ? listen<ExportProgress>("export-progress", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 
   onExportDone: (cb: (d: ExportDone) => void): Promise<UnlistenFn> =>
-    isTauri() ? listen<ExportDone>("export-done", (e) => cb(e.payload)) : Promise.resolve(() => {}),
-
-  importAmbientWavToLayer: (args: {
-    wavBuffer?: ArrayBuffer;
-    wavBase64?: string;
-    layerName: string;
-    durationSec?: number | null;
-    rainProjectDir?: string | null;
-  }): Promise<ImportAmbientWavResult> => {
-    const wavBase64 = args.wavBase64 ?? (args.wavBuffer ? arrayBufferToBase64(args.wavBuffer) : "");
-    const payload = {
-      wavBase64,
-      layerName: args.layerName,
-      durationSec: args.durationSec ?? null,
-      rainProjectDir: args.rainProjectDir ?? null,
-    };
-    return isTauri()
-      ? invoke<ImportAmbientWavResult>("import_ambient_wav_to_layer", payload)
-      : mockApi.import_ambient_wav_to_layer(payload);
-  },
+    native ? listen<ExportDone>("export-done", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 
   listLibrary: (): Promise<{ clip_id: string; filename: string; category: string; duration_sec: number }[]> =>
-    isTauri() ? invoke("list_library") : Promise.resolve([]),
-  /** Põe a gravação numa camada (ou numa nova, com `trackId` nulo). Devolve [projeto, camada, clipe]. */
-  placeLibraryClip: (clipId: string, trackId: string | null, startSec: number): Promise<[unknown, string, string]> =>
-    invoke("place_library_clip", { clipId, trackId, startSec }),
+    native ? invoke("list_library") : Promise.resolve([]),
   /** Até 30 s da gravação a partir de `startSec`, como WAV em base64. */
   libraryPreview: (clipId: string, startSec = 0): Promise<string> => invoke("library_preview", { clipId, startSec }),
-  exportProjectArrangementForAmbient: (): Promise<AmbientArrangementPayload | null> =>
-    isTauri() ? invoke<AmbientArrangementPayload | null>("export_project_arrangement_for_ambient") : Promise.resolve(null),
-  exportProjectTracksForAmbient: (previewSec = 32): Promise<BrumaAmbientProjectPayload> =>
-    isTauri()
-      ? invoke<BrumaAmbientProjectPayload>("export_project_tracks_for_ambient", { previewSec })
-      : mockApi.export_project_tracks_for_ambient(previewSec),
 };

@@ -153,7 +153,11 @@ pub fn init_db(db_path: &Path) -> Result<Connection> {
 /// Versão das etiquetas do acervo. A 2 (6.11.13) troca o casamento de sinônimos por
 /// palavra inteira: antes "wind" dentro de "window" marcava toda gravação de janela como
 /// vento, "mar" dentro de "summer" como mar, e a pasta "chuva com agua" ganhava "riacho".
-const TAGS_VERSION: i64 = 2;
+/// A 3 separa nomes grudados, tira os códigos numéricos e amplia o vocabulário (`TAXONOMY`).
+const TAGS_VERSION: i64 = 3;
+/// Etiquetas que acompanham cada gravação. Vêm em ordem alfabética: um corte menor esconde
+/// "trovao" e "window" de quem escolhe.
+pub(crate) const MAX_TAGS: usize = 32;
 
 fn refresh_tags_once(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -206,70 +210,130 @@ fn fast_fingerprint(path: &Path) -> Result<(String, u64)> {
     Ok((hasher.finalize().to_hex().to_string(), len))
 }
 
-fn build_tags(category: &str, rel_path: &str, filename: &str) -> String {
-    let raw = util::normalize_text(&format!("{} {} {}", category, rel_path, filename));
-    let mut tokens: Vec<String> = raw
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|s| s.len() >= 2)
-        .map(|s| s.to_string())
-        .collect();
+/// Vocabulário do acervo: as palavras que um nome usa (em inglês ou português) e as etiquetas
+/// que elas rendem. Palavras com dois sentidos ficam de fora ou recebem uma etiqueta neutra:
+/// "storm" pode não ter trovão, "metal" pode ser um balde e "crackling" descreve fogo e trovão.
+const TAXONOMY: &[(&[&str], &[&str])] = &[
+    // Superfície
+    (&["telhado"], &["roof"]),
+    (&["roof", "rooftop", "shingle", "shingles", "corrugated"], &["telhado"]),
+    (&["tin", "corrugated"], &["zinco", "metal"]),
+    (&["janela"], &["window", "glass", "vidro", "interior"]),
+    (&["window", "windows", "skylight", "conservatory"], &["janela", "vidro", "interior"]),
+    (&["glass"], &["vidro"]),
+    (&["skylight"], &["claraboia"]),
+    (&["conservatory", "greenhouse"], &["estufa", "vidro"]),
+    (&["windshield", "windscreen"], &["parabrisa", "vidro"]),
+    (&["wipers", "wiper"], &["limpador", "parabrisa"]),
+    (&["barraca"], &["tent", "camping"]),
+    (&["tent", "canvas", "tarp"], &["barraca", "lona"]),
+    (&["awning"], &["toldo", "lona"]),
+    (&["leaves", "foliage", "forest", "jungle", "bamboo"], &["folhas"]),
+    (&["bamboo"], &["bambu"]),
+    (&["floresta"], &["forest", "woods", "trees", "mata"]),
+    (&["forest", "jungle", "rainforest"], &["floresta", "mata"]),
+    (&["asphalt", "street", "pavement"], &["asfalto"]),
+    (&["asfalto"], &["asphalt", "street", "pavement"]),
+    (&["street"], &["rua"]),
+    (&["puddle", "puddles"], &["poca"]),
+    (&["gutter", "gutters", "downspout"], &["calha"]),
+    (&["calha"], &["gutter"]),
+    (&["eaves"], &["beiral"]),
+    (&["porch", "veranda"], &["varanda"]),
+    // Intensidade
+    (&["fraca"], &["light", "gentle", "soft", "drizzle", "suave"]),
+    (&["chuvisco"], &["drizzle", "light", "soft", "fraca"]),
+    (&["drizzle", "drizzling", "mist", "sprinkle", "sprinkling"], &["chuvisco", "garoa", "fraca"]),
+    (&["light", "gentle", "soft", "pitter", "patter"], &["fraca", "suave", "leve"]),
+    (&["steady", "medium", "moderate"], &["moderada"]),
+    (&["moderada"], &["steady", "medium"]),
+    (&["steady"], &["constante"]),
+    (&["forte"], &["heavy", "pouring", "hard", "intense"]),
+    (&["heavy", "downpour", "pouring", "monsoon", "deluge", "torrential"], &["forte", "pesada", "intensa"]),
+    // Distância e espaço
+    (&["close", "intimate"], &["perto"]),
+    (&["inside", "interior", "indoor", "indoors"], &["interior", "dentro"]),
+    (&["cozy", "cosy"], &["aconchegante"]),
+    (&["attic", "loft"], &["sotao", "interior"]),
+    (&["cabana"], &["cabin", "wood", "interior"]),
+    (&["cabin"], &["cabana", "madeira", "interior"]),
+    (&["distant", "far"], &["distante", "longe"]),
+    (&["exterior", "outdoor", "outdoors", "outside"], &["exterior", "fora"]),
+    (&["valley"], &["vale", "aberto"]),
+    // Trovões
+    (&["trovoada", "trovoadas", "trovoes", "trovao"], &["thunder", "lightning", "trovao", "trovoes", "trovoada", "storm"]),
+    (&["thunder", "thunders", "thunderstorm", "thunderclap"], &["trovao", "trovoes", "trovoada", "tempestade"]),
+    (&["thunderclap", "rumble", "rumbles", "rumbling", "rolling", "crack", "boom"], &["estrondo"]),
+    (&["storm", "rainstorm"], &["tempestade"]),
+    // Microeventos e ambiente
+    (&["chuva"], &["rain", "rainstorm"]),
+    (&["rain"], &["chuva"]),
+    (&["drip", "drips", "dripping", "droplet", "droplets"], &["goteira", "gota"]),
+    (&["goteira"], &["drip", "dripping"]),
+    (&["lareira"], &["fire", "fireplace", "crackling"]),
+    (&["fire", "fireplace", "campfire", "hearth", "embers"], &["lareira", "fogo"]),
+    (&["crackling", "crackle"], &["estalo"]),
+    (&["vento"], &["wind", "ventania", "breeze", "gust"]),
+    (&["wind", "winds", "windy", "gust", "gusts", "gusting", "breeze", "howling"], &["vento", "ventania"]),
+    (&["grilos", "grilo"], &["crickets", "night", "floresta", "nature"]),
+    (&["cricket", "crickets"], &["grilo", "grilos", "noite", "natureza", "floresta"]),
+    (&["cicada", "cicadas"], &["cigarra"]),
+    (&["owl", "owls"], &["coruja"]),
+    (&["frog", "frogs", "toad", "toads"], &["sapo"]),
+    (&["chime", "chimes"], &["sino"]),
+    (&["train", "trains"], &["trem"]),
+    (&["clock"], &["relogio"]),
+    (&["natureza"], &["nature", "ambient"]),
+    (&["nature"], &["natureza"]),
+    (&["passaros"], &["birds", "nature"]),
+    (&["bird", "birds"], &["passaros", "natureza"]),
+    (&["mar"], &["ocean", "sea", "waves", "ondas"]),
+    (&["agua"], &["water"]),
+    (&["riacho"], &["stream", "creek", "brook", "water", "agua"]),
+    (&["stream"], &["riacho", "agua", "creek"]),
+    (&["meditacao"], &["meditation", "zen", "bowl", "calm"]),
+    (&["calmo"], &["calm", "gentle", "soft", "peaceful"]),
+];
 
-    // Enriquece com sinônimos PT <-> EN para buscas híbridas
-    let synonyms: &[(&str, &[&str])] = &[
-        ("janela", &["window", "glass", "vidro", "interior"]),
-        ("window", &["janela", "vidro", "interior"]),
-        ("cabana", &["cabin", "wood", "interior"]),
-        ("cabin", &["cabana", "madeira", "interior"]),
-        ("chuva", &["rain", "rainstorm"]),
-        ("rain", &["chuva"]),
-        ("forte", &["heavy", "pouring", "storm", "hard", "intense"]),
-        ("heavy", &["forte", "pesada", "intensa"]),
-        ("fraca", &["light", "gentle", "soft", "drizzle", "suave"]),
-        ("light", &["fraca", "suave", "leve"]),
-        ("chuvisco", &["drizzle", "light", "soft", "fraca"]),
-        ("drizzle", &["chuvisco", "garoa", "fraca"]),
-        ("trovoada", &["thunder", "lightning", "trovao", "trovoes", "storm"]),
-        ("trovoes", &["thunder", "lightning", "trovao", "trovoada"]),
-        ("thunder", &["trovao", "trovoes", "trovoada", "tempestade"]),
-        ("vento", &["wind", "ventania", "breeze", "gust"]),
-        ("wind", &["vento", "ventania"]),
-        ("floresta", &["forest", "woods", "trees", "mata"]),
-        ("forest", &["floresta", "mata"]),
-        ("grilos", &["crickets", "night", "floresta", "nature"]),
-        ("crickets", &["grilos", "noite", "natureza", "floresta"]),
-        ("natureza", &["nature", "ambient", "forest", "crickets"]),
-        ("nature", &["natureza"]),
-        ("passaros", &["birds", "forest", "morning", "nature"]),
-        ("birds", &["passaros", "floresta", "natureza"]),
-        ("barraca", &["tent", "camping"]),
-        ("tent", &["barraca"]),
-        ("telhado", &["roof", "garageroof", "tin"]),
-        ("roof", &["telhado"]),
-        ("lareira", &["fire", "fireplace", "crackling"]),
-        ("fire", &["lareira", "fogo"]),
-        ("mar", &["ocean", "sea", "waves", "ondas"]),
-        ("agua", &["water"]),
-        ("riacho", &["stream", "creek", "brook", "water", "agua"]),
-        ("stream", &["riacho", "agua", "creek"]),
-        ("meditacao", &["meditation", "zen", "bowl", "calm"]),
-        ("calmo", &["calm", "gentle", "soft", "peaceful"]),
-    ];
+/// Separa nomes grudados: "RainOnTinRoof02" vira "Rain On Tin Roof 02".
+fn split_words(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut previous = ' ';
+    for c in text.chars() {
+        if (previous.is_lowercase() && c.is_uppercase())
+            || (previous.is_alphabetic() && c.is_ascii_digit())
+            || (previous.is_ascii_digit() && c.is_alphabetic())
+        {
+            out.push(' ');
+        }
+        out.push(c);
+        previous = c;
+    }
+    out
+}
+
+fn build_tags(category: &str, rel_path: &str, filename: &str) -> String {
+    let raw = util::normalize_text(&split_words(&format!("{category} {rel_path} {filename}")));
+    let mut own: Vec<&str> = raw
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        // Número longo é o código da gravação no Pond5.
+        .filter(|s| s.len() >= 2 && !(s.len() >= 5 && s.bytes().all(|b| b.is_ascii_digit())))
+        .collect();
+    own.sort_unstable();
+    own.dedup();
 
     // Palavras curtas só valem inteiras: "wind" não casa dentro de "window", "mar" dentro
     // de "summer", "rain" dentro de "drain". As longas também valem dentro de nomes
     // colados ("raininteriorwindowpitter" é de janela).
-    let own: std::collections::HashSet<String> = tokens.iter().cloned().collect();
-    let joined = tokens.join(" ");
-    for (needle, extras) in synonyms {
-        if own.contains(*needle) || (needle.len() >= 6 && joined.contains(needle)) {
-            for e in *extras {
-                tokens.push((*e).to_string());
-            }
-        }
-    }
-    tokens.sort();
-    tokens.dedup();
-    tokens.join(" ")
+    let joined = own.join(" ");
+    let mut tags: Vec<&str> = TAXONOMY.iter()
+        .filter(|(words, _)| words.iter().any(|word| own.binary_search(word).is_ok() || (word.len() >= 6 && joined.contains(word))))
+        .flat_map(|(_, extras)| extras.iter().copied())
+        .collect();
+    tags.extend(own);
+    tags.sort_unstable();
+    tags.dedup();
+    tags.join(" ")
 }
 
 /// Métricas iniciais leves durante o scan (decodifica até 6s do clipe se for longo)
@@ -377,6 +441,8 @@ where
             continue;
         }
         let root_c = std::fs::canonicalize(root_path).unwrap_or_else(|_| root_path.to_path_buf());
+        // Total 0: ainda contando os arquivos.
+        on_progress(ScanProgress { done: candidates.len(), total: 0, current: root.clone() });
         for entry in WalkDir::new(&root_c).follow_links(false).into_iter().flatten() {
             if !entry.file_type().is_file() {
                 continue;
@@ -493,6 +559,8 @@ where
                         return ItemResult::Skipped{clip_id:id.clone(),root:root.clone(),rel:rel.clone()};
                     }
                 }
+                // Arquivo novo ou alterado: a leitura demora, então mostra qual é.
+                on_progress(ScanProgress { done: n, total, current: fname.clone() });
                 let Ok((hash, size)) = fast_fingerprint(full_path) else {
                     return ItemResult::Failed;
                 };
@@ -744,7 +812,7 @@ fn search_ranked(
             spectral_centroid_hz: r.get(9)?,
             transient_density: r.get(10)?,
             loop_suitability: r.get(11)?,
-            tags: tags_str.split_whitespace().take(12).map(|s| s.to_string()).collect(),
+            tags: tags_str.split_whitespace().take(MAX_TAGS).map(|s| s.to_string()).collect(),
             clean_zones,
             band_sub_db: r.get(14)?,
             band_warm_db: r.get(15)?,
@@ -854,7 +922,7 @@ pub fn get_clip_by_id(db_path: &Path, clip_id: &str) -> Result<CatalogRecord> {
                         spectral_centroid_hz: r.get(9)?,
                         transient_density: r.get(10)?,
                         loop_suitability: r.get(11)?,
-                        tags: tags_str.split_whitespace().take(12).map(|s| s.to_string()).collect(),
+                        tags: tags_str.split_whitespace().take(MAX_TAGS).map(|s| s.to_string()).collect(),
                         clean_zones,
                         band_sub_db: r.get(16)?,
                         band_warm_db: r.get(17)?,
@@ -979,5 +1047,24 @@ mod tests {
         assert_eq!(found[0].band_air_db, Some(-14.2));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stock_names_become_searchable_tags() {
+        let has = |category: &str, name: &str, wanted: &[&str], refused: &[&str]| {
+            let tags = build_tags(category, name, name);
+            let tags: Vec<&str> = tags.split(' ').collect();
+            for tag in wanted { assert!(tags.contains(tag), "{name}: falta {tag} em {tags:?}"); }
+            for tag in refused { assert!(!tags.contains(tag), "{name}: sobra {tag} em {tags:?}"); }
+        };
+        has("", "09482716_RainOnMetalRoofHeavyLoop.wav", &["telhado", "chuva", "forte", "metal", "rain", "loop"], &["09482716", "trovao"]);
+        has("", "RainOnTinRoof02.wav", &["rain", "on", "tin", "roof", "02", "telhado", "zinco"], &[]);
+        has("", "084736291_rain-heavy-roof.wav", &["chuva", "forte", "telhado"], &["084736291"]);
+        has("", "112233445-torrential-downpour-porch-gutter.wav", &["forte", "varanda", "calha"], &["fraca"]);
+        has("", "DistantThunderclapRolling.wav", &["longe", "trovao", "estrondo"], &["lareira"]);
+        has("", "gentle-rain-foliage-owl-frogs-cicada.wav", &["fraca", "folhas", "coruja", "sapo", "cigarra"], &[]);
+        has("", "wipers-windshield-puddle-asphalt.wav", &["parabrisa", "poca", "asfalto"], &["janela", "vento"]);
+        has("", "attic-skylight-steady-drizzle.wav", &["sotao", "janela", "moderada", "chuvisco"], &[]);
+        has("chuva com agua", "summer-drain.wav", &["water"], &["riacho", "ocean", "gota"]);
     }
 }

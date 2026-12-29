@@ -161,6 +161,10 @@ export interface DspChain {
   slow_drift_enabled?: boolean;
   slow_drift_depth_db?: number;      // 0..4 dB
   slow_drift_seed?: number;
+  thunder_distance_tone?: boolean;
+  sleep_safe_thunder?: boolean;
+  ir_preset?: string;
+  scene_automation?: { time_sec: number; occlusion_pct: number; width: number; distance: number }[];
 }
 
 export type TrackRole = "base_ambience" | "secondary_texture" | "event_drama" | "sub_room_tone";
@@ -175,11 +179,15 @@ export interface Track {
   pan: number;
   mute?: boolean;
   solo?: boolean;
+  /** Respiração orgânica: o volume deriva até ±1,5 dB em ciclos de 6 a 18 min. */
+  meander?: boolean;
   dsp_chain?: DspChain;
   segments: Segment[];
 }
 
 export interface ChapterMarker { time_sec: number; label: string; highlight_audition: boolean; }
+
+export interface BinauralSleep { enabled: boolean; carrier_hz: number; beat_hz: number; level_db: number; duration_min: number; }
 
 export interface Edl {
   schema_version: "1.0.0" | "3.0.0" | "4.0.0";
@@ -192,6 +200,9 @@ export interface Edl {
   cached_calibration_gain?: number | null;
   sensation?: SensationId;
   headphone_binaural?: boolean | null;
+  headphone_bs2b?: boolean | null;
+  acoustic_bed?: { kind: "pink" | "brown" | "warm_sub"; level_db: number } | null;
+  binaural_sleep?: BinauralSleep | null;
   creative_brief?: CreativeBrief | null;
   tracks: Track[];
   chapter_markers: ChapterMarker[];
@@ -215,9 +226,30 @@ export interface CreativeBrief {
   [key: string]: unknown;
 }
 
+export interface RepeatedExcerpt {
+  segment_id: string;
+  name: string;
+  timeline_start_sec: number;
+  source_start_sec: number;
+  source_end_sec: number;
+  pct: number;
+  video_title: string;
+}
+
 export interface OriginalityReport {
+  /** Só vem quando reprova. */
+  repeated_excerpts?: RepeatedExcerpt[];
   creative_similarity?: number;
   max_source_reuse_pct: number;
+  same_channel_max_reuse_pct?: number;
+  same_channel_cumulative_reuse_pct?: number;
+  global_cumulative_reuse_pct?: number;
+  /** % que volta a gravações já usadas no próprio vídeo, e quais (nome, entradas). */
+  internal_reuse_pct?: number;
+  internal_repeats?: [string, number][];
+  channel_cooldown_violations?: string[];
+  /** Ausente: o acumulado no canal só avisa. */
+  cumulative_limit_pct?: number | null;
   closest_video?: string | null;
   creative_distance: number;
   approved: boolean;
@@ -261,7 +293,7 @@ export interface QaBadge {
 export interface Bookmark { label: string; time_sec: number; }
 
 export interface ReportPayload {
-  export_measurement?: {readings?:{format:string;integrated_lufs:number;true_peak_dbtp:number}[];integrated_lufs:number;true_peak_dbtp:number;target_lufs:number;duration_sec:number;measured_at:string;files:string[]} | null;
+  export_measurement?: {readings?:{format:string;integrated_lufs:number;true_peak_dbtp:number}[];integrated_lufs:number;true_peak_dbtp:number;target_lufs:number;duration_sec:number;measured_at:string;files:string[];acoustic_match?:[number,string]|null} | null;
   summary_md: string;
   layers_breakdown: LayerBreakdown[];
   qa_badge: QaBadge | null;
@@ -416,6 +448,12 @@ export interface ScenePreview {
   layer_map: Pick<NonNullable<SoundDescription["layer_map"]>, "camadas"> | null;
 }
 
+/** Diagnóstico rápido de uma gravação. Vazio = ela ainda não passou pela análise completa. */
+export interface ClipDiagnosis {
+  filename: string; lufs: number; air_db: number | null; hiss: boolean; clicks: boolean | null; clean_zone: [number, number] | null;
+  channel: string; plays_in_channel: number;
+}
+
 export interface SurfaceRecording { clip_id: string; file: string; filename: string; category: string; duration_sec: number; used_in: number }
 
 /** Uma ideia de camada nova, com a gravação do acervo que a toca. */
@@ -458,50 +496,3 @@ export interface LibraryProgress {
   current: string;
 }
 export interface LibraryDone { ok: boolean; message: string; }
-
-// ---------------- Ambient Town -> Bruma WAV Import ----------------
-export interface ImportAmbientWavResult {
-  ok: boolean;
-  savedPath: string;
-  layerName: string;
-  attachedMode: "rain" | "edl" | "library";
-  trackIndex?: number;
-  message: string;
-}
-
-// ---------------- Bruma -> Ambient Town Stems Export ----------------
-export interface BrumaAmbientTrackStem {
-  trackId: string;
-  index: number;
-  name: string;
-  gainDb: number;
-  pan: number;
-  muted: boolean;
-  solo: boolean;
-  durationSec: number;
-  sampleRate: number;
-  wavBase64: string;
-}
-
-/** 7.2 · projeto inteiro no campo do Ambient Town (segundos do campo = reais ÷ scale). */
-export interface AmbientArrangementPayload {
-  projectId: string;
-  projectName: string;
-  totalSec: number;
-  scale: number;
-  fieldSec: number;
-  bars: number;
-  bpm: number;
-  tracks: {
-    trackId: string; index: number; name: string; gainDb: number; pan: number; muted: boolean; solo: boolean;
-    wavBase64: string;
-    segments: { segmentId: string; startSec: number; durationSec: number; label: string }[];
-  }[];
-}
-
-export interface BrumaAmbientProjectPayload {
-  projectId: string;
-  projectName: string;
-  durationSec: number;
-  tracks: BrumaAmbientTrackStem[];
-}

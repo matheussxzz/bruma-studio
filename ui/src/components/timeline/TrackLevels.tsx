@@ -1,5 +1,6 @@
 import {useRef, useState, type ReactNode} from 'react'
 import type {Track} from '../../ipc/types'
+import {panLabel} from '../../text'
 import {previewMix, useStudio} from '../../stores/studioStore'
 import {gainLabel, gainPercent, parseGain, MIN_GAIN_DB, MAX_GAIN_DB} from './levels'
 
@@ -105,7 +106,7 @@ export function TrackGain(props:Props & {meter?:ReactNode; children?:ReactNode})
 
 export function TrackPan(props:Props & {mixer?:boolean}){
   const {value,events}=useLevel(props,'pan')
-  const pos=value?(value<0?'E':'D')+Math.round(Math.abs(value)*100):'C'
+  const pos=panLabel(value)
   const slider=<input type="range" min="-1" max="1" step=".01"
     className={'apple-slider '+(props.mixer?'cs-pan':'th-pan-slider')}
     aria-label={'Pan da faixa '+props.track.name} aria-valuetext={pos}

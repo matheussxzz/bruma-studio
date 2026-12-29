@@ -11,49 +11,18 @@ import type {
   Edl,
   ExportDone,
   ExportProgress,
-  ImageAnalysis,
   IntensityLevel,
   ProjectInfo,
   ProjectState,
   Provider,
   ScanProgress,
-  ScenePlan,
   SensationId,
   Settings,
   TrackOverview,
 } from "../ipc/types";
 
 export type Screen = "home" | "rain" | "intake" | "workspace";
-export type EditorView = "ambient" | "timeline";
 export type DockTab = "chat" | "team" | "report" | "inspector";
-export type BrumaLeftTab = "manual" | "diretor" | "equipe" | "relatorio";
-export type AmbientWasmTab = "samples" | "presets" | "chains" | "effects" | "visuals";
-export type StudioLeftTab = BrumaLeftTab | AmbientWasmTab;
-
-export function isAmbientWasmTab(tab: StudioLeftTab): tab is AmbientWasmTab {
-  return (
-    tab === "samples" ||
-    tab === "presets" ||
-    tab === "chains" ||
-    tab === "effects" ||
-    tab === "visuals"
-  );
-}
-
-const LEFT_TAB_TO_DOCK: Record<BrumaLeftTab, DockTab> = {
-  manual: "inspector",
-  diretor: "chat",
-  equipe: "team",
-  relatorio: "report",
-};
-
-const DOCK_TO_LEFT_TAB: Record<DockTab, BrumaLeftTab> = {
-  inspector: "manual",
-  chat: "diretor",
-  team: "equipe",
-  report: "relatorio",
-};
-
 export interface LiveMeterState {
   peakL: number;
   peakR: number;
@@ -108,11 +77,6 @@ function finishAudioPreview() {
 
 interface StudioStore {
   screen: Screen;
-  editorView: EditorView;
-  leftTab: StudioLeftTab;
-  lastBrumaTab: BrumaLeftTab;
-  lastWasmTab: AmbientWasmTab;
-  ambientPlaying: boolean;
   dockTab: DockTab;
   exportOpen: boolean;
   settingsOpen: boolean;
@@ -131,8 +95,6 @@ interface StudioStore {
 
   scanning: boolean;
   scanProgress: ScanProgress | null;
-  imageAnalysis: ImageAnalysis | null;
-  scenePlan: ScenePlan | null;
 
   project: ProjectState | null;
   overviews: TrackOverview[];
@@ -158,17 +120,12 @@ interface StudioStore {
   composing: boolean;
 
   setScreen: (s: Screen) => void;
-  setEditorView: (v: EditorView) => void;
-  setLeftTab: (tab: StudioLeftTab) => void;
-  setAmbientPlaying: (playing: boolean) => void;
-  openAmbientStudio: () => void;
   setDockTab: (t: DockTab) => void;
   setExportOpen: (open: boolean) => void;
   settingsFocus?: "models" | "mcp" | "library";
   setSettingsOpen: (open: boolean, focus?: "models" | "mcp" | "library") => void;
   setManualPrompt: (p: string | null) => void;
   selectItem: (trackId: string | null, segmentId: string | null) => void;
-  selectTrack: (trackId: string | null) => void;
   setViewport: (start: number, end: number) => void;
   setPlayhead: (sec: number) => void;
   setPlayingState: (playing: boolean, buffering?: boolean) => void;
@@ -176,16 +133,6 @@ interface StudioStore {
   setLiveMeter: (m: LiveMeterState) => void;
   resetLiveMeter: () => void;
   setScanProgress: (p: ScanProgress | null) => void;
-  setImageAnalysis: (a: ImageAnalysis | null) => void;
-  setScenePlan: (p: ScenePlan | null) => void;
-  analyzeImage: (imagePath: string | null, title: string) => Promise<ImageAnalysis | null>;
-  analyzeSceneBrief: (args: {
-    imagePath?: string | null;
-    title?: string | null;
-    description?: string | null;
-    sensation?: SensationId | null;
-    intensity?: IntensityLevel | null;
-  }) => Promise<ScenePlan | null>;
   setExportProgress: (p: ExportProgress | null) => void;
   setExportDone: (d: ExportDone | null) => void;
   setExportError: (e: string | null) => void;
@@ -231,10 +178,14 @@ interface StudioStore {
   aiModels: AiModels | null;
   aiError: string;
   agentBusy: string | null;
+  /** Trechos medidos e total, enquanto o Nivelador trabalha. */
+  agentProgress: [number, number] | null;
+  /** Muda a cada desfazer/refazer: a timeline descarta seleção e destaques da versão antiga. */
+  historyRevision: number;
   loadAiModels: () => Promise<void>;
   setAgentModel: (role: string, model: string) => Promise<void>;
   runAgent: (role: string) => Promise<string | null>;
-  newVariation: () => Promise<void>;
+  newVariation: (avoidRepeats?: boolean) => Promise<void>;
   variationBusy: boolean;
   variationProgress: { title:string; start:number; finished?:boolean; chat?:ChatMsg[] } | null;
   setProjectLoop: (seconds: number | null) => Promise<void>;
@@ -255,11 +206,6 @@ async function showNewLayer(create: () => Promise<string>) {
 
 export const useStudio = create<StudioStore>((set, get) => ({
   screen: "home",
-  editorView: "ambient",
-  leftTab: "diretor",
-  lastBrumaTab: "diretor",
-  lastWasmTab: "samples",
-  ambientPlaying: false,
   dockTab: "chat",
   exportOpen: false,
   settingsOpen: false,
@@ -278,8 +224,6 @@ export const useStudio = create<StudioStore>((set, get) => ({
 
   scanning: false,
   scanProgress: null,
-  imageAnalysis: null,
-  scenePlan: null,
 
   project: null,
   overviews: [],
@@ -302,45 +246,11 @@ export const useStudio = create<StudioStore>((set, get) => ({
   composing: false,
 
   setScreen: (screen) => set({ screen }),
-  setEditorView: (editorView) =>
-    set((s) => ({
-      editorView,
-      leftTab: editorView === "timeline" ? s.lastBrumaTab : s.leftTab,
-    })),
-  setLeftTab: (leftTab) =>
-    set(() =>
-      isAmbientWasmTab(leftTab)
-        ? { leftTab, lastWasmTab: leftTab, editorView: "ambient" }
-        : {
-            leftTab,
-            lastBrumaTab: leftTab,
-            dockTab: LEFT_TAB_TO_DOCK[leftTab],
-            editorView: "ambient",
-          }
-    ),
-  setAmbientPlaying: (ambientPlaying) => set({ ambientPlaying }),
-  openAmbientStudio: () =>
-    set((s) => ({
-      screen: "workspace",
-      editorView: "ambient",
-      leftTab: s.project?.edl ? s.lastWasmTab : "samples",
-      lastWasmTab: s.project?.edl ? s.lastWasmTab : "samples",
-    })),
-  setDockTab: (dockTab) => {
-    const mapped = DOCK_TO_LEFT_TAB[dockTab];
-    set({ dockTab, leftTab: mapped, lastBrumaTab: mapped });
-  },
+  setDockTab: (dockTab) => set({ dockTab }),
   setExportOpen: (exportOpen) => set({ exportOpen }),
   setSettingsOpen: (settingsOpen, settingsFocus) => set({ settingsOpen, settingsFocus }),
   setManualPrompt: (manualPrompt) => set({ manualPrompt }),
   selectItem: (selectedTrackId, selectedSegmentId) => set({ selectedTrackId, selectedSegmentId }),
-  selectTrack: (trackId) => {
-    const track = trackId ? get().project?.edl?.tracks.find((t) => t.id === trackId) : null;
-    set({
-      selectedTrackId: trackId,
-      selectedSegmentId: track?.segments[0]?.segment_id ?? null,
-    });
-  },
   setViewport: (viewStartSec, viewEndSec) => set({ viewStartSec, viewEndSec }),
   setPlayhead: (playheadSec) => set({ playheadSec }),
   setPlayingState: (isPlaying, isBufferingPreview) =>
@@ -353,20 +263,6 @@ export const useStudio = create<StudioStore>((set, get) => ({
   setLiveMeter: (liveMeter) => set({ liveMeter }),
   resetLiveMeter: () => set({ liveMeter: EMPTY_METER }),
   setScanProgress: (scanProgress) => set({ scanProgress }),
-  setImageAnalysis: (imageAnalysis) => set({ imageAnalysis }),
-  setScenePlan: (scenePlan) => set({ scenePlan }),
-
-  analyzeImage: async (imagePath, title) => {
-    const analysis = await api.analyzeImage({ imagePath, title });
-    set({ imageAnalysis: analysis });
-    return analysis;
-  },
-
-  analyzeSceneBrief: async (args) => {
-    const plan = await api.analyzeSceneBrief(args);
-    set({ scenePlan: plan });
-    return plan;
-  },
 
   setExportProgress: (exportProgress) => set({ exportProgress }),
   setExportDone: (exportDone) => set({ exportDone }),
@@ -386,7 +282,7 @@ export const useStudio = create<StudioStore>((set, get) => ({
   },
 
   refreshVault: async () => {
-    set({ scanning: true, scanProgress: { done: 0, total: 1, current: "Iniciando..." } });
+    set({ scanning: true, scanProgress: { done: 0, total: 0, current: "" } });
     try {
       const summary = await api.scanVault();
       set({ categories: summary.categories });
@@ -440,6 +336,8 @@ export const useStudio = create<StudioStore>((set, get) => ({
   aiModels: null,
   aiError: "",
   agentBusy: null,
+  agentProgress: null,
+  historyRevision: 0,
   loadAiModels: async () => {
     try {set({ aiModels:await api.listAiModels(),aiError:"" })} catch(e){set({aiError:String(e)})}
   },
@@ -449,16 +347,19 @@ export const useStudio = create<StudioStore>((set, get) => ({
   },
   runAgent: async (role) => {
     if (get().agentBusy) return null;
-    set({ agentBusy: role });
+    set({ agentBusy: role, agentProgress: null });
+    let unlisten: (() => void) | undefined;
     try {
+      if (isTauri()) unlisten = await listen<[number, number]>("agent-progress", e => set({ agentProgress: e.payload }));
       const out = await api.runStudioAgent(role);
       await get().refreshProject();
       return out;
     } finally {
-      set({ agentBusy: null });
+      unlisten?.();
+      set({ agentBusy: null, agentProgress: null });
     }
   },
-  newVariation: async () => {
+  newVariation: async (avoidRepeats) => {
     if (get().variationBusy) return;
     const origin = get().project?.info.project_id;
     const title = get().project?.info.title;
@@ -470,7 +371,7 @@ export const useStudio = create<StudioStore>((set, get) => ({
       if (isTauri()) unlisten = await listen<ChatMsg[]>("variation-progress", ({payload}) => {
         if (get().variationProgress?.start === start) set({variationProgress:{title,start,chat:payload}});
       });
-      const variant = await api.newVariation();
+      const variant = await api.newVariation(avoidRepeats);
       if (get().project?.info.project_id === origin) {
         await get().openProjectBySlug(variant.slug);
         const progress=get().variationProgress;
@@ -516,9 +417,6 @@ export const useStudio = create<StudioStore>((set, get) => ({
     set({
       project: state,
       screen: "workspace",
-      editorView: "ambient",
-      leftTab: "diretor",
-      lastBrumaTab: "diretor",
       dockTab: "chat",
       overviews,
       viewStartSec: 0,
@@ -567,9 +465,6 @@ export const useStudio = create<StudioStore>((set, get) => ({
       ...(openTimeline
         ? {
             screen: "workspace",
-            editorView: "ambient",
-            leftTab: "diretor" as StudioLeftTab,
-            lastBrumaTab: "diretor" as BrumaLeftTab,
             dockTab: "chat" as DockTab,
             timelineComposition: null,
             manualPrompt: null,
@@ -594,9 +489,6 @@ export const useStudio = create<StudioStore>((set, get) => ({
       },
       overviews: [],
       screen: openWhenReady ? "rain" : "workspace",
-      editorView: "ambient",
-      leftTab: "diretor",
-      lastBrumaTab: "diretor",
       dockTab: "chat",
       composing: true,
       viewStartSec: 0,
@@ -732,7 +624,11 @@ async function restoreTimelineHistory(action: () => Promise<ProjectState>) {
     const project = await action();
     const overviews = project.edl ? await api.getTrackOverviews(900) : [];
     if (edit === edlEditSeq && projectId === useStudio.getState().project?.info.project_id) {
-      useStudio.setState({ project, overviews });
+      useStudio.setState(s => {
+        const clips = project.edl?.tracks.find(track => track.id === s.selectedTrackId)?.segments;
+        return { project, overviews, historyRevision: s.historyRevision + 1,
+          selectedSegmentId: clips?.some(clip => clip.segment_id === s.selectedSegmentId) ? s.selectedSegmentId : null };
+      });
     }
   } finally {
     restoringTimeline = false;

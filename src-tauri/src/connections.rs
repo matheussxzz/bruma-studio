@@ -109,8 +109,9 @@ fn start_local() -> Result<String, String> {
     {
         roots.push(dir.join("Bruma IA Local"));
     }
-    #[cfg(windows)]
-    roots.push(PathBuf::from(r"F:\Codex\Bruma IA Local"));
+    if let Some(dir) = std::env::var_os("BRUMA_IA_LOCAL") {
+        roots.insert(0, PathBuf::from(dir));
+    }
     let mut cmd = if let Some(root) = roots
         .iter()
         .find(|p| p.join("runtime/ollama.exe").is_file() && p.join("models").is_dir())

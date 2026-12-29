@@ -149,9 +149,11 @@ pub fn find_ffmpeg() -> Option<std::path::PathBuf> {
     }
     if let Some(path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path) {
-            let c = dir.join("ffmpeg.exe");
-            if c.exists() {
-                return Some(c);
+            for name in ["ffmpeg.exe", "ffmpeg"] {
+                let c = dir.join(name);
+                if c.is_file() {
+                    return Some(c);
+                }
             }
         }
     }

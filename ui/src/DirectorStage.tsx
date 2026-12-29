@@ -175,10 +175,10 @@ function DirectorStage({request,toggle,stopAudio,close,finished}:{request:Reques
     cancel,back:()=>dismiss(null),paused:!!(waiting||cancelling||error),
     playing,busy,toggle,redo,open:close,hold:()=>holdResult(true),
     detail:done&&project?.edl?[
-      orig?(orig.approved?'Aprovado':'Revisar')+' · reuso '+Math.round(orig.max_source_reuse_pct)+'%, distância criativa '+orig.creative_distance.toFixed(2):'Mixagem concluída',
+      orig?(orig.approved?'Aprovado':'Revisar')+' · reuso '+orig.max_source_reuse_pct.toFixed(1).replace('.',',')+'%, distância criativa '+orig.creative_distance.toFixed(2):'Mixagem concluída',
       value(target,' LUFS'),project.edl.tracks.length+' faixas'
     ].join(' · '):detail,
-    reuse:value(reuse,'%'),distance:value(distance),lufs:value(target,' LUFS'),
+    reuse:value(typeof reuse==='number'?reuse.toFixed(1):reuse,'%'),distance:value(distance),lufs:value(target,' LUFS'),
     footer:[request.variation?'Variação':'',attempt>1?'Tentativa '+attempt:'',project?.edl&&project.edl.tracks.length+' faixas',project?.edl&&project.edl.sample_rate/1000+' kHz',project&&Math.round(project.info.duration_sec/60)+' min'].filter(Boolean).join(' · '),
     log,rows
   }

@@ -10,7 +10,10 @@ export function optics(){
  root.style.setProperty('--alpha18',String(Number(localStorage.getItem('alpha18')||85)/100))
  for(const key of ['opaque','motion','shine','rim','directorSystem','systemMotion'])d[key]=localStorage.getItem('bruma.appearance.'+key)??String(key!=='opaque'&&key!=='directorSystem'&&key!=='systemMotion')
  root.classList.toggle('reduced-transparency',d.opaque==='true')
- root.classList.toggle('still',(d.systemMotion==='true'&&motion.matches)||document.hidden||d.motion==='false')
+ const calm=(d.systemMotion==='true'&&motion.matches)||d.motion==='false'
+ // `calm` é a escolha da pessoa e vale no app todo; `still` também para o que se move com a janela escondida.
+ root.classList.toggle('calm',calm)
+ root.classList.toggle('still',calm||document.hidden)
 }
 document.addEventListener('visibilitychange',optics)
 motion.addEventListener('change',optics)

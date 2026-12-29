@@ -18,6 +18,8 @@ const STAGE: Record<string, string> = {
  * v5.1: acervo local (cópia do Google Drive para o PC) e pacotes de atualização `.audionpack`.
  * O catálogo reconhece cada gravação pelo conteúdo, então mudar de pasta mantém o histórico.
  */
+import { ScanStatus } from "../ScanStatus";
+
 export function LibraryPanel() {
   const [status, setStatus] = useState<LibraryStatus | null>(null);
   const [progress, setProgress] = useState<LibraryProgress | null>(null);
@@ -44,6 +46,7 @@ export function LibraryPanel() {
       const categories = await api.getCategories().catch(() => null);
       const settings = await api.getSettings().catch(() => null);
       useStudio.setState({
+        scanProgress: null,
         ...(categories ? { categories } : {}),
         ...(settings ? { settings } : {}),
       });
@@ -122,7 +125,7 @@ export function LibraryPanel() {
       {busy && progress && (
         <div className="scan-progress" style={{ margin: "8px 0" }}>
           <div className="progress-track">
-            <div className="progress-fill" style={{ width: `${pct}%` }} />
+            <div className="progress-fill" style={{ transform: `scaleX(${(pct) / 100})` }} />
           </div>
           <div className="field-hint mono">
             {STAGE[progress.stage] ?? progress.stage} · {progress.done_files}/{progress.total_files} · {gb(progress.done_bytes)} de{" "}
@@ -133,6 +136,8 @@ export function LibraryPanel() {
           </div>
         </div>
       )}
+
+      <ScanStatus />
 
       {message && (
         <div className={message.ok ? "field-caption" : "field-warning"} style={{ marginBottom: 8 }}>

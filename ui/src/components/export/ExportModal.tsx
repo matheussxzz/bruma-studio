@@ -4,9 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, isTauri } from "../../ipc/api";
 import { useStudio } from "../../stores/studioStore";
-import type { ExportEstimate, ExportOptions } from "../../ipc/types";
+import type { ExportEstimate, ExportOptions, OriginalityReport } from "../../ipc/types";
 import { AppleSegmented } from "../apple/AppleSegmented";
 import { AppleSwitch } from "../apple/AppleSwitch";
+
+const pct1 = (value = 0) => value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+const clock = (sec: number) => new Date(sec * 1000).toISOString().slice(11, 19);
 
 function fmtBytes(b: number): string {
   if (b >= 1e9) return `${(b / 1e9).toFixed(2)} GB`;
@@ -30,10 +33,11 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     setExportProgress,
     setExportDone,
     setExportError,
+    newVariation,
   } = useStudio(useShallow(s => ({
     project: s.project, exportOpen: s.exportOpen, exportProgress: s.exportProgress,
     exportDone: s.exportDone, exportError: s.exportError, setExportOpen: s.setExportOpen,
-    setExportProgress: s.setExportProgress, setExportDone: s.setExportDone, setExportError: s.setExportError,
+    setExportProgress: s.setExportProgress, setExportDone: s.setExportDone, setExportError: s.setExportError, newVariation: s.newVariation,
   })));
 
   const [wav, setWav] = useState(true);
@@ -43,6 +47,8 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
   const [sampleRate, setSampleRate] = useState<44100 | 48000>(48000);
   const [estimate, setEstimate] = useState<ExportEstimate | null>(null);
   const [rendering, setRendering] = useState(false);
+  // null enquanto confere; texto quando a conferência falhou.
+  const [originality, setOriginality] = useState<OriginalityReport | string | null>(null);
   const [copiedChapters, setCopiedChapters] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -81,6 +87,15 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     return ()=>{active=false}
   }, [exportOpen, wav, mp3, m4a, bitDepth, sampleRate, outputDir, project?.info.project_id, project?.edl?.total_duration_sec, setExportError]);
 
+  // Mede de novo ao abrir: outro vídeo pode ter sido publicado depois do relatório.
+  useEffect(() => {
+    if (!exportOpen) return;
+    let active = true;
+    setOriginality(null);
+    api.checkExportOriginality().then(v => { if (active) setOriginality(v); }).catch(e => { if (active) setOriginality(String(e)); });
+    return () => { active = false; };
+  }, [exportOpen, project?.info.project_id, project?.report]);
+
   useEffect(() => {
     if (exportDone || exportError) {
       setRendering(false);
@@ -97,7 +112,17 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     })) ??
     [];
 
-  const start = async () => {
+  const unchecked = typeof originality === "string" ? originality : null;
+  const rejected = originality && typeof originality !== "string" && !originality.approved ? originality : null;
+  const repeated = rejected?.repeated_excerpts ?? [];
+
+  const swapRepeated = () => {
+    stop();
+    setExportError(null);
+    newVariation(true).catch(cause => setExportError(String(cause)));
+  };
+
+  const start = async (confirmRepeats: boolean) => {
     if (rendering || !estimate?.ok || (!wav && !mp3 && !m4a)) return;
     stop();setExportDone(null);
     setExportError(null);
@@ -111,7 +136,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     });
     setRendering(true);
     try {
-      await api.startExport(opts);
+      await api.startExport(opts, confirmRepeats);
       setRendering(false);setExportProgress(null);setExportOpen(false);
     } catch (e) {
       setRendering(false);
@@ -130,6 +155,35 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
       <div className="modal-card" role="dialog" aria-modal="true" aria-label="Central de Audição e Renderização">
         <header className="ship-head"><div><h2>Exportar áudio</h2><p>{project?.info.title}</p></div>
           <button className="btn" disabled={rendering} onClick={()=>{stop();setExportOpen(false)}}>Fechar</button></header>
+        {(rejected || unchecked) && !rendering && (
+          <div className="vault-box" role="alert" style={{ marginBottom: 14, borderColor: "var(--status-danger)" }}>
+            <strong style={{ color: "var(--status-danger)" }}>
+              {rejected ? "Este áudio repete demais o que já foi publicado" : "Não consegui conferir a originalidade"}
+            </strong>
+            {unchecked && <p>{unchecked}</p>}
+            {rejected && <>
+              <p>
+                Maior vídeo: {pct1(rejected.max_source_reuse_pct)}{rejected.closest_video && ` (${rejected.closest_video})`} · Acumulado no canal: {pct1(rejected.same_channel_cumulative_reuse_pct)} · Acumulado geral: {pct1(rejected.global_cumulative_reuse_pct)}
+              </p>
+              <ul>{rejected.notes.map((note, i) => <li key={i}>{note}</li>)}</ul>
+              {repeated.length > 0 && (
+                <details>
+                  <summary>{repeated.length === 1 ? "1 trecho repetido" : `${repeated.length} trechos repetidos`}</summary>
+                  <ul style={{ maxHeight: 160, overflow: "auto" }}>
+                    {repeated.map(x => <li key={x.segment_id}>{clock(x.timeline_start_sec)} · {x.name} · {pct1(x.pct)} em {x.video_title}</li>)}
+                  </ul>
+                </details>
+              )}
+              <p className="field-hint">A troca cria uma nova variação do projeto. Este projeto continua como está.</p>
+            </>}
+            <div className="btn-row">
+              {rejected && <button type="button" className="btn btn-primary" onClick={swapRepeated}>Trocar trechos repetidos automaticamente</button>}
+              <button type="button" className="btn" disabled={!estimate?.ok || (!wav && !mp3 && !m4a)} onClick={() => start(true)}>
+                Exportar mesmo assim (confirmar)
+              </button>
+            </div>
+          </div>
+        )}
         <div className="ship-body"><section className="listen"><h3>Prévia</h3>
         <p>{Math.round((project?.edl?.total_duration_sec??0)/60)} min · {project?.edl?.target_lufs} LUFS</p>
         <button disabled={rendering} onClick={()=>onJumpAndPlay(0)}>▶ Ouvir do início</button>
@@ -240,7 +294,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
               </span>
             </div>
             <div className="progress-track">
-              <div className="progress-fill" style={{ width: `${exportProgress?.percent ?? 0}%` }} />
+              <div className="progress-fill" style={{ transform: `scaleX(${(exportProgress?.percent ?? 0) / 100})` }} />
             </div>
           </div>
         )}
@@ -323,8 +377,8 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={!estimate?.ok || (!wav && !mp3 && !m4a)}
-                onClick={start}
+                disabled={!estimate?.ok || (!wav && !mp3 && !m4a) || !originality || !!rejected || !!unchecked}
+                onClick={() => start(false)}
               >
                 Enviar ao Encoder{(wav || mp3 || m4a) && " (" + [wav && "WAV", mp3 && "MP3", m4a && "AAC"].filter(Boolean).join(" + ") + ")"}
               </button>

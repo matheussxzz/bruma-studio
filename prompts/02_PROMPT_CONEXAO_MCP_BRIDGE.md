@@ -7,7 +7,7 @@ Este guia acompanha os templates em `config/mcp_antigravity_template.json` e `co
 ## Opção A — Conexão no Antigravity (Gemini 4 Hydrogen)
 
 1. Quando o binário `audion-studio-mcp.exe` for compilado na **Fase 3** (`cargo build --release -p mcp-bridge`), ele ficará em:
-   `C:\Users\MATHEUS\.gemini\antigravity\scratch\audion-studio-ai\target\release\audion-studio-mcp.exe`
+   `<pasta do projeto>\target\release\audion-studio-mcp.exe`
 2. O próprio aplicativo desktop gera automaticamente um arquivo de sessão isolada em `<projeto>.audionproj/.runtime/mcp_antigravity.json` baseado em `config/mcp_antigravity_template.json`, preenchendo:
    - `${AUDION_VAULT_CACHE}` → pasta do `catalog.sqlite`
    - `${AUDION_PROJECT_BUNDLE}` → pasta do `.audionproj` atual
@@ -18,7 +18,7 @@ Este guia acompanha os templates em `config/mcp_antigravity_template.json` e `co
 
 ## Opção B — Conexão no Claude Code (Opus)
 
-No Windows, o seu `claude.exe` já foi detectado em `C:\Users\MATHEUS\.local\bin\claude.exe`.
+No Windows, o seu `claude.exe` já foi detectado em `%USERPROFILE%\.local\bin\claude.exe`.
 O orquestrador do aplicativo (`sidecar_manager.rs`) inicia a sessão segura passando flags estritas para impedir execução de shell e edição arbitrária de arquivos:
 
 ```powershell

@@ -353,6 +353,12 @@ fn exportar(paths: &AppPaths, settings: &Settings, projeto: &Path, pasta: &Path)
     let mut atual = revisao(&bundle)?;
     atual["tipo"] = json!("tomada");
     emitir(atual);
+    // Aqui a aprovação é de quem chamou: a repetição vai como aviso e não segura a exportação.
+    match encoder::originality(paths, &bundle) {
+        Ok(o) if o.approved => {}
+        Ok(o) => emitir(json!({"tipo":"aviso","texto":format!("Originalidade reprovada. {}", o.notes.join(" ")),"originalidade":o})),
+        Err(e) => emitir(json!({"tipo":"aviso","texto":format!("Não consegui conferir a originalidade: {e}")})),
+    }
     let opts = ExportOptions { wav: false, mp3: true, m4a: false, bit_depth: 24, sample_rate: 48000,
         output_dir: Some(pasta.to_string_lossy().into_owned()), loop_tail_seconds: None };
     let tarefa = encoder::enqueue(paths, bundle.clone(), opts, settings.vault_roots.clone(), pasta.to_owned(), true).map_err(anyhow::Error::msg)?;
@@ -361,7 +367,7 @@ fn exportar(paths: &AppPaths, settings: &Settings, projeto: &Path, pasta: &Path)
 }
 
 fn acompanhar(paths: &AppPaths, bundle: &Path, tarefa: &str) -> Result<Value> {
-    let (mut antes, mut parado) = (String::new(), 0);
+    let (mut antes, mut parado, mut visto) = (String::new(), 0, false);
     loop {
         let job = encoder::job(paths, tarefa);
         match job.as_ref().map(|j| j.status.as_str()) {
@@ -380,8 +386,10 @@ fn acompanhar(paths: &AppPaths, bundle: &Path, tarefa: &str) -> Result<Value> {
             _ => {}
         }
         // Sem Encoder aberto a tarefa não anda. Trinta segundos cobrem a abertura da janela.
-        parado = if encoder::alive(paths) { 0 } else { parado + 1 };
-        ensure!(parado < 30, "O Bruma Encoder foi fechado antes de terminar.");
+        // Uma tarefa que some da lista foi apagada do histórico: também não adianta esperar.
+        visto |= job.is_some();
+        parado = if encoder::alive(paths) && (job.is_some() || !visto) { 0 } else { parado + 1 };
+        ensure!(parado < 30, "O Bruma Encoder foi fechado ou a tarefa saiu da lista antes de terminar.");
         if let Some(j) = job {
             let agora = format!("{:.0}|{}", j.percent, j.message);
             if agora != antes { emitir(json!({"tipo":"etapa","etapa":"exportacao","texto":j.message,"pct":j.percent})); antes = agora; }

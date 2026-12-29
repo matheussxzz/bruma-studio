@@ -193,6 +193,7 @@ export function AppleSlider({
           aria-valuemin={min}
           aria-valuemax={max}
           aria-valuenow={clampedVal}
+          aria-valuetext={String(displayText)}
           aria-disabled={disabled}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -231,7 +232,7 @@ export function AppleSlider({
           />
         </div>
 
-        {compact && (
+        {compact && !label && (
           <span className="apple-slider-val compact-val mono">{displayText}</span>
         )}
       </div>

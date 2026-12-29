@@ -86,12 +86,6 @@ fn find_mcp_binary() -> PathBuf {
             }
         }
     }
-    let workspace_rel = PathBuf::from(
-        r"C:\Users\MATHEUS\.gemini\antigravity\scratch\bruma-studio-ai\target\release\Bruma-MCP.exe",
-    );
-    if workspace_rel.exists() {
-        return workspace_rel;
-    }
     PathBuf::from("Bruma-MCP.exe")
 }
 
@@ -275,7 +269,7 @@ fn sync_player_from_bundle_edl(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_settings(state: State<AppState>) -> Result<SettingsDto, String> {
     let s = state.settings.lock().unwrap().clone();
     Ok(to_settings_dto(&state.paths, &s))
@@ -319,11 +313,16 @@ fn update_settings(
 }
 
 #[tauri::command]
+fn list_irs(state: State<AppState>) -> Vec<(String, String)> {
+    audion_engine::convolution::list_irs(&state.paths.irs_dir())
+}
+
+#[tauri::command(async)]
 fn list_audio_devices() -> Result<Vec<AudioDeviceInfo>, String> {
     Ok(realtime::list_output_devices())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_cache_stats(state: State<AppState>) -> Result<CacheStats, String> {
     let max_mb = state
         .settings
@@ -378,7 +377,7 @@ async fn scan_vault(app: AppHandle, state: State<'_, AppState>) -> Result<ScanSu
     .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_categories(state: State<AppState>) -> Result<Vec<CategoryStat>, String> {
     catalog::get_categories(&state.paths.catalog_db).map_err(|e| e.to_string())
 }
@@ -479,7 +478,7 @@ fn relocate_bundle(bundle: &Path, folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_projects(state: State<AppState>) -> Result<Vec<ProjectInfo>, String> {
     project::list_projects(&state.paths).map_err(|e| e.to_string())
 }
@@ -893,8 +892,15 @@ fn estimate_export(opts: ExportOptions, state: State<AppState>) -> Result<Export
 }
 
 #[tauri::command]
+async fn check_export_originality(state: State<'_, AppState>) -> Result<audion_engine::creative::OriginalityReport, String> {
+    let bundle = state.active_bundle.lock().unwrap().clone().ok_or_else(|| "nenhum projeto aberto".to_string())?;
+    encoder::originality(&state.paths, &bundle)
+}
+
+#[tauri::command]
 async fn start_export(
     opts: ExportOptions,
+    confirm_repeats: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let bundle = state
@@ -905,6 +911,12 @@ async fn start_export(
         .ok_or_else(|| "nenhum projeto aberto".to_string())?;
     let roots = state.settings.lock().unwrap().vault_roots.clone();
     let out_dir = export_dir_for(&opts, &state);
+    if confirm_repeats != Some(true) {
+        let report = encoder::originality(&state.paths, &bundle)?;
+        if !report.approved {
+            return Err(format!("Originalidade reprovada. {}", report.notes.join(" ")));
+        }
+    }
     encoder::enqueue(&state.paths, bundle, opts, roots, out_dir, false).map(|_| ())
 }
 
@@ -934,7 +946,7 @@ fn cancel_export(state: State<AppState>) {
     state.export_cancel.store(true, Ordering::Relaxed);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_ai_status(state: State<AppState>) -> Result<AiStatus, String> {
     let s = state.settings.lock().unwrap().clone();
     Ok(AiStatus {
@@ -1389,7 +1401,7 @@ struct AiModelsDto {
     claude_available: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_ai_models(state: State<AppState>) -> Result<AiModelsDto, String> {
     let s = state.settings.lock().unwrap().clone();
     let models = ai_models::load_models(&state.paths.data_dir);
@@ -1646,7 +1658,9 @@ async fn run_studio_agent(role: String, app: AppHandle, state: State<'_, AppStat
     let paths = state.paths.clone();
     let roots = state.settings.lock().unwrap().vault_roots.clone();
     let b2 = bundle.clone();
-    let res = tokio::task::spawn_blocking(move || project::run_studio_agent(&paths, &roots, &b2, &role)).await;
+    let progress = app.clone();
+    let res = tokio::task::spawn_blocking(move || project::run_studio_agent_reporting(&paths, &roots, &b2, &role,
+        &|done, total| { let _ = progress.emit("agent-progress", (done, total)); })).await;
     state.session_running.store(false, Ordering::Relaxed);
     let out = res.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
     sync_player_from_bundle_edl(&bundle, &state.last_edl_bytes, &state.player);
@@ -1663,7 +1677,7 @@ async fn cancel_variation(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn new_variation(app: AppHandle, state: State<'_, AppState>) -> Result<ProjectInfo, String> {
+async fn new_variation(avoid_repeats: Option<bool>, app: AppHandle, state: State<'_, AppState>) -> Result<ProjectInfo, String> {
     let bundle = state
         .active_bundle
         .lock()
@@ -1678,6 +1692,11 @@ async fn new_variation(app: AppHandle, state: State<'_, AppState>) -> Result<Pro
     let paths = state.paths.clone();
     let progress = state.variation_target.clone();
     let task = tokio::task::spawn_blocking(move || -> anyhow::Result<ProjectInfo> {
+        let avoid = if avoid_repeats == Some(true) {
+            encoder::originality(&paths, &bundle).map_err(anyhow::Error::msg)?.repeated_clips
+        } else {
+            Vec::new()
+        };
         let variant = project::create_variation_bundle(&paths, &bundle)?;
         memory::bind(&paths,&variant.project_id,&memory::channel(&paths,&project::project_info_at(&bundle)?.project_id)?)?;
         let target = PathBuf::from(&variant.bundle_path);
@@ -1692,7 +1711,7 @@ async fn new_variation(app: AppHandle, state: State<'_, AppState>) -> Result<Pro
                 post_chat(&target, "system", "system", "info", format!("{error} Segui com o motor interno."));
             }
         }
-        let outcome = project::run_team(&paths, &settings.vault_roots, &target, update).map(|project| project.info);
+        let outcome = project::run_team_avoiding(&paths, &settings.vault_roots, &target, &avoid, update).map(|project| project.info);
         if outcome.is_err() && !target.join("edl.json").exists() {
             if !audion_engine::composition::cancelled(&target) {
                 audion_engine::composition::cancel(&target, &variant.project_id)?;
@@ -1757,6 +1776,17 @@ async fn suggest_layers(seen: Vec<String>, use_ai: bool, state: State<'_, AppSta
         let items = project::suggest::read_ai_reply(&reply, &options, &usage).map_err(|error| error.to_string())?;
         Ok(serde_json::json!({ "source": model.label, "items": items }))
     }).await.map_err(|error| error.to_string())?
+}
+
+/// Selo de qualidade da gravação clicada. `library`: fora de um projeto, vale o canal escolhido.
+#[tauri::command]
+async fn diagnose_clip(clip_id: String, library: bool, state: State<'_, AppState>) -> Result<project::suggest::ClipDiagnosis, String> {
+    let bundle = state.active_bundle.lock().unwrap().clone().filter(|_| !library);
+    let paths = state.paths.clone();
+    tokio::task::spawn_blocking(move || {
+        let id = bundle.map(|b| project::project_info_at(&b)).transpose()?.map(|info| info.project_id);
+        project::suggest::diagnose_clip(&paths, id.as_deref(), &clip_id)
+    }).await.map_err(|error| error.to_string())?.map_err(|error: anyhow::Error| error.to_string())
 }
 
 /// Gravações do acervo para a superfície escolhida ao criar.
@@ -2246,7 +2276,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
         .setup(|app| {
-            let data = app.state::<AppState>().paths.data_dir.join("WebView");
+            let paths = app.state::<AppState>().paths.clone();
+            // A tela só abre arquivos dos projetos (capas e prévias); os temporários são liberados um a um.
+            app.asset_protocol_scope().allow_directory(&paths.projects_dir, true)?;
+            let data = paths.data_dir.join("WebView");
             let window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .data_directory(data)
                 .build()?;
@@ -2282,7 +2315,7 @@ fn main() {
             update_settings,
             set_vault_roots,
             set_provider,
-            list_audio_devices,
+            list_audio_devices, list_irs,
             get_cache_stats,
             clear_cache,
             scan_vault,
@@ -2311,6 +2344,7 @@ fn main() {
             native_prepare,
             native_position,
             estimate_export,
+            check_export_originality,
             start_export,
             encoder::open_encoder,
             encoder::queue_summary,
@@ -2335,7 +2369,7 @@ fn main() {
             cancel_variation,
             set_project_loop,
             extend_layer,
-            suggest_layers, add_suggested_layer, surface_recordings, add_requested_layer,
+            suggest_layers, add_suggested_layer, surface_recordings, diagnose_clip, add_requested_layer,
             set_headphone_mode,
             load_image_preview,
             video::prepare_video,

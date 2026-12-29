@@ -2,6 +2,7 @@ import type {
   AiModels,
   ScenePreview,
   SurfaceRecording,
+  ClipDiagnosis,
   LayerSuggestion,
   SoundDescription,
   AiSessionStart,
@@ -10,15 +11,12 @@ import type {
   CacheStats,
   CategoryStat,
   Edl,
-  ExportDone,
   ExportEstimate,
   ExportOptions,
-  ImageAnalysis,
-  ImportAmbientWavResult,
   IntensityLevel,
   NativePlaybackState,
-  BrumaAmbientProjectPayload,
   PreviewResult,
+  OriginalityReport,
   ProjectInfo,
   ProjectState,
   Provider,
@@ -28,94 +26,6 @@ import type {
   Settings,
   TrackOverview,
 } from "./types";
-
-function encodeMockWavBase64(kind: "rain" | "heavy" | "wind" | "thunder", durationSec: number, sampleRate: number, seed: number): string {
-  const numChannels = 2;
-  const bitsPerSample = 16;
-  const numSamples = Math.max(sampleRate, Math.round(durationSec * sampleRate));
-  const dataBytes = numSamples * numChannels * 2;
-  const buffer = new ArrayBuffer(44 + dataBytes);
-  const view = new DataView(buffer);
-
-  const writeAscii = (offset: number, text: string) => {
-    for (let i = 0; i < text.length; i += 1) {
-      view.setUint8(offset + i, text.charCodeAt(i));
-    }
-  };
-
-  writeAscii(0, "RIFF");
-  view.setUint32(4, 36 + dataBytes, true);
-  writeAscii(8, "WAVE");
-  writeAscii(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * numChannels * (bitsPerSample / 8), true);
-  view.setUint16(32, numChannels * (bitsPerSample / 8), true);
-  view.setUint16(34, bitsPerSample, true);
-  writeAscii(36, "data");
-  view.setUint32(40, dataBytes, true);
-
-  // Deterministic LCG PRNG + simple 1-pole lowpass per channel for soft ambient audio & realistic waveform
-  let sL = (seed * 1664525 + 1013904223) >>> 0;
-  let sR = ((seed + 97) * 1664525 + 1013904223) >>> 0;
-  const nextL = () => {
-    sL = (Math.imul(sL, 1664525) + 1013904223) >>> 0;
-    return (sL / 0x80000000) - 1;
-  };
-  const nextR = () => {
-    sR = (Math.imul(sR, 1664525) + 1013904223) >>> 0;
-    return (sR / 0x80000000) - 1;
-  };
-
-  let lpL = 0;
-  let lpR = 0;
-  const alpha = kind === "thunder" ? 0.018 : kind === "wind" ? 0.045 : kind === "heavy" ? 0.22 : 0.14;
-  const gain = kind === "thunder" ? 0.42 : kind === "wind" ? 0.28 : kind === "heavy" ? 0.24 : 0.20;
-  let offset = 44;
-
-  for (let i = 0; i < numSamples; i += 1) {
-    const t = i / numSamples;
-    // Smooth loop edge fade (40ms) so stems loop cleanly
-    const fadeSamples = Math.min(numSamples / 10, Math.round(sampleRate * 0.04));
-    const edgeEnv = i < fadeSamples ? i / fadeSamples : i > numSamples - fadeSamples ? (numSamples - i) / fadeSamples : 1;
-
-    let env = 1;
-    if (kind === "thunder") {
-      const burst = Math.exp(-Math.pow((t - 0.35) * 6.5, 2)) + 0.65 * Math.exp(-Math.pow((t - 0.72) * 5.2, 2));
-      env = 0.06 + 0.94 * burst;
-    } else if (kind === "wind") {
-      env = 0.45 + 0.45 * Math.sin(t * Math.PI * 2 * 1.5);
-    } else if (kind === "heavy") {
-      env = 0.78 + 0.2 * Math.sin(t * Math.PI * 4);
-    } else {
-      env = 0.84 + 0.12 * Math.sin(t * Math.PI * 2);
-    }
-
-    lpL += alpha * (nextL() - lpL);
-    lpR += alpha * (nextR() - lpR);
-
-    const outL = Math.max(-1, Math.min(1, lpL * gain * env * edgeEnv));
-    const outR = Math.max(-1, Math.min(1, lpR * gain * env * edgeEnv));
-    view.setInt16(offset, Math.round(outL * 32767), true);
-    view.setInt16(offset + 2, Math.round(outR * 32767), true);
-    offset += 4;
-  }
-
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
-    let chunk = "";
-    for (let j = 0; j < slice.length; j += 1) {
-      chunk += String.fromCharCode(slice[j]);
-    }
-    parts.push(chunk);
-  }
-  return btoa(parts.join(""));
-}
 
 function makeMockPeaks(kind: "rain" | "heavy" | "wind" | "thunder", count = 240): number[] {
   return Array.from({ length: count }, (_, i) => {
@@ -142,9 +52,9 @@ let mockPlaybackState = {
 };
 
 let mockSettings: Settings = {
-  vault_roots: ["D:\\Meu Drive\\MEU NEGÓCIO\\CANAIS\\EDIÇÃO\\SFX\\pond5"],
-  data_dir: "C:\\Users\\MATHEUS\\Documents\\AudionStudio",
-  exports_dir: "C:\\Users\\MATHEUS\\Documents\\AudionStudio\\Exports",
+  vault_roots: ["D:\\Acervo"],
+  data_dir: "C:\\Bruma\\AudionStudio",
+  exports_dir: "C:\\Bruma\\AudionStudio\\Exports",
   provider: "antigravity",
   cache_max_mb: 6144,
   audio_output_device: null,
@@ -316,7 +226,7 @@ function buildMockScenePlan(args: {
   };
 }
 
-const sampleScenePlan = buildMockScenePlan({
+const sampleScenePlan = /* @__PURE__ */ buildMockScenePlan({
   title: "Som de Chuva na Janela com Vista para a Floresta (10 Horas)",
   description: "Chuva batendo suavemente na janela com vista para a floresta à noite, vento leve nas árvores e trovões bem distantes para dormir profundo.",
   sensation: "dormir_profundo",
@@ -611,7 +521,7 @@ let mockProject: ProjectState = {
     sensation: "dormir_profundo",
     intensity: "equilibrada",
     scene_plan: sampleScenePlan,
-    bundle_path: "C:\\Users\\MATHEUS\\Documents\\AudionStudio\\projects\\chuva-na-janela-floresta-10h.audionproj",
+    bundle_path: "C:\\Bruma\\AudionStudio\\projects\\chuva-na-janela-floresta-10h.audionproj",
     image_path: null,
     duration_sec: 36000,
     style_preset: "dormir_profundo",
@@ -674,7 +584,7 @@ let mockProject: ProjectState = {
       kind: "agent",
       agent_role: "auditor_originalidade",
       stage: "originality",
-      message: "Aprovado: reuso máximo de trechos 12%, distância criativa 0.31.",
+      message: "Aprovado: reuso máximo de trechos 12.0%, acumulado no canal 21.4%, acumulado geral 26.8%, distância criativa 0.31.",
       progress_pct: 60,
     },
     {
@@ -723,10 +633,17 @@ let mockProject: ProjectState = {
     audition_bookmarks: sampleEdl.chapter_markers.map((m) => ({ label: m.label, time_sec: m.time_sec })),
     originality: {
       max_source_reuse_pct: 12,
+      same_channel_max_reuse_pct: 12,
+      same_channel_cumulative_reuse_pct: 21.4,
+      global_cumulative_reuse_pct: 26.8,
+      internal_reuse_pct: 18.2,
+      internal_repeats: [["rain_window_soft.wav", 3]],
+      channel_cooldown_violations: [],
+      cumulative_limit_pct: 45,
       closest_video: "Chuva no Telhado de Zinco (10 Horas)",
       creative_distance: 0.31,
       approved: true,
-      notes: ["Aprovado: reuso máximo de trechos 12%, distância criativa 0.31."],
+      notes: ["Aprovado: reuso máximo de trechos 12.0%, acumulado no canal 21.4%, acumulado geral 26.8%, distância criativa 0.31."],
     },
     creative_notes: [
       "Seed #849201744 (take 1). A EDL salva no projeto reproduz este vídeo exatamente; \"Nova variação\" cria outro inédito.",
@@ -807,6 +724,7 @@ let mockModels: AiModels = {
 const mockVersions = new Map<string, ProjectState>();
 
 export const mockApi = {
+  diagnose_clip: async (clipId: string): Promise<ClipDiagnosis> => ({ filename: clipId + ".wav", lufs: -23.4, air_db: -6.1, hiss: true, clicks: false, clean_zone: [12, 148], channel: "Meu canal", plays_in_channel: 2 }),
   surface_recordings: async (surface: string): Promise<SurfaceRecording[]> => ["rain-" + surface + "-metal-loop-03.wav", "gentle-rain-" + surface + "-night-long-recording-stereo.wav"]
     .map((filename, i) => ({ clip_id: filename, file: surface + "/" + filename, filename, category: surface, duration_sec: 45 + i * 400, used_in: i })),
   suggest_layers: async (seen: string[], useAi: boolean): Promise<{ source: string; items: LayerSuggestion[] }> => ({ source: useAi ? "IA de demonstração" : "Bruma", items: [
@@ -958,8 +876,6 @@ export const mockApi = {
         return 0.35 + 0.45 * Math.abs(Math.sin(phase));
       }),
     })),
-  get_clip_peaks: async (_args: { clipId: string; startSec: number; endSec: number; buckets: number }): Promise<number[]> =>
-    Array.from({ length: _args.buckets }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.4))),
   preview_render: async (startSec: number, durationSec: number): Promise<PreviewResult> => ({
     path: "",
     start_sec: startSec,
@@ -1018,19 +934,6 @@ export const mockApi = {
       momentary_lufs: targetLufs + Math.sin(now * 0.002) * 1.1,
     };
   },
-  analyze_image: async (args: { imagePath: string | null; title: string }): Promise<ImageAnalysis> => {
-    const plan = buildMockScenePlan({ imagePath: args.imagePath, title: args.title });
-    return {
-      visual_cues: plan.visual_cues,
-      acoustic_summary: plan.acoustic_summary,
-      suggested_preset: plan.suggested_preset,
-      suggested_reverb_mix: plan.suggested_reverb_mix,
-      suggested_occlusion_pct: plan.suggested_occlusion_pct,
-      warmth_score: plan.warmth_score,
-      brightness_score: plan.brightness_score,
-      forest_score: plan.forest_score,
-    };
-  },
   analyze_scene_brief: async (args: {
     imagePath?: string | null;
     title?: string | null;
@@ -1054,8 +957,8 @@ export const mockApi = {
       output_dir: mockSettings.exports_dir,
     };
   },
+  check_export_originality: async (): Promise<OriginalityReport> => mockProject.report!.originality!,
   start_export: async (): Promise<void> => {},
-  cancel_export: async (): Promise<void> => {},
   get_ai_status: async (): Promise<AiStatus> => ({
     provider: mockSettings.provider,
     claude_available: true,
@@ -1098,7 +1001,6 @@ export const mockApi = {
       },
     ];
   },
-  stop_ai_session: async (): Promise<void> => {},
   list_ai_models: async (): Promise<AiModels> => mockModels,
   set_agent_model: async (role: string, model: string): Promise<AiModels> => {
     const provider = mockModels.models.find((m) => m.id === model)?.provider ?? "claude";
@@ -1121,13 +1023,6 @@ export const mockApi = {
       warning: null,
     };
   },
-  list_studio_agents: async (): Promise<[string, string][]> => [
-    ["revisor", "Revisor: resume os vídeos anteriores e o que não repetir"],
-    ["espacializador", "Espacializador: cria uma nova narrativa de movimento no espaço"],
-    ["microeventos", "Microeventos: sorteia novos eventos raros (goteiras, madeira, pássaros...)"],
-    ["movimento_lento", "Movimento lento: novo drift espectral de 10–40 min"],
-    ["auditor_originalidade", "Auditor de originalidade: mede repetição contra vídeos anteriores"],
-  ],
   run_studio_agent: async (role: string): Promise<string> => {
     const msg =
       role === "microeventos"
@@ -1138,7 +1033,9 @@ export const mockApi = {
             ? "Revisei 14 vídeos anteriores. Microeventos mais usados: goteira (6x), passaro (5x)."
             : role === "movimento_lento"
               ? "Novo movimento lento: até 1.9 dB em ciclos de 10–40 min."
-              : "Aprovado: reuso máximo de trechos 12%, distância criativa 0.31.";
+              : role === "nivelador"
+              ? "Nivelei 3 de 9 trechos (correção de até 1.4 dB em volta de -18.5 LUFS).\nVolume de saída de cada faixa, no ponto que mais mudou (os botões de volume ficam iguais):\nChuva Base: −3,0 → −3,6 dB (às 01:20:00)\nVento: −14,0 dB, sem mudança"
+              : "Aprovado: reuso máximo de trechos 12.0%, acumulado no canal 21.4%, acumulado geral 26.8%, distância criativa 0.31.";
     mockProject.chat = [
       ...mockProject.chat,
       { ts: new Date().toISOString(), kind: "agent", agent_role: role, stage: "agent", message: msg, progress_pct: 100 },
@@ -1174,161 +1071,7 @@ export const mockApi = {
     return id;
   },
   set_headphone_mode: async (enabled: boolean): Promise<void> => {
-    if (mockProject.edl) mockProject.edl = { ...mockProject.edl, headphone_binaural: enabled ? true : null };
+    if (mockProject.edl) mockProject.edl = { ...mockProject.edl, headphone_binaural: enabled ? true : null, headphone_bs2b: enabled ? true : null };
   },
   open_path: async (): Promise<void> => {},
-  import_ambient_wav_to_layer: async (args: {
-    wavBase64: string;
-    layerName: string;
-    durationSec?: number | null;
-    rainProjectDir?: string | null;
-  }): Promise<ImportAmbientWavResult> => {
-    const cleanName = (args.layerName || "Ambient Town").trim() || "Ambient Town";
-    const slug = cleanName
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_|_$/g, "") || "ambient_town";
-    const stamp = Date.now();
-    const filename = `${slug}_${stamp}.wav`;
-    const duration = Math.max(1, Number(args.durationSec) || 60);
-
-    if (args.rainProjectDir) {
-      const base = args.rainProjectDir.replace(/[\\/]+$/, "");
-      return {
-        ok: true,
-        savedPath: `${base}\\ambient-imports\\${filename}`,
-        layerName: cleanName,
-        attachedMode: "rain",
-        trackIndex: 0,
-        message: `Camada "${cleanName}" importada para o projeto de chuva.`,
-      };
-    }
-
-    if (mockProject.edl) {
-      const clipId = `clip_ambient_${stamp}`;
-      const trackId = `trk_ambient_${stamp}`;
-      const trackIndex = mockProject.edl.tracks.length;
-      const totalDuration = mockProject.edl.total_duration_sec || duration;
-      const newTrack = {
-        id: trackId,
-        name: cleanName,
-        role: "secondary_texture" as const,
-        color_token: "nature_sage" as const,
-        gain_db: -4.0,
-        pan: 0,
-        mute: false,
-        solo: false,
-        dsp_chain: {
-          bypass_all: false,
-          eq_enabled: false,
-          reverb_enabled: false,
-          occlusion_enabled: false,
-          stereo_enabled: false,
-        },
-        segments: [
-          {
-            segment_id: `seg_ambient_${stamp}`,
-            source_clip_id: clipId,
-            source_start_sec: 0,
-            source_end_sec: duration,
-            timeline_start_sec: 0,
-            timeline_end_sec: totalDuration,
-            remix_mode: "SourceLoop" as const,
-            crossfade_ms: 1500,
-            transition_in_crossfade_ms: 1200,
-            crossfade_curve: "equal_power" as const,
-          },
-        ],
-      };
-      mockProject = {
-        ...mockProject,
-        edl_version: mockProject.edl_version + 1,
-        edl: {
-          ...mockProject.edl,
-          tracks: [...mockProject.edl.tracks, newTrack],
-        },
-        clips: {
-          ...mockProject.clips,
-          [clipId]: {
-            clip_id: clipId,
-            filename,
-            category: "ambient-town",
-            duration_sec: duration,
-            sample_rate: 48000,
-            channels: 2,
-            peaks: makeMockPeaks("wind"),
-          },
-        },
-      };
-      return {
-        ok: true,
-        savedPath: `${mockProject.info.bundle_path}\\imports\\${filename}`,
-        layerName: cleanName,
-        attachedMode: "edl",
-        trackIndex,
-        message: `Camada "${cleanName}" adicionada à Timeline Bruma (faixa ${String(trackIndex + 1).padStart(2, "0")}).`,
-      };
-    }
-
-    return {
-      ok: true,
-      savedPath: `${mockSettings.data_dir}\\AmbientTown\\${filename}`,
-      layerName: cleanName,
-      attachedMode: "library",
-      message: `WAV "${cleanName}" salvo na biblioteca AmbientTown.`,
-    };
-  },
-  export_project_tracks_for_ambient: async (previewSec = 32): Promise<BrumaAmbientProjectPayload> => {
-    const edl = mockProject.edl;
-    if (!edl || edl.tracks.length === 0) {
-      return {
-        projectId: mockProject.info.project_id,
-        projectName: mockProject.info.title,
-        durationSec: 0,
-        tracks: [],
-      };
-    }
-    // Keep mock browser stems crisp & lightweight (8s @ 22050Hz stereo 16-bit PCM)
-    const stemSec = Math.max(8, Math.min(16, Math.round(previewSec > 0 ? Math.min(previewSec, 8) : 8)));
-    const sampleRate = 22050;
-    const tracks = edl.tracks.map((track, index) => {
-      const lower = track.name.toLowerCase();
-      const kind: "rain" | "heavy" | "wind" | "thunder" =
-        lower.includes("trov") || track.role === "event_drama"
-          ? "thunder"
-          : lower.includes("vent")
-            ? "wind"
-            : lower.includes("floresta") || lower.includes("forte")
-              ? "heavy"
-              : "rain";
-      return {
-        trackId: track.id,
-        index,
-        name: track.name,
-        gainDb: track.gain_db,
-        pan: track.pan,
-        muted: Boolean(track.mute),
-        solo: Boolean(track.solo),
-        durationSec: stemSec,
-        sampleRate,
-        wavBase64: encodeMockWavBase64(kind, stemSec, sampleRate, 1001 + index * 37),
-      };
-    });
-    return {
-      projectId: mockProject.info.project_id,
-      projectName: mockProject.info.title,
-      durationSec: stemSec,
-      tracks,
-    };
-  },
-  mockExportDone: (): ExportDone => ({
-    files: [],
-    integrated_lufs: -18.5,
-    true_peak_dbtp: -1.2,
-    elapsed_sec: 1.0,
-    chapters_txt_path: "C:\\Users\\MATHEUS\\Documents\\AudionStudio\\Exports\\chuva-na-janela_capitulos_youtube.txt",
-    chapters_text: "00:00:00 Início\n03:59:52 4h Transição\n04:30:00 4h30 Ventania\n06:59:52 7h Parte Final\n09:59:35 Emenda Final",
-  }),
 };

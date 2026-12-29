@@ -140,7 +140,10 @@ match op.as_str(){
 "mode"=>memory::prefs(p),
 "direction_prompt"=>Ok(json!(direction::prompt(v)?)),
 "direction_draft"=>direction::draft(p,v),
-"read"=>{let mut a=memory::control(p,"read",Value::Null)?;if !id.is_empty(){a["assigned"]=json!(memory::channel(p,id)?)}Ok(a)},
+"read"=>{let mut a=memory::control(p,"read",Value::Null)?;if !id.is_empty(){a["assigned"]=json!(memory::channel(p,id)?);let c=audion_engine::catalog::init_db(&p.catalog_db)?;audion_engine::uniqueness::init_tables(&c)?;a["published"]=json!(audion_engine::uniqueness::is_published(&c,id)?)}Ok(a)},
+"publish"=>{let c=audion_engine::catalog::init_db(&p.catalog_db)?;audion_engine::uniqueness::init_tables(&c)?;
+if v["published"]==true{audion_engine::uniqueness::mark_project_published(&c,id,&memory::channel(p,id)?)?}else{audion_engine::uniqueness::set_publication_status(&c,id,false)?;}audion_engine::uniqueness::protect(&c)?;Ok(Value::Null)},
+"rebuild_history"=>{let n=project::rebuild_history_from_projects(p)?;if n>0{after_change(paths)}Ok(json!(n))},
 "select"|"channel"|"post"|"protect"|"prefs"=>{
 let res=memory::control(p,&op,data)?;
 if op!="select"&&op!="prefs"{after_change(paths)}Ok(res)},

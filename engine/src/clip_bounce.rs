@@ -282,12 +282,12 @@ mod tests {
         let b = make_clip("incoming", 9.25, [0.0, 0.3])?;
         let track = Track {
             id: "test_rain".into(), name: "Chuva".into(), role: TrackRole::BaseAmbience, color_token: None,
-            gain_db: -7.0, pan: 0.21, mute: None, solo: None, dsp_chain: None, segments: vec![a.clone(), b.clone()],
+            gain_db: -7.0, pan: 0.21, mute: None, solo: None, meander: None, dsp_chain: None, segments: vec![a.clone(), b.clone()],
         };
         let edl = Edl {
             schema_version: "4.0.0".into(), project_id: info.project_id.clone(), uniqueness_seed: 23,
             total_duration_sec: 60, sample_rate: sr, target_lufs: -16.0, true_peak_max_dbtp: -1.0,
-            cached_calibration_gain: Some(1.0), sensation: None, headphone_binaural: None,
+            cached_calibration_gain: Some(1.0), sensation: None, headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None, master_automation: None, bass_mono_hz: None, tracks: vec![track.clone()],
             chapter_markers: vec![],
         };
@@ -371,7 +371,7 @@ pub fn import_recording(paths:&AppPaths,bundle:&Path,file:&Path,at:f64,gate:&std
     clip.transition_in_crossfade_ms=None;clip.perlin_intensity_mod=None;
     clip.micro_gain_db_range=None;clip.micro_pitch_cents_range=None;clip.segment_seed=None;
     edl.tracks.push(edl::Track{id:format!("trk_{}",Uuid::new_v4().simple()),name:file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
-        role:edl::TrackRole::SecondaryTexture,color_token:None,gain_db:0.,pan:0.,mute:None,solo:None,dsp_chain:None,segments:vec![clip]});
+        role:edl::TrackRole::SecondaryTexture,color_token:None,gain_db:0.,pan:0.,mute:None,solo:None, meander: None,dsp_chain:None,segments:vec![clip]});
     edl.cached_calibration_gain=None;
     edl::validate_edl(&mut edl,Some(&paths.catalog_db))?;
     let _hold=gate.lock().map_err(|_|anyhow!("Timeline indisponível"))?;

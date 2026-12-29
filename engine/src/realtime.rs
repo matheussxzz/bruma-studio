@@ -352,7 +352,7 @@ fn empty_edl() -> Edl {
         sensation: None,
         tracks: Vec::new(),
         chapter_markers: Vec::new(),
-        headphone_binaural: None,
+        headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
         creative_brief: None,
         master_automation: None,
         bass_mono_hz: None,
@@ -648,8 +648,7 @@ impl NativePlayer {
                 let dev_ch = supported.channels().max(1) as usize;
                 let mut stream_config: StreamConfig = supported.clone().into();
                 // The shared Windows engine negotiates the actual supported period.
-                #[cfg(windows)]
-                { stream_config.buffer_size=if exclusive {cpal::BufferSize::Exclusive} else {cpal::BufferSize::Fixed(preview_period_frames(dev_sr, &device.name().unwrap_or_default(), mini))}; }
+                if cfg!(windows) { stream_config.buffer_size=if exclusive {cpal::BufferSize::Exclusive} else {cpal::BufferSize::Fixed(preview_period_frames(dev_sr, &device.name().unwrap_or_default(), mini))}; }
 
                 let mut mix_edl = edl;
                 if dev_sr == 44100 || dev_sr == 48000 {
@@ -1288,7 +1287,7 @@ mod tests {
                 gain_db: 0.0,
                 pan: 0.0,
                 mute: Some(false),
-                solo: Some(false),
+                solo: Some(false), meander: None,
                 dsp_chain: None,
                 segments: vec![Segment {
                     home_window_sec: None, stereo_width: None,
@@ -1314,7 +1313,7 @@ mod tests {
                 }],
             }],
             chapter_markers: vec![],
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,

@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "audion-studio": {
-      "command": "C:\\Users\\MATHEUS\\.gemini\\antigravity\\scratch\\audion-studio-ai\\target\\release\\audion-studio-mcp.exe",
+      "command": "${AUDION_WORKSPACE}\\target\\release\\audion-studio-mcp.exe",
       "args": [
         "--catalog",
         "${AUDION_VAULT_CACHE}\\catalog.sqlite",

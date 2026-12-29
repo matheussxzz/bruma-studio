@@ -6,7 +6,7 @@ Permite que outro programa crie áudios pelo Bruma, sem janela. Quem usa hoje: o
 
 Ao lado de `Bruma Studio.exe` fica `bruma-agente.json`:
 
-    {"protocolo":1,"versao":"3.12.0","exe":"Bruma Studio.exe","argumento":"--agente","acoes":["estado","criar","variar","ajustar","abrir","canal","exportar","acompanhar"]}
+    {"protocolo":1,"versao":"3.13.0","exe":"Bruma Studio.exe","argumento":"--agente","acoes":["estado","criar","variar","ajustar","abrir","canal","exportar","acompanhar"]}
 
 Leia o arquivo antes de executar. Versões sem ele (até a 3.10) abririam a janela.
 
@@ -38,4 +38,5 @@ Linhas intermediárias: `etapa` (etapa, texto, pct), `direcao` (conceito, orient
 - Se a mixagem falhar depois da linha `projeto`, o projeto fica no Bruma. `variar` tenta outra tomada sem refazer o título e a narrativa.
 - Durante `criar`, escrever `cancelar` na entrada padrão interrompe e descarta a tentativa.
 - A exportação é do Bruma Encoder. Fechar quem chamou não a interrompe: guarde `tarefa` e use `acompanhar`. Para cancelar, use a janela do Encoder.
+- `exportar` não para por originalidade reprovada: envia um `aviso` com o motivo e o campo `originalidade`. A decisão é de quem chamou.
 - `exportar` cria uma subpasta nova na pasta do vídeo e nunca substitui um arquivo.

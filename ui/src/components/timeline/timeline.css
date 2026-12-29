@@ -313,8 +313,7 @@
   top: 0;
   bottom: 0;
   width: 4px;
-  opacity: 0.92;
-  transition: width 110ms ease;
+  opacity: 0.92;
 }
 
 .timeline-area.at-timeline .track-header.selected .track-color-bar,
@@ -526,8 +525,7 @@
 .rain-studio .pv-edit .timeline-area.at-timeline .timeline-playhead {
   width: 1.5px;
   background: var(--tl-accent);
-  box-shadow: 0 0 8px rgba(127, 208, 189, 0.45);
-  will-change: left;
+  box-shadow: 0 0 8px rgba(127, 208, 189, 0.45);
 }
 
 .timeline-area.at-timeline .timeline-playhead::before,

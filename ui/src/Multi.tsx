@@ -34,7 +34,7 @@ export function Mixer({onError}:{onError:(text:string)=>void}){
    <div className="cs-eq">
    {(['low_db','mid_db','high_db'] as const).map((key,i)=>{
      const value=track.dsp_chain?.eq_3band?.[key]??0
-     const adjust=(n:number)=>update({dsp_chain:{...track.dsp_chain,bypass_all:false,eq_enabled:true,eq_3band:{...track.dsp_chain?.eq_3band,[key]:n}}})
+     const adjust=(n:number)=>n!==value&&update({dsp_chain:{...track.dsp_chain,bypass_all:false,eq_enabled:true,eq_3band:{...track.dsp_chain?.eq_3band,[key]:n}}})
      return <div key={key} className="eq-row"><div className="eq-label"><span>{['Graves','Médios','Agudos'][i]}</span><span className="tabular">{value.toFixed(1)} dB</span></div><input className="apple-slider" aria-label={key+" "+track.name} type="range" min={-12} max={12} step={0.5} key={value} defaultValue={value} onInput={e=>{e.currentTarget.previousElementSibling!.lastElementChild!.textContent=Number(e.currentTarget.value).toFixed(1)+' dB'}} onPointerUp={e=>adjust(+e.currentTarget.value)} onKeyUp={e=>adjust(+e.currentTarget.value)}/></div>
    })}</div>
    <TrackPan track={track} mixer onError={onError}/>

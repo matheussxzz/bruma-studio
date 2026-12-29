@@ -1,6 +1,6 @@
 # Prompt Mestre de Criação — **Audion Studio AI v1.0.0**
 
-> **Como usar:** Defina a pasta `C:\Users\MATHEUS\.gemini\antigravity\scratch\audion-studio-ai\` como seu **Workspace Ativo** no Antigravity (ou abra nela o Claude Code) e cole este prompt para construir a **Versão 1.0.0** por fases controladas, usando todas as skills já instaladas e a arquitetura validada em `docs/`.
+> **Como usar:** Defina a pasta `<pasta do projeto>\` como seu **Workspace Ativo** no Antigravity (ou abra nela o Claude Code) e cole este prompt para construir a **Versão 1.0.0** por fases controladas, usando todas as skills já instaladas e a arquitetura validada em `docs/`.
 
 ---
 

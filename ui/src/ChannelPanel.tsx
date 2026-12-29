@@ -1,5 +1,8 @@
 import {useMemo,useState,useEffect} from 'react'
+import {SENSATIONS} from './components/intake/sensations'
+import {DSP_PRESETS} from './components/ai-dock/dspPresets'
 type Row=Record<string,any>
+const beds:[string,string][]=[['auto','Automática'],['off','Desligada'],['pink','Rosa'],['brown','Marrom'],['warm_sub','Grave quente']]
 const palette=['#359bff','#28c9af','#ad84ff','#ffad50','#f76b94','#60c5f7']
 export const emptyChannel=(n:number)=>({language:'Português',learn:true,color:palette[n%palette.length]})
 const normalize=(s:string)=>s.trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR')
@@ -21,6 +24,8 @@ export function ChannelPanel({channels,projects,history,draft,set,current,pendin
  const visible=channels.filter(c=>search(c.name+' '+(c.group||'')).includes(search(filter)))
  const list=projects.filter(x=>search(x.title||'').includes(search(query)))
  useEffect(()=>Z(false),[draft.id])
+ const model:Row=draft.template||{},template=(patch:Row)=>set({...draft,template:{...model,...patch}})
+ const bed=model.bed===false?'off':model.bed?.kind??'auto',liked:string[]=model.sensations||[]
  const field=(label:string,k:string,placeholder:string)=><label>{label}<input name={'channel-'+k} value={draft[k]||''} placeholder={placeholder} onChange={e=>set({...draft,[k]:e.target.value})}/></label>
  return <div className="ch-layout">
  <aside><div className="ch-head"><h3>Canais · {channels.length}</h3><button type="button" title="Novo canal" aria-label="Novo canal" disabled={pending} onClick={()=>{set(emptyChannel(channels.length));F('');Z(false)}}>＋</button></div>
@@ -37,6 +42,14 @@ export function ChannelPanel({channels,projects,history,draft,set,current,pendin
  {duplicate&&<p role="alert">Este nome já está em uso. Escolha outro ou abra o canal existente.</p>}
  {field('Assinatura sonora','signature','Ex. Chuva próxima na janela, com sons suaves ao fundo')}
  {field('Evitar na composição','avoid','Ex. Trovões, vozes e transições bruscas')}
+ <details className="ch-links ch-model" open={!!draft.template}><summary>Modelo de som do canal</summary>
+ <p>Vale para os próximos vídeos deste canal. Projetos prontos não mudam.</p>
+ <div className="ch-fields"><label>EQ e reverb da chuva principal<select value={model.dsp?.id||''} onChange={e=>{const p=DSP_PRESETS.find(p=>p.id===e.target.value);template({dsp:p?{id:p.id,patch:p.patch}:null})}}><option value="">O motor escolhe</option>{DSP_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+ <label>Cama de ruído<select value={bed} onChange={e=>{const v=e.target.value;template({bed:v==='auto'?null:v==='off'?false:{kind:v,level_db:model.bed?.level_db??-28}})}}>{beds.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+ {model.bed&&<label>Volume da cama · {model.bed.level_db} dB<input type="range" min={-36} max={-16} step={1} value={model.bed.level_db} onChange={e=>template({bed:{...model.bed,level_db:+e.target.value}})}/></label>}</div>
+ <label className="ch-learn"><input type="checkbox" checked={!!model.headphone} onChange={e=>template({headphone:e.target.checked})}/> Modo fone binaural</label>
+ <div role="group" aria-label="Sensações preferidas"><small>Sensações preferidas · a primeira já vem marcada no novo projeto</small><div className="ch-moods">{SENSATIONS.map(m=>{const n=liked.indexOf(m.id);return <button key={m.id} aria-pressed={n>=0} onClick={()=>template({sensations:n>=0?liked.filter(x=>x!==m.id):[...liked,m.id]})}>{n>=0&&n+1+'. '}{m.label}</button>})}</div></div>
+ {draft.template&&<button onClick={()=>{const {template:_,...rest}=draft;set(rest)}}>Tirar o modelo</button>}</details>
  <label className="ch-learn"><input type="checkbox" checked={!!draft.learn} onChange={e=>set({...draft,learn:e.target.checked})}/> Aprender com as exportações</label>
  <div className="ch-actions">{draft.id?<button disabled={pending} onClick={()=>Z(!reset)}>Reiniciar aprendizado</button>:<button disabled={pending} onClick={()=>set(channels.find(c=>c.id===current)||{})}>Cancelar</button>}
  <button className="ci-on" disabled={pending||!name||duplicate} onClick={save}>{draft.id?'Salvar e usar':'Criar e usar'}</button></div>

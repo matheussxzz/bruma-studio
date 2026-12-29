@@ -402,7 +402,7 @@ O teste abrange composição e abertura da timeline. Não inclui exportação de
 - 85f3526 distingue avisos de medição e falhas no histórico.
 - Código de áudio, comandos nativos, IPC e stores sem alterações. Build com npm.cmd --prefix ui run build (tsc -b e Vite) e cargo build --release --offline --workspace. Não existe script de lint na interface. Houve avisos de tamanho de bundle e avisos do Rust.
 - Conferidos versão 2.6.0, ícone do executável, inicialização do MCP 2.6.0, integridade do ZIP e instalador pelo 7-Zip e seis hashes SHA-256. O executável portátil tem o mesmo hash da cópia de teste. O instalador não foi executado.
-- Para consultar a base no PowerShell com a árvore limpa, execute git -C "F:\Codex\Bruma Studio v2.6.0" switch -c restaurar-v2.5 base-v2.5.0. Isso troca os fontes. O executável anterior continua na pasta da v2.5.0.
+- Para consultar a base no PowerShell com a árvore limpa, execute git -C "<pasta das versões>\Bruma Studio v2.6.0" switch -c restaurar-v2.5 base-v2.5.0. Isso troca os fontes. O executável anterior continua na pasta da v2.5.0.
 
 # Bruma Studio v2.5.0 · Novo projeto
 
@@ -440,7 +440,7 @@ O teste com Dormir profundo foi executado na primeira compilação desta versão
 
 Para consultar a versão anterior em uma nova branch, use o PowerShell com a pasta correta. A pasta original v2.4.0 permanece disponível.
 
-    git -C "F:/Codex/Bruma Studio v2.5.0" switch -c restaurar-v2.4 base-v2.4.0
+    git -C "<pasta das versões>/Bruma Studio v2.5.0" switch -c restaurar-v2.4 base-v2.4.0
 
 ---
 

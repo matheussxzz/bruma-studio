@@ -36,8 +36,8 @@ pub(super) fn refresh_revision_report(bundle: &Path, edl: &Edl) -> Result<()> {
         let db = base.join("vault-cache/catalog.sqlite");
         if db.exists() {
             rep.layers_breakdown = build_layers_breakdown(&db, edl);
-            rep.originality = creative::review_history(&db, Some(&edl.project_id), 40)
-                .and_then(|d| creative::audit_originality(&db, edl, &d, SOURCE_REUSE_LIMIT_PCT))
+            rep.originality = AppPaths::resolve(Some(base.to_path_buf()))
+                .and_then(|paths| crate::memory::originality_now(&paths, edl))
                 .ok();
         }
     }
@@ -46,7 +46,13 @@ pub(super) fn refresh_revision_report(bundle: &Path, edl: &Edl) -> Result<()> {
 pub(super) fn markdown(report: &ReportPayload) -> String {
     let mut md = report.summary_md.clone();
     if let Some(o) = &report.originality {
-        md+=&format!("\n\n## Originalidade · {}\n\nReuso {:.2}% (máximo 25%) · Referência por trechos {} · Distância criativa {:.4} · Semelhança {:.4} (máximo 0,35)\n",if o.approved{"Aprovada"}else{"Reprovada"},o.max_source_reuse_pct,o.closest_video.as_deref().unwrap_or("sem coincidência"),o.creative_distance,o.creative_similarity);
+        md+=&format!("\n\n## Originalidade · {}\n\n- Maior vídeo {:.1}% (máximo 25,0%) · {}\n- Maior vídeo do mesmo canal {:.1}% (máximo 18,0%)\n- Acumulado no canal {:.1}% ({})\n- Acumulado geral {:.1}%\n\nDistância criativa {:.4} · Semelhança {:.4} (máximo 0,35)\n",
+            if o.approved{"Aprovada"}else{"Reprovada"},o.max_source_reuse_pct,o.closest_video.as_deref().unwrap_or("sem coincidência"),o.same_channel_max_reuse_pct,
+            o.same_channel_cumulative_reuse_pct,o.cumulative_limit_pct.map_or("só avisa".into(),|limit|format!("máximo {limit:.1}%")),o.global_cumulative_reuse_pct,o.creative_distance,o.creative_similarity);
+        if !o.channel_cooldown_violations.is_empty(){md+=&format!("\nJá tocaram nos últimos {} vídeos do canal: {}.\n",creative::CHANNEL_COOLDOWN_VIDEOS,o.channel_cooldown_violations.join(", "));}
+    }
+    if let Some((similarity, title)) = report.export_measurement.as_ref().and_then(|m| m.acoustic_match.as_ref()) {
+        md+=&format!("\nSimilaridade acústica final: {similarity:.1}% (vs {title})\n");
     }
     md+="\n## Qualidade\n\nPico até o limite da timeline + 0,15 dB · fase ≥ 0,10 · chiado < 4,5 dB\n";
     if let Some(q) = &report.qa_badge {

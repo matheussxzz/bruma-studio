@@ -58,11 +58,11 @@ function RoleModel({ role, label }: { role: string; label: string }) {
 
 /** Pop-up "Novo projeto": dados do projeto em cima e, no modo diretor, o Diretor de som embaixo. */
 export function NewProjectDialog({ mode, name, onName, durationSeconds, onDuration, location, onLocation,
-  sensation, onSensation, notes, onNotes, loopSeconds, onLoop, onCancel, onCreate, children }: {
+  sensation, preferred = [], onSensation, notes, onNotes, loopSeconds, onLoop, onCancel, onCreate, children }: {
   mode: "director" | "manual"; name: string; onName: (name: string) => void;
   durationSeconds: number; onDuration: (seconds: number) => void;
   location: string; onLocation: (folder: string) => void;
-  sensation?: string; onSensation: (id: SensationId) => void; notes: string; onNotes: (text: string) => void;
+  sensation?: string; preferred?: SensationId[]; onSensation: (id: SensationId) => void; notes: string; onNotes: (text: string) => void;
   loopSeconds: number; onLoop: (seconds: number) => void;
   onCancel: () => void; onCreate: () => void; children?: (cancel: () => void, footer: HTMLDivElement | null) => ReactNode;
 }) {
@@ -120,8 +120,8 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
         }}>
         {SENSATIONS.map((item,i)=><button key={item.id} type="button" role="radio"
           aria-checked={item.id===sensation} tabIndex={(active?active===item:i===0)?0:-1}
-          title={item.note} onClick={()=>onSensation(item.id)}>
-          <Icon name={item.icon} size={15}/>{item.label}
+          title={item.note + (preferred.includes(item.id) ? " · preferida deste canal" : "")} onClick={()=>onSensation(item.id)}>
+          <Icon name={item.icon} size={15}/>{item.label}{preferred.includes(item.id) && <i className="np-liked" aria-label="preferida deste canal">★</i>}
         </button>)}
       </div>
       <p id="mood-tip" className="preset-hint" aria-live="polite">{active?moodNotes[active.id]:'Escolha como a chuva deve evoluir.'}</p>

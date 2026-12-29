@@ -404,3 +404,4 @@ html[data-theme=dark]:not(.reduced-transparency)[data-atmosphere=tahoe] #create2
  #create2 .rain-generate button{padding-inline:9px;font-size:12px;min-width:0}
 }
 @media(max-width:375px){#create2 .rain-generate .try-scene{margin:0}}
+#create2 .np-liked{font-style:normal;font-size:10px;color:#f5b82e}

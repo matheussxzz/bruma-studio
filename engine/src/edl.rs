@@ -211,6 +211,31 @@ pub struct DspChain {
     /// Seed das fases dos LFOs lentos (10–40 min) desta faixa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slow_drift_seed: Option<u64>,
+    /// Trovão: a distância também muda o timbre (ar, reverb e calor grave), não só o nível.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thunder_distance_tone: Option<bool>,
+    /// Trovão seguro para dormir: arredonda estalos secos (1,2–6 kHz) e mantém o ronco grave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep_safe_thunder: Option<bool>,
+    /// Reverb de convolução: um espaço pronto ou o nome de um `.wav` da pasta `IRs`. Sem ele,
+    /// vale o reverb natural do programa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ir_preset: Option<String>,
+    /// O que os atos da narrativa fazem com esta faixa (somado aos ajustes fixos).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene_automation: Option<Vec<ScenePoint>>,
+}
+
+/// Janela, largura e distância num instante da narrativa.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ScenePoint {
+    pub time_sec: f64,
+    /// Pontos percentuais a mais no simulador de janela (-100..100).
+    pub occlusion_pct: f64,
+    /// Multiplica a largura estéreo (0..2; 1 = sem mudança).
+    pub width: f64,
+    /// Somado à distância (-1..1).
+    pub distance: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -252,6 +277,9 @@ pub struct Track {
     pub mute: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub solo: Option<bool>,
+    /// Respiração orgânica: o volume deriva até ±1,5 dB em ciclos de 6 a 18 min (`dsp::meander_db`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meander: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dsp_chain: Option<DspChain>,
     pub segments: Vec<Segment>,
@@ -262,6 +290,42 @@ pub struct ChapterMarker {
     pub time_sec: f64,
     pub label: String,
     pub highlight_audition: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum BedKind {
+    /// Rosa: -3 dB por oitava.
+    Pink,
+    /// Marrom: -6 dB por oitava.
+    Brown,
+    /// Marrom só entre 40 e 300 Hz.
+    WarmSub,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct AcousticBed {
+    pub kind: BedKind,
+    /// Volume em relação ao alvo LUFS (-36 a -16).
+    pub level_db: f64,
+}
+
+/// Dois tons puros, um em cada ouvido, só no começo do vídeo.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct BinauralSleep {
+    pub enabled: bool,
+    pub carrier_hz: f64,
+    pub beat_hz: f64,
+    /// Volume em relação ao alvo LUFS (-36 a -24).
+    pub level_db: f64,
+    pub duration_min: f64,
+}
+
+impl Default for BinauralSleep {
+    fn default() -> Self {
+        Self { enabled: false, carrier_hz: 136.1, beat_hz: 2.0, level_db: -30.0, duration_min: 40.0 }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -280,6 +344,15 @@ pub struct Edl {
     /// Modo fone v4: crossfeed binaural leve (ITD + sombra de cabeça) no master.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headphone_binaural: Option<bool>,
+    /// Modo fone em estilo BS2B, com atraso entre os ouvidos nas camadas deslocadas. Sem ele,
+    /// vale o crossfeed antigo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headphone_bs2b: Option<bool>,
+    /// Cama contínua de ruído por baixo da chuva.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acoustic_bed: Option<AcousticBed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binaural_sleep: Option<BinauralSleep>,
     /// Decisões criativas geradas para ESTE vídeo (nunca um template fixo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creative_brief: Option<crate::creative::CreativeBrief>,
@@ -291,6 +364,14 @@ pub struct Edl {
     pub bass_mono_hz: Option<f64>,
     pub tracks: Vec<Track>,
     pub chapter_markers: Vec<ChapterMarker>,
+}
+
+impl Edl {
+    /// Tira cama e batida binaural: são do vídeo inteiro, não podem entrar em cada camada separada.
+    pub fn without_sleep_layers(mut self) -> Self {
+        (self.acoustic_bed, self.binaural_sleep) = (None, None);
+        self
+    }
 }
 
 fn valid_clip_id(id: &str) -> bool {
@@ -333,6 +414,16 @@ pub fn validate_edl(edl: &mut Edl, db_path: Option<&Path>) -> Result<Vec<String>
     if let Some(g) = edl.cached_calibration_gain {
         if !g.is_finite() || !(0.05..=20.0).contains(&g) {
             bail!("cached_calibration_gain fora de [0.05..20.0]");
+        }
+    }
+    if edl.acoustic_bed.is_some_and(|bed| !(-36.0..=-16.0).contains(&bed.level_db)) {
+        bail!("acoustic_bed.level_db deve estar entre -36 e -16");
+    }
+    if let Some(sleep) = &edl.binaural_sleep {
+        if !(110.0..=180.0).contains(&sleep.carrier_hz) || !(0.25..=4.0).contains(&sleep.beat_hz)
+            || !(-36.0..=-24.0).contains(&sleep.level_db) || !(5.0..=45.0).contains(&sleep.duration_min)
+        {
+            bail!("binaural_sleep inválido: portadora 110..180 Hz, batida 0,25..4 Hz, volume -36..-24 dB, duração 5..45 min");
         }
     }
     if edl.tracks.is_empty() || edl.tracks.len() > 16 {
@@ -450,6 +541,19 @@ pub fn validate_edl(edl: &mut Edl, db_path: Option<&Path>) -> Result<Vec<String>
                     || points.windows(2).any(|pair| pair[0].time_sec >= pair[1].time_sec)
                 {
                     bail!("Automação tonal do Designer inválida.");
+                }
+            }
+            if dsp.ir_preset.as_deref().is_some_and(|name| !crate::convolution::valid_ir_name(name)) {
+                bail!("ir_preset inválido: use só o nome, sem pasta");
+            }
+            if let Some(points) = &dsp.scene_automation {
+                if points.len() > 512
+                    || points.iter().any(|p| !p.time_sec.is_finite() || p.time_sec < 0.0
+                        || !(-100.0..=100.0).contains(&p.occlusion_pct) || !(0.0..=2.0).contains(&p.width)
+                        || !(-1.0..=1.0).contains(&p.distance))
+                    || points.windows(2).any(|w| w[1].time_sec < w[0].time_sec)
+                {
+                    bail!("scene_automation inválida");
                 }
             }
             if let Some(pts) = &dsp.distance_automation {
@@ -622,7 +726,7 @@ pub(crate) mod tests {
                 gain_db: -1.5,
                 pan: 0.0,
                 mute: Some(false),
-                solo: Some(false),
+                solo: Some(false), meander: None,
                 dsp_chain: None,
                 segments: vec![Segment {
                     home_window_sec: None, stereo_width: None,
@@ -648,7 +752,7 @@ pub(crate) mod tests {
                 }],
             }],
             chapter_markers: vec![],
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -687,6 +791,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn old_chains_still_open_and_the_schema_lists_every_effect() {
+        let old: DspChain = serde_json::from_str(r#"{"reverb_mix":0.2,"window_occlusion_pct":40,"slow_drift_seed":7}"#).unwrap();
+        assert_eq!((old.ir_preset.as_ref(), old.scene_automation.as_ref()), (None, None));
+        assert!(!serde_json::to_string(&old).unwrap().contains("ir_preset"));
+        let new = DspChain { ir_preset: Some("vale_aberto".into()), sleep_safe_thunder: Some(true), thunder_distance_tone: Some(true),
+            scene_automation: Some(vec![ScenePoint { time_sec: 0.0, occlusion_pct: 22.0, width: 0.9, distance: 0.0 }]), ..Default::default() };
+        let value = serde_json::to_value(&new).unwrap();
+        assert_eq!(serde_json::from_value::<DspChain>(value.clone()).unwrap(), new);
+        let schema: serde_json::Value = serde_json::from_str(include_str!("../../config/edl.schema.json")).unwrap();
+        let known = &schema["properties"]["tracks"]["items"]["properties"]["dsp_chain"]["properties"];
+        assert!(value.as_object().unwrap().keys().all(|key| known.get(key).is_some()));
+    }
+
+    #[test]
     fn manual_track_gain_matches_the_slider_and_schema() {
         let schema: serde_json::Value =
             serde_json::from_str(include_str!("../../config/edl.schema.json")).unwrap();
@@ -710,6 +828,33 @@ pub(crate) mod tests {
         let mut e = sample_edl();
         e.tracks[0].segments[0].source_clip_id = r"C:\Windows\test.wav".into();
         assert!(validate_edl(&mut e, None).is_err());
+    }
+
+    #[test]
+    fn sleep_layers_are_optional_and_bounded() {
+        let mut e = sample_edl();
+        let old = serde_json::to_value(&e).unwrap();
+        assert!(["headphone_bs2b", "acoustic_bed", "binaural_sleep"].iter().all(|key| old.get(key).is_none()));
+        let sleep: BinauralSleep = serde_json::from_str("{}").unwrap();
+        assert_eq!((sleep.enabled, sleep.carrier_hz, sleep.beat_hz, sleep.level_db, sleep.duration_min), (false, 136.1, 2.0, -30.0, 40.0));
+        e.headphone_bs2b = Some(true);
+        e.acoustic_bed = Some(AcousticBed { kind: BedKind::WarmSub, level_db: -28.0 });
+        e.binaural_sleep = Some(sleep);
+        assert!(validate_edl(&mut e, None).is_ok());
+        let schema: serde_json::Value = serde_json::from_str(include_str!("../../config/edl.schema.json")).unwrap();
+        let value = serde_json::to_value(&e).unwrap();
+        assert_eq!(value["acoustic_bed"]["kind"], "warm_sub");
+        assert!(["headphone_bs2b", "acoustic_bed", "binaural_sleep"].iter().all(|key| schema["properties"].get(key).is_some()));
+        for level_db in [-37.0, -15.0, f64::NAN] {
+            let mut bad = e.clone();
+            bad.acoustic_bed = Some(AcousticBed { kind: BedKind::Pink, level_db });
+            assert!(validate_edl(&mut bad, None).is_err());
+        }
+        for bad_sleep in [BinauralSleep { beat_hz: 8.0, ..sleep }, BinauralSleep { level_db: -10.0, ..sleep }, BinauralSleep { duration_min: 90.0, ..sleep }] {
+            let mut bad = e.clone();
+            bad.binaural_sleep = Some(bad_sleep);
+            assert!(validate_edl(&mut bad, None).is_err());
+        }
     }
 
     #[test]

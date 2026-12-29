@@ -73,8 +73,8 @@
 
       /* Texto */
       --text-primary: rgba(255, 255, 255, 0.94);
-      --text-secondary: rgba(235, 242, 255, 0.68);
-      --text-tertiary: rgba(220, 232, 250, 0.44);
+      --text-secondary: rgba(235, 242, 255, 0.88);
+      --text-tertiary: rgba(220, 232, 250, 0.82);
 
       /* Sliders estilo Central de Controle Apple */
       --slider-track: rgba(255, 255, 255, 0.16);
@@ -133,8 +133,8 @@
       --grid-minor: rgba(15, 23, 42, 0.032);
 
       --text-primary: #111827;
-      --text-secondary: rgba(17, 24, 39, 0.68);
-      --text-tertiary: rgba(17, 24, 39, 0.45);
+      --text-secondary: rgba(17, 24, 39, 0.84);
+      --text-tertiary: rgba(17, 24, 39, 0.76);
 
       --slider-track: rgba(15, 23, 42, 0.13);
       --slider-fill: #007AFF;
@@ -271,7 +271,6 @@
       width: 0%;
       background: linear-gradient(90deg, #5AC8FA, var(--accent));
       box-shadow: 0 0 8px rgba(10, 132, 255, 0.65);
-      transition: width 0.08s linear;
     }
 
 
@@ -354,7 +353,7 @@ html[data-mode=light] #viewMulti.liquid{--timeline-lane:#dce5ee;--timeline-lane-
 #viewMulti.liquid .track-header.au-th.sel{background:color-mix(in srgb,var(--c) 30%,var(--timeline-ruler))!important}
 #viewMulti.liquid .track-header.au-th{border-bottom:1px solid var(--glass-surface-hover)!important}
 #viewMulti.liquid .minimap-wrap{position:relative;border-radius:8px;overflow:hidden}
-.needle18{position:absolute;z-index:2;top:0;height:100%;width:1.5px;background:#fff;box-shadow:0 0 2px #142031;pointer-events:none}
+.needle18{position:absolute;z-index:2;top:0;left:0;height:100%;width:1.5px;background:#fff;box-shadow:0 0 2px #142031;pointer-events:none}
 #viewMulti.liquid .channels section button{color:var(--text-primary);background:var(--glass-surface-hover);box-shadow:var(--glass-border-subtle);border-radius:8px;font-weight:600}
 #viewMulti.liquid .channels section button[aria-pressed=true]{background:#0a84ff;color:white}
 #viewMulti.liquid .channels section .au-r1{display:flex;gap:6px}

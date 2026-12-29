@@ -1,4 +1,5 @@
-import {useState,useMemo,useEffect} from 'react'
+import {useState,useMemo,useEffect,useRef} from 'react'
+import {ci} from './Creative'
 import {invoke} from '@tauri-apps/api/core'
 import {useStudio} from './stores/studioStore'
 import {NewProjectDialog} from './components/home/NewProjectDialog'
@@ -22,13 +23,24 @@ export default function Creator({preset,close}:{preset:string[],close:()=>void})
  const st=new ProjectStateStore(sc)
  st.editScene(sc,'user',{sensation:id,soundNarrative:preset[2]||''})
  return st})
+ const [liked,setLiked]=useState<SensationId[]>([]),picked=useRef(!!preset[1])
+ // O canal pode trocar com a janela aberta: a sensação preferida dele vale até a pessoa escolher outra.
+ useEffect(()=>{let live=true
+  const read=()=>void ci('read').then(db=>{
+   const all:SensationId[]=db.channels?.find((c:{id:string})=>c.id===db.selected)?.template?.sensations??[]
+   if(!live)return
+   setLiked(all)
+   if(all[0]&&!picked.current)store.editScene(withSensation(sceneFromProject(store.getSnapshot().project),all[0]),'user',{sensation:all[0]})
+  }).catch(()=>{})
+  read();window.addEventListener('channel-change',read)
+  return()=>{live=false;window.removeEventListener('channel-change',read)}},[store])
  const {project,revision,canUndo}=useProjectState(store)
  const scene=useMemo(()=>sceneFromProject(project),[project])
  useEffect(()=>{let valid=true;if(!scan)void invoke<LibraryFile[]>('rain_library_files').then(v=>{if(valid)F(v)}).catch(()=>F([]));return()=>{valid=false}},[scan])
  return <NewProjectDialog mode="director" name={name??autoName} onName={N} durationSeconds={scene.duration_seconds}
  onDuration={v=>store.editScene(resizeScene(scene,Math.max(60,Math.min(39600,Math.round(v)))),'user')}
  location={location} onLocation={L} sensation={project.meta.sensation} notes={project.meta.extraNotes||''}
- onSensation={id=>store.editScene(withSensation(scene,id,files.find(f=>/trovoadas/i.test(f.category))?.file),'user',{sensation:id})}
+ preferred={liked} onSensation={id=>{picked.current=true;store.editScene(withSensation(scene,id,files.find(f=>/trovoadas/i.test(f.category))?.file),'user',{sensation:id})}}
  onNotes={extraNotes=>store.editScene(scene,'user',{extraNotes})}
  loopSeconds={project.meta.loopTailSeconds??0} onLoop={seconds=>store.dispatch([seconds?{op:'set',path:['meta','loopTailSeconds'],value:seconds}:{op:'remove',path:['meta','loopTailSeconds']}],'user')}
  onCancel={close} onCreate={()=>{}}>

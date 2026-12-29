@@ -135,7 +135,7 @@ fn export_bundle_tracks_for_ambient(
         single_trk.mute = Some(false);
         single_trk.solo = Some(false);
 
-        let mut single_edl = edl.clone();
+        let mut single_edl = edl.clone().without_sleep_layers();
         single_edl.sample_rate = sample_rate;
         single_edl.tracks = vec![single_trk];
 
@@ -442,7 +442,7 @@ fn attach_wav_to_edl_bundle(
         gain_db: 0.0,
         pan: 0.0,
         mute: Some(false),
-        solo: Some(false),
+        solo: Some(false), meander: None,
         dsp_chain: None,
         segments: vec![Segment {
             playback_trim: None,
@@ -718,7 +718,7 @@ mod tests {
             true_peak_max_dbtp: -1.0,
             cached_calibration_gain: Some(1.0),
             sensation: None,
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -730,7 +730,7 @@ mod tests {
                 gain_db: -2.0,
                 pan: 0.0,
                 mute: Some(false),
-                solo: Some(false),
+                solo: Some(false), meander: None,
                 dsp_chain: None,
                 segments: vec![Segment {
                     playback_trim: None,
@@ -832,7 +832,7 @@ mod tests {
             true_peak_max_dbtp: -1.0,
             cached_calibration_gain: Some(1.0),
             sensation: None,
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -845,7 +845,7 @@ mod tests {
                     gain_db: -3.5,
                     pan: -0.1,
                     mute: Some(false),
-                    solo: Some(false),
+                    solo: Some(false), meander: None,
                     dsp_chain: None,
                     segments: vec![Segment {
                         playback_trim: None,
@@ -879,7 +879,7 @@ mod tests {
                     gain_db: -6.0,
                     pan: 0.25,
                     mute: Some(true),
-                    solo: Some(false),
+                    solo: Some(false), meander: None,
                     dsp_chain: None,
                     segments: vec![Segment {
                         playback_trim: None,

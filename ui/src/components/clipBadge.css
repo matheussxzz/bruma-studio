@@ -1,0 +1,14 @@
+.clip-badge{display:flex;flex-wrap:wrap;gap:5px;font-size:12px;line-height:1.3}
+.clip-badge i{font-style:normal;padding:3px 9px;border-radius:10px;background:#30d15826;box-shadow:inset 0 0 0 1px #30d15859}
+.clip-badge i[data-warn]{background:#ff9f0a2e;box-shadow:inset 0 0 0 1px #ff9f0a80}
+.clip-info{min-width:0;overflow-wrap:anywhere}
+.clip-info summary{cursor:pointer;border-radius:8px;list-style:none}
+.clip-info summary::-webkit-details-marker{display:none}
+.clip-info summary:hover{text-decoration:underline;text-decoration-color:#8fb4d866;text-underline-offset:3px}
+.clip-info summary:focus-visible{outline:2px solid var(--accent,#0a84ff);outline-offset:2px}
+.clip-info summary :is(b,small){display:block}
+.clip-info .clip-badge{margin-top:6px}
+.vault-sounds{display:grid;gap:8px;margin-bottom:16px}
+.vault-sounds h3,.vault-sounds p{margin:0}
+.vault-sounds .clip-info+.clip-info{border-top:1px solid var(--divider,#8fb4d833);padding-top:8px}
+#studio19 .timeline-badge{position:absolute;z-index:4;left:12px;bottom:12px;max-width:calc(100% - 24px);padding:7px;border-radius:14px;box-shadow:0 4px 16px #0004;pointer-events:none}

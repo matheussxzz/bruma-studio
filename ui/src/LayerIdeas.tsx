@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./ipc/api";
 import type { LayerSuggestion } from "./ipc/types";
+import { ClipInfo } from "./components/ClipBadge";
 import { usePreviewSound } from "./ipc/usePreviewSound";
 import "./components/intake/layerPreview.css";
 
@@ -33,7 +34,7 @@ export function LayerIdeas({ busy, add }: { busy: boolean; add: (item: LayerSugg
     {loading ? <p role="status">Procurando sons que combinem…</p> : items && !items.length ? <p role="status">Nenhuma ideia nova do acervo para esta cena.</p>
       : items && <ul className="sound-list">{items.map(item => <li key={item.clip_id}>
         <button type="button" className="sound-play" aria-label={(playing === item.clip_id ? "Parar " : "Ouvir ") + item.name} onClick={() => void toggle(item.clip_id)}>{playing === item.clip_id ? "■" : "▶"}</button>
-        <span title={item.filename}><b>{item.name}</b>{item.why}<small>{item.per_hour ? "Pontual, cerca de " + item.per_hour.toLocaleString("pt-BR") + " por hora" : "Contínua"} · {item.used_in ? "usada em " + item.used_in + (item.used_in > 1 ? " vídeos" : " vídeo") : "ainda não usada"}</small></span>
+        <ClipInfo clipId={item.clip_id} title={item.filename}><b>{item.name}</b>{item.why}<small>{item.per_hour ? "Pontual, cerca de " + item.per_hour.toLocaleString("pt-BR") + " por hora" : "Contínua"} · {item.used_in ? "usada em " + item.used_in + (item.used_in > 1 ? " vídeos" : " vídeo") : "ainda não usada"}</small></ClipInfo>
         <button type="button" disabled={busy} onClick={() => { stop(); add(item); }}>Adicionar</button>
       </li>)}</ul>}
     {error && <p role="alert">{error}</p>}

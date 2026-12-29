@@ -1,4 +1,4 @@
-use super::convolution::{Kernel, Slot, FRAMES};
+use crate::convolution::{Kernel, Slot, FRAMES};
 use super::{db_to_lin, Biquad, Generator, StereoReverb, FRAC_PI_2, RATE, SR, TAU};
 use crate::rain_score::{Position, RainControls, RainScore, SlotName, Spectral};
 use crate::{acoustic_profile, decode, security};

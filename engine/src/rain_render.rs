@@ -1,4 +1,3 @@
-mod convolution;
 mod hybrid;
 
 use crate::dsp::{Biquad, StereoReverb, TruePeakLimiter};
@@ -621,7 +620,7 @@ fn write_stream(
         .cloned()
         .map(|x| hybrid::Pipeline::new(x, score, start_frame));
     let block_size = if pipeline.is_some() {
-        convolution::FRAMES
+        crate::convolution::FRAMES
     } else {
         BLOCK
     };

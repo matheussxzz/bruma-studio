@@ -312,7 +312,7 @@ export function SettingsModal() {
             </div>
 
             <div className="progress-track" style={{ marginBottom: 12 }}>
-              <div className="progress-fill" style={{ width: `${usedPct}%` }} />
+              <div className="progress-fill" style={{ transform: `scaleX(${(usedPct) / 100})` }} />
             </div>
 
             <AppleSlider

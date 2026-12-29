@@ -28,7 +28,7 @@ export function Capsule({message}:{message:(m:string)=>void}){
  }
  return <div className="lcd-capsule"><canvas id="lcd-art" width={60} height={60}/><div className="lcd-text">
  {editing?<input className="lcd-title-input" maxLength={150} aria-label="Título da sessão" defaultValue={project.info.title} autoFocus onFocus={e=>e.target.select()} onBlur={e=>void change(e.target.value)} onKeyDown={e=>{e.stopPropagation();if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=project.info.title;e.currentTarget.blur()}}}/>:<div className="lcd-title" title={project.info.title} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter')set(true)}} onClick={()=>set(true)}>{project.info.title}</div>}
- {edl&&<div className="lcd-subtitle">{marker?.label||'Sessão'} · {clock(edl.total_duration_sec)} · {edl.tracks.length} faixas · {edl.sample_rate/1000} kHz · {edl.target_lufs} LUFS</div>}</div>
+ {edl&&<div className="lcd-subtitle">{marker?.label||'Sessão'} · {clock(edl.total_duration_sec)} · {edl.tracks.length} {edl.tracks.length===1?'faixa':'faixas'} · {edl.sample_rate/1000} kHz · {edl.target_lufs} LUFS</div>}</div>
  <div className="lcd-progress-track"><div className="lcd-progress-fill" style={{width:'100%',transformOrigin:'left',transform:'scaleX('+(edl?t/edl.total_duration_sec:0)+')'}}/></div></div>
 }
 export function WindowDots(){return <div className="traffic-lights"><button className="tl-dot tl-red" title="Fechar Bruma" onClick={()=>getCurrentWindow().close()}/><button className="tl-dot tl-yellow" title="Minimizar" onClick={()=>getCurrentWindow().minimize()}/><button className="tl-dot tl-green" title="Maximizar ou restaurar" onClick={()=>getCurrentWindow().toggleMaximize()}/></div>}

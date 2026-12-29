@@ -612,7 +612,6 @@ html.still .home2 .cover img{transform:none}
 /* Navegação e superfícies do Início */
 @keyframes brumaViewIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
 html:not(.still) .home2 .main-scroll{animation:brumaViewIn .32s cubic-bezier(.2,.75,.22,1)}
-.home2 .sidebar{transition:width .32s var(--ease-spring),flex-basis .32s var(--ease-spring)}
 .home2 .hero-card{height:clamp(184px,36vh,326px)}
 .home2 .row{flex-wrap:wrap}
 .home2 .row input{width:min(360px,100%)}
@@ -639,3 +638,6 @@ html:not(.still) .home2 .main-scroll{animation:brumaViewIn .32s cubic-bezier(.2,
 .home2 .page-heading{overflow-wrap:anywhere}
 .home2 .homebar2-right{flex-shrink:0}
 @media(max-height:675px){.home2 .hero-card{height:172px}}
+
+.home2 .cta-primary{background-image:linear-gradient(#0f6fdd,#0a5fc4)}
+.home2 .version-caption{color:inherit;opacity:.85}

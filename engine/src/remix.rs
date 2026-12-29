@@ -351,8 +351,8 @@ fn weave(seg: &Segment, seed: u64, rng: &mut ChaCha8Rng) -> Vec<ResolvedSlice> {
     let slack = seg.slack_variation_pct.unwrap_or(65.0) / 100.0;
     let [g_min, g_max] = seg.micro_gain_db_range.unwrap_or([-0.8, 0.8]);
     let (g_min, g_max) = (g_min.min(g_max), g_min.max(g_max));
-    // Afinação neutra por padrão (como no resto do motor): a costura sorteada já basta para
-    // não haver ciclo, e reamostrar custa CPU nas horas de render. Só com faixa pedida.
+    // Sem faixa gravada no segmento a afinação é neutra: projetos antigos soam iguais. Os novos
+    // recebem a faixa na composição (`studio::apply_micro_pitch`).
     let cents = seg.micro_pitch_cents_range
         .filter(|&[a, b]| a.abs() > 0.01 || b.abs() > 0.01)
         .map(|[a, b]| (a.min(b), a.max(b)));
@@ -595,7 +595,7 @@ mod tests {
                 gain_db: 0.0,
                 pan: 0.0,
                 mute: None,
-                solo: None,
+                solo: None, meander: None,
                 dsp_chain: None,
                 segments: vec![Segment {
                     home_window_sec: None, stereo_width: None,
@@ -621,7 +621,7 @@ mod tests {
                 }],
             }],
             chapter_markers: vec![],
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -665,7 +665,7 @@ mod tests {
                 gain_db: 0.0,
                 pan: 0.0,
                 mute: None,
-                solo: None,
+                solo: None, meander: None,
                 dsp_chain: None,
                 segments: vec![Segment {
                     home_window_sec: None, stereo_width: None,
@@ -691,7 +691,7 @@ mod tests {
                 }],
             }],
             chapter_markers: vec![],
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -723,6 +723,30 @@ mod tests {
         let share = inside as f64 / slices.len() as f64;
         assert_eq!(share,1.);
         assert!(slices.iter().all(|s|s.source_offset_sec+(s.timeline_end_sec-s.timeline_start_sec)*s.pitch_ratio as f64<=100.001));
+    }
+
+    #[test]
+    fn weave_avoids_cutting_on_transients_and_level_jumps() {
+        let seg: Segment = serde_json::from_value(serde_json::json!({
+            "segment_id": "s", "source_clip_id": "c", "source_start_sec": 0.0, "source_end_sec": 240.0,
+            "timeline_start_sec": 0.0, "timeline_end_sec": 7200.0, "remix_mode": "Texture_Weave", "crossfade_ms": 4000,
+            "sub_slice_range_sec": [8.0, 16.0], "segment_seed": 5
+        })).unwrap();
+        // A cada 40 s: um trecho 5 dB mais alto e, 20 s depois, um estalo que não muda o nível médio.
+        let map: Vec<_> = (0..120).map(|i| crate::analysis::SectionStat { start: 2.0 * i as f64, end: 2.0 * (i + 1) as f64,
+            level_db: if i % 20 == 5 { -19.0 } else { -24.0 }, bright_db: -10.0,
+            activity: if i % 20 == 15 { 0.1 } else { 0.0 } }).collect();
+        let bad = |slices: &[ResolvedSlice]| slices.iter().filter(|s| {
+            let end = s.source_offset_sec + (s.timeline_end_sec - s.timeline_start_sec) * s.pitch_ratio as f64;
+            [(s.source_offset_sec, s.source_offset_sec + s.fade_in_sec), (end - s.fade_out_sec, end)].iter().any(|&(a, b)|
+                map.iter().any(|m| m.end > a && m.start < b && (m.level_db > -20.0 || m.activity > 0.0)))
+        }).count();
+        let mut slices = weave(&seg, 5, &mut ChaCha8Rng::seed_from_u64(5));
+        let before = bad(&slices);
+        steady_bed(&seg, &mut slices, &map);
+        assert!(before * 10 > slices.len(), "o teste precisa de cortes ruins: {before} de {}", slices.len());
+        assert_eq!(bad(&slices), 0, "de {} pedaços; antes eram {before}", slices.len());
+        assert!(slices.windows(2).all(|w| (w[0].source_offset_sec - w[1].source_offset_sec).abs() > 0.99));
     }
 
     #[test]
@@ -788,6 +812,7 @@ pub(crate) fn steady_bed(seg:&Segment, slices:&mut [ResolvedSlice],map:&[crate::
         let j=map.partition_point(|p|p.start<b);
         &map[i..j.max(i)]
     };
+    let mut previous=f64::NEG_INFINITY;
     for (n,s) in slices.iter_mut().enumerate(){
         let len=(s.timeline_end_sec-s.timeline_start_sec)*s.pitch_ratio as f64;
         let score=|a:f64|{
@@ -796,11 +821,14 @@ pub(crate) fn steady_bed(seg:&Segment, slices:&mut [ResolvedSlice],map:&[crate::
             let avg=part.iter().map(|p|p.level_db).sum::<f64>()/part.len() as f64;
             if part.iter().any(|p|p.level_db<floor || !p.level_db.is_finite()){return (1e6,target)}
             let worst=part.iter().map(|p|(p.level_db-target).abs()).fold(0.,f64::max);
-            (worst+(avg-target).abs(),avg)
+            // Perto demais do pedaço anterior soaria como eco na emenda.
+            let echo=if (a-previous).abs()<1. {4.} else {0.};
+            (worst+(avg-target).abs()+echo+rough_edge(blocks(a-1.,a+s.fade_in_sec+1.))
+                +rough_edge(blocks(a+len-s.fade_out_sec-1.,a+len+1.)),avg)
         };
         let mut best=score(s.source_offset_sec);
         if best.0>1.5 && hi-lo>len {
-            for k in 0..16 {
+            for k in 0..32 {
                 let a=lo+(hi-lo-len)*(((n*37+k*61)%257) as f64/257.);
                 let test=score(a);
                 if test.0<best.0 {best=test;s.source_offset_sec=a;}
@@ -815,6 +843,16 @@ pub(crate) fn steady_bed(seg:&Segment, slices:&mut [ResolvedSlice],map:&[crate::
         }
         let correction=(target-best.1).clamp(-4.,4.);
         s.gain_linear*=util::db_to_lin(correction) as f32;
+        previous=s.source_offset_sec;
     }
+}
+
+/// Quanto evitar um corte neste ponto da gravação: salto de nível acima de 3 dB entre trechos
+/// vizinhos, ou um ataque isolado (estalo, trovão, buzina) no meio de um trecho calmo.
+fn rough_edge(blocks:&[crate::analysis::SectionStat])->f64{
+    let jumps:f64=blocks.windows(2).map(|w|(w[1].level_db-w[0].level_db).abs())
+        .filter(|jump|*jump>3.).map(|jump|jump-1.).sum();
+    let transient=blocks.iter().any(|b|b.activity>0. && b.activity<=0.5);
+    jumps+if transient {2.} else {0.}
 }
 

@@ -13,7 +13,7 @@ use ebur128::{EbuR128, Mode};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -79,11 +79,22 @@ pub struct ExportDone {
     pub chapters_txt_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapters_text: Option<String>,
+    /// Arquivos que terminaram acima do teto de pico, mesmo depois do ajuste.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    /// Impressão digital da mixagem (ver `fingerprint`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fingerprint: String,
 }
 
 /// Escritor WAV compatível com **RF64 (EBU Tech 3306)** — obrigatório para trilhas > 4 GB (10 horas).
+///
+/// Grava em `<nome>.wav.part` e só vira `.wav` em `finalize`; sem isso, o parcial é apagado.
 pub struct WavRf64Writer {
-    writer: BufWriter<File>,
+    writer: Option<BufWriter<File>>,
+    path: PathBuf,
+    temp_path: PathBuf,
+    finalized: bool,
     sample_rate: u32,
     bit_depth: u16,
     frames_written: u64,
@@ -96,14 +107,20 @@ impl WavRf64Writer {
         if let Some(p) = path.parent() {
             std::fs::create_dir_all(p)?;
         }
-        let file = File::create(path)?;
-        let mut writer = BufWriter::with_capacity(1024 * 1024, file);
         let bytes_per_sample = match bit_depth {
             16 => 2,
             24 => 3,
             32 => 4,
             _ => bail!("profundidade WAV inválida"),
         };
+        // Um destino bloqueado (somente leitura ou em uso) falha aqui, não depois de 10 horas de render.
+        if path.exists() {
+            std::fs::OpenOptions::new().write(true).open(path)?;
+        }
+        let mut temp_path = path.as_os_str().to_owned();
+        temp_path.push(".part");
+        let temp_path = PathBuf::from(temp_path);
+        let mut writer = BufWriter::with_capacity(1024 * 1024, File::create(&temp_path)?);
         let block_align = 2 * bytes_per_sample as u16;
         let byte_rate = sample_rate * block_align as u32;
 
@@ -133,7 +150,10 @@ impl WavRf64Writer {
         writer.write_all(&0xFFFF_FFFFu32.to_le_bytes())?;
 
         Ok(Self {
-            writer,
+            writer: Some(writer),
+            path: path.to_owned(),
+            temp_path,
+            finalized: false,
             sample_rate,
             bit_depth,
             frames_written: 0,
@@ -143,6 +163,7 @@ impl WavRf64Writer {
     }
 
     pub fn write_frames(&mut self, frames: &[[f32; 2]]) -> Result<()> {
+        let writer = self.writer.as_mut().ok_or_else(|| anyhow!("gravação do WAV já encerrada"))?;
         if self.bit_depth == 32 {
             let mut bytes = [0_u8; 16_384];
             for block in frames.chunks(bytes.len() / 8) {
@@ -150,7 +171,7 @@ impl WavRf64Writer {
                     out[..4].copy_from_slice(&frame[0].to_le_bytes());
                     out[4..8].copy_from_slice(&frame[1].to_le_bytes());
                 }
-                self.writer.write_all(&bytes[..block.len() * 8])?;
+                writer.write_all(&bytes[..block.len() * 8])?;
             }
             self.data_bytes += (frames.len() as u64) * 8;
         } else if self.bit_depth == 24 {
@@ -160,7 +181,7 @@ impl WavRf64Writer {
                     let bytes = self.dither.quantize_i24(*sample as f64).to_le_bytes();
                     output.copy_from_slice(&bytes[..3]);
                 }
-                self.writer.write_all(&buffer[..block.len()*6])?;
+                writer.write_all(&buffer[..block.len()*6])?;
             }
             self.data_bytes += frames.len() as u64 * 6;
         } else {
@@ -169,7 +190,7 @@ impl WavRf64Writer {
                 for (sample, output) in block.iter().flatten().zip(buffer.chunks_exact_mut(2)) {
                     output.copy_from_slice(&self.dither.quantize_i16(*sample as f64).to_le_bytes());
                 }
-                self.writer.write_all(&buffer[..block.len()*4])?;
+                writer.write_all(&buffer[..block.len()*4])?;
             }
             self.data_bytes += frames.len() as u64 * 4;
         }
@@ -179,8 +200,9 @@ impl WavRf64Writer {
 
     pub fn finalize(mut self) -> Result<u64> {
         let _ = self.sample_rate;
-        self.writer.flush()?;
-        let mut file = self.writer.into_inner()?;
+        let writer = self.writer.as_mut().ok_or_else(|| anyhow!("gravação do WAV já encerrada"))?;
+        writer.flush()?;
+        let file = writer.get_mut();
         let total_file_bytes = 80 + self.data_bytes;
         let riff_size = total_file_bytes.saturating_sub(8);
 
@@ -191,7 +213,23 @@ impl WavRf64Writer {
         file.write_all(&self.frames_written.to_le_bytes())?;
 
         file.flush()?;
+        drop(self.writer.take());
+        // Daqui em diante o áudio está completo: se a troca de nome falhar, ele não é apagado.
+        self.finalized = true;
+        std::fs::rename(&self.temp_path, &self.path).map_err(|error| {
+            anyhow!("O áudio ficou pronto em {}, mas não pôde ser renomeado para .wav: {error}", self.temp_path.display())
+        })?;
         Ok(total_file_bytes)
+    }
+}
+
+impl Drop for WavRf64Writer {
+    fn drop(&mut self) {
+        if !self.finalized {
+            // O Windows só apaga depois que o arquivo é fechado.
+            drop(self.writer.take());
+            let _ = std::fs::remove_file(&self.temp_path);
+        }
     }
 }
 
@@ -451,8 +489,87 @@ struct CompressedExport {
     stdin: Option<std::process::ChildStdin>,
     path: std::path::PathBuf,
     format: &'static str,
-    margin: f32,
+    limiter: dsp::TruePeakLimiter,
+    /// Quadros do atraso do limitador ainda a descartar, para o arquivo ficar alinhado ao WAV.
+    skip: usize,
     pcm: Vec<u8>,
+}
+
+fn codec_args(format: &str) -> &'static [&'static str] {
+    if format == "m4a" {
+        &["-c:a", "aac", "-b:a", "320k"]
+    } else {
+        // CBR 320 kbps de verdade: "-q:a" ligaria o VBR e o arquivo sairia
+        // com ~245 kbps e duração estimada errada (sem cabeçalho Xing).
+        &["-c:a", "libmp3lame", "-b:a", "320k", "-write_xing", "0", "-id3v2_version", "3"]
+    }
+}
+
+/// Folga abaixo do teto para o pico que o codec acrescenta ao comprimir.
+fn codec_headroom_db(format: &str) -> f64 {
+    if format == "m4a" { 0.9 } else { 0.7 }
+}
+
+const PEAK_TOLERANCE_DB: f64 = 0.05;
+
+const PEAK_ATTEMPTS: usize = 3;
+
+/// Regrava o arquivo comprimido mais baixo até o pico caber no teto. Cada tentativa parte do
+/// arquivo original, e ele só é trocado por um de pico menor.
+fn contain_peak(file: &mut ExportFile, reading: &mut meter::Reading, ceiling: f64, cancel: &AtomicBool) -> Result<()> {
+    let path = PathBuf::from(&file.path);
+    let temp = path.with_extension(format!("ajuste.{}", file.format));
+    let result = (|| -> Result<()> {
+        let mut drop_db = 0.0;
+        let mut peak = reading.true_peak_dbtp;
+        for attempt in 1..=PEAK_ATTEMPTS {
+            // O codec refaz o pico a cada passe: o quanto baixar só se confirma medindo.
+            drop_db += peak - ceiling + 0.3;
+            lower_compressed(file, &temp, drop_db, cancel)?;
+            let lowered = ExportFile { path: temp.to_string_lossy().into_owned(), format: file.format.clone(), size_bytes: std::fs::metadata(&temp)?.len() };
+            let measured = meter::measure(&lowered, cancel)?;
+            peak = measured.true_peak_dbtp;
+            let fits = peak <= ceiling + PEAK_TOLERANCE_DB;
+            if fits || (attempt == PEAK_ATTEMPTS && peak < reading.true_peak_dbtp) {
+                std::fs::rename(&temp, &path)?;
+                file.size_bytes = lowered.size_bytes;
+                *reading = measured;
+                break;
+            }
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&temp);
+    result
+}
+
+fn lower_compressed(file: &ExportFile, temp: &Path, db: f64, cancel: &AtomicBool) -> Result<()> {
+    let ffmpeg = util::find_ffmpeg().ok_or_else(|| anyhow!("FFmpeg indisponível"))?;
+    // Sem cabeçalho Xing, o decodificador entrega o atraso do LAME; sem o corte ele dobraria.
+    let trim = if file.format == "mp3" { "atrim=start_sample=1105,asetpts=PTS-STARTPTS," } else { "" };
+    let mut command = Command::new(ffmpeg);
+    command.args(["-y", "-nostdin", "-loglevel", "error", "-i"]).arg(&file.path)
+        .args(["-map", "0", "-c:v", "copy", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-af"])
+        .arg(format!("{trim}volume=-{db:.2}dB"))
+        .args(codec_args(&file.format)).arg(temp)
+        .stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command.spawn()?;
+    let status = loop {
+        if let Some(status) = child.try_wait()? { break status; }
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("Ajuste de pico cancelado. Arquivos já gravados.");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    if !status.success() { bail!("o FFmpeg não concluiu o ajuste de pico"); }
+    Ok(())
 }
 
 impl CompressedExport {
@@ -463,6 +580,7 @@ impl CompressedExport {
         sample_rate: u32,
         title: &str,
         cover: Option<&Path>,
+        true_peak_max_dbtp: f64,
     ) -> Result<Self> {
         let mut command = Command::new(ffmpeg);
         command.args(["-y", "-loglevel", "error", "-f", "f32le", "-ar"])
@@ -474,18 +592,7 @@ impl CompressedExport {
             ]);
         }
         command.args(["-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact"]);
-        let margin_db = if format == "m4a" {
-            command.args(["-c:a", "aac", "-b:a", "320k"]);
-            -0.9
-        } else {
-            command.args([
-                // CBR 320 kbps de verdade: "-q:a" ligaria o VBR e o arquivo sairia
-                // com ~245 kbps e duração estimada errada (sem cabeçalho Xing).
-                "-c:a", "libmp3lame", "-b:a", "320k",
-                "-write_xing", "0", "-id3v2_version", "3",
-            ]);
-            -0.2
-        };
+        command.args(codec_args(format));
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -494,17 +601,21 @@ impl CompressedExport {
         let mut child = command.arg("-metadata").arg(format!("title={title}")).arg(&path)
             .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
         let stdin = child.stdin.take();
+        let limiter = dsp::TruePeakLimiter::new(f64::from(sample_rate), true_peak_max_dbtp - codec_headroom_db(format));
         Ok(Self {
-            child: Some(child), stdin, path, format,
-            margin: util::db_to_lin(margin_db) as f32, pcm: Vec::new(),
+            child: Some(child), stdin, path, format, skip: limiter.latency(), limiter, pcm: Vec::new(),
         })
     }
 
-    fn write(&mut self, interleaved: &[f32]) -> Result<()> {
+    fn write(&mut self, frames: &[[f32; 2]]) -> Result<()> {
+        let mut block: Vec<[f64; 2]> = frames.iter().map(|frame| frame.map(f64::from)).collect();
+        self.limiter.process(&mut block);
+        let skipped = self.skip.min(block.len());
+        self.skip -= skipped;
         self.pcm.clear();
-        self.pcm.reserve(interleaved.len() * 4);
-        for sample in interleaved {
-            self.pcm.extend_from_slice(&(sample * self.margin).clamp(-0.98, 0.98).to_le_bytes());
+        self.pcm.reserve(block.len() * 8);
+        for sample in block[skipped..].iter().flatten() {
+            self.pcm.extend_from_slice(&(*sample as f32).to_le_bytes());
         }
         self.stdin.as_mut().ok_or_else(|| anyhow!("entrada do FFmpeg indisponível"))?
             .write_all(&self.pcm)?;
@@ -512,6 +623,8 @@ impl CompressedExport {
     }
 
     fn finish(mut self) -> Result<ExportFile> {
+        // Empurra para fora o que ainda está no atraso do limitador.
+        self.write(&vec![[0.0; 2]; self.limiter.latency()])?;
         drop(self.stdin.take());
         let child = self.child.take().ok_or_else(|| anyhow!("FFmpeg indisponível"))?;
         let output = child.wait_with_output()?;
@@ -644,11 +757,10 @@ where
     let cal_gain = estimate_calibration_gain(&render_edl, &mut mixer)?;
     let plan = opts.loop_tail_seconds.filter(|seconds| matches!(seconds, 180 | 300))
         .map(|seconds| LoopPlan::new(edl.total_duration_sec * u64::from(opts.sample_rate), opts.sample_rate, seconds));
-    let mut loop_sources = if plan.is_some() {
-        Some((
-            LoopMixInput::new(ChunkedMixer::export_mixer(&render_edl, db_path, roots)?),
-            LoopMixInput::new(ChunkedMixer::export_mixer(&render_edl, db_path, roots)?),
-        ))
+    // A cauda abre o vídeo e tem um mixer só para ela, fechado assim que termina. O resto
+    // é uma passada contínua desde o início, que usa o processamento paralelo.
+    let mut loop_tail = if plan.is_some() {
+        Some(LoopMixInput::new(ChunkedMixer::export_mixer(&render_edl, db_path, roots)?))
     } else { None };
     let loop_suffix = opts.loop_tail_seconds.filter(|_| plan.is_some())
         .map(|seconds| format!("_loop-{}min", seconds / 60)).unwrap_or_default();
@@ -666,7 +778,7 @@ where
         for (enabled, format) in [(opts.mp3, "mp3"), (opts.m4a, "m4a")] {
             if enabled {
                 let path = out_sub.join(format!("{slug}_320kbps{loop_suffix}.{format}"));
-                encoders.push(CompressedExport::start(&ffmpeg, path, format, opts.sample_rate, title, cover_image)?);
+                encoders.push(CompressedExport::start(&ffmpeg, path, format, opts.sample_rate, title, cover_image, edl.true_peak_max_dbtp)?);
             }
         }
     }
@@ -693,25 +805,26 @@ where
     // A mixagem fica nesta thread; WAV e o envio ao
     // FFmpeg vão para uma thread de gravação. Os blocos chegam na mesma ordem, então os
     // arquivos saem idênticos aos da exportação em uma thread só.
-    let (wav_writer, encoders) = std::thread::scope(|scope| -> Result<_> {
+    let (wav_writer, encoders, fingerprint) = std::thread::scope(|scope| -> Result<_> {
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<[f32; 2]>>(3);
         let writer = scope.spawn(move || -> Result<_> {
             let mut wav_writer = wav_writer;
             let mut encoders = encoders;
-            
-
+            let mut fingerprint = crate::fingerprint::Fingerprinter::new(opts.sample_rate);
             for frames in rx {
+                fingerprint.push(&frames);
                 if let Some(ref mut ww) = wav_writer {
                     ww.write_frames(&frames)?;
                 }
                 for encoder in &mut encoders {
-                    encoder.write(frames.as_flattened())?;
+                    encoder.write(&frames)?;
                 }
             }
-            Ok((wav_writer, encoders))
+            Ok((wav_writer, encoders, fingerprint.finish()))
         });
 
-        let inputs=if plan.is_none(){mixer.pipeline(scope,&render_edl,chunk_sec,cancel)}else{vec![]};
+        let inputs = mixer.pipeline(scope, &render_edl, chunk_sec, cancel);
+        let (mut head, mut head_sec) = (Vec::new(), 0.0f64);
         let rendered = (|| -> Result<()> {
             while cur < total_sec {
                 if cancel.load(Ordering::Relaxed) {
@@ -719,14 +832,27 @@ where
                 }
 
                 let win = (total_sec - cur).min(chunk_sec);
-                let frames = if let (Some(plan), Some((tail, head))) = (&plan, &mut loop_sources) {
+                let frames = if let Some(plan) = &plan {
                     let rate = f64::from(opts.sample_rate);
-                    plan.render((cur * rate).round() as u64, (win * rate).round() as usize,
+                    let first_frame = (cur * rate).round() as u64;
+                    if first_frame >= plan.tail + plan.overlap {
+                        loop_tail = None;
+                    }
+                    plan.render(first_frame, (win * rate).round() as usize,
                         util::db_to_lin(edl.true_peak_max_dbtp - 0.25),
-                        |first, frames| tail.read(&render_edl, cal_gain, first, frames),
-                        |first, frames| head.read(&render_edl, cal_gain, first, frames))?
+                        |first, frames| loop_tail.as_mut().ok_or_else(|| anyhow!("a cauda do loop já terminou"))?
+                            .read(&render_edl, cal_gain, first, frames),
+                        // Pedidos em sequência desde o quadro 0; os blocos do mixer têm outro alinhamento.
+                        |_, frames| {
+                            while head.len() < frames {
+                                let step = (total_sec - head_sec).min(chunk_sec);
+                                head.extend(mixer.streamed(&render_edl, head_sec, step, cal_gain, false, &inputs)?);
+                                head_sec += step;
+                            }
+                            Ok(head.drain(..frames).collect())
+                        })?
                 } else {
-                    mixer.streamed(&render_edl, cur, win, cal_gain,&inputs)?
+                    mixer.streamed(&render_edl, cur, win, cal_gain, true, &inputs)?
                 };
                 // A thread de gravação só fecha o canal se falhou; o erro dela vem abaixo.
                 if tx.send(frames).is_err() {
@@ -789,7 +915,7 @@ where
         stage:"measurement".into(), percent:98., speed_x:0., eta_sec:total_sec/285.,
         message:"Medindo os arquivos finais".into(),
     });
-    let readings=std::thread::scope(|scope| {
+    let mut readings=std::thread::scope(|scope| {
         let workers:Vec<_>=files.iter().map(|file|scope.spawn(move || meter::measure(file,cancel))).collect();
         let clock=std::time::Instant::now();
         while workers.iter().any(|w|!w.is_finished()){
@@ -800,6 +926,27 @@ where
         }
         workers.into_iter().map(|worker|worker.join().map_err(|_|anyhow!("Falha no medidor"))?).collect::<Result<Vec<_>>>()
     })?;
+    let mut warnings = Vec::new();
+    for (file, reading) in files.iter_mut().zip(&mut readings) {
+        let limit = edl.true_peak_max_dbtp + PEAK_TOLERANCE_DB;
+        let mut failure = None;
+        if reading.true_peak_dbtp > limit && file.format != "wav" {
+            on_progress(ExportProgress {
+                stage: "measurement".into(), percent: 99., speed_x: 0., eta_sec: total_sec / 100.,
+                message: format!("Ajustando o pico do {}", file.format.to_uppercase()),
+            });
+            match contain_peak(file, reading, edl.true_peak_max_dbtp, cancel) {
+                Ok(()) => {}
+                Err(error) if cancel.load(Ordering::Relaxed) => return Err(error),
+                Err(error) => failure = Some(error),
+            }
+        }
+        if reading.true_peak_dbtp > limit {
+            let reason = failure.map(|error| format!(" O ajuste automático falhou: {error}")).unwrap_or_default();
+            warnings.push(format!("{} com pico de {:.2} dBTP, acima do teto de {:.1}.{reason}",
+                file.format.to_uppercase(), reading.true_peak_dbtp, edl.true_peak_max_dbtp));
+        }
+    }
     let reference=readings.iter().max_by(|a,b|a.true_peak_dbtp.total_cmp(&b.true_peak_dbtp)).ok_or_else(||anyhow!("Nenhum arquivo para medir"))?;
     let chapters_text = if let Some(plan) = &plan {
         for marker in &mut render_edl.chapter_markers {
@@ -832,6 +979,8 @@ where
         elapsed_sec: (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0,
         chapters_txt_path,
         chapters_text: Some(chapters_text),
+        warnings,
+        fingerprint,
     })
 }
 
@@ -844,8 +993,8 @@ mod tests {
     fn aac_export_streams_stereo_and_decodes() {
         let Some(ffmpeg) = util::find_ffmpeg() else { return; };
         let path = std::env::temp_dir().join(format!("audion_aac_test_{}.m4a", std::process::id()));
-        let mut export = CompressedExport::start(&ffmpeg, path.clone(), "m4a", 48000, "Chuva", None).unwrap();
-        let frames: Vec<f32> = (0..48000).flat_map(|i| {
+        let mut export = CompressedExport::start(&ffmpeg, path.clone(), "m4a", 48000, "Chuva", None, -1.0).unwrap();
+        let frames: Vec<[f32; 2]> = (0..48000).map(|i| {
             let angle = i as f32 * std::f32::consts::TAU / 48000.0;
             [(997.0 * angle).sin() * 0.24, (673.0 * angle).cos() * 0.19]
         }).collect();
@@ -859,6 +1008,251 @@ mod tests {
         assert!((23990..=24010).contains(&decoded.len()));
         assert!(decoded.iter().any(|frame| (frame[0] - frame[1]).abs() > 0.1));
         let _ = std::fs::remove_file(path);
+    }
+
+    fn wavs_in(dir: &Path) -> Vec<String> {
+        walkdir::WalkDir::new(dir).into_iter().flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".wav") || name.ends_with(".part")).collect()
+    }
+
+    /// Exporta 60 s de `sound` nos três formatos e devolve as medições finais.
+    fn export_all(name: &str, target_lufs: f64, sound: &[[f32; 2]]) -> Option<ExportDone> {
+        util::find_ffmpeg()?;
+        let dir = crate::uniqueness::tests::tempfile_dir(name);
+        let vault = dir.join("acervo");
+        write_standard_wav16(&vault.join("chuva/rain.wav"), 48000, sound, 1).unwrap();
+        let roots = [vault.to_string_lossy().into_owned()];
+        let db = dir.join("catalog.sqlite");
+        crate::catalog::scan_vault(&db, &roots, |_| {}).unwrap();
+        let clip: String = rusqlite::Connection::open(&db).unwrap()
+            .query_row("SELECT clip_id FROM vfx_files", [], |row| row.get(0)).unwrap();
+        let mut edl = crate::uniqueness::tests::make_edl(name, &clip, 0.0, 60.0);
+        edl.total_duration_sec = 60;
+        edl.target_lufs = target_lufs;
+        let opts = ExportOptions { wav: true, mp3: true, m4a: true, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None };
+        let done = export_project(&edl, "Título", name, None, &db, &roots, &dir.join("saida"), &opts, &AtomicBool::new(false), |_| {}).unwrap();
+        println!("{name}: {:?} {:?}", done.readings, done.warnings);
+        assert_eq!(done.readings.len(), 3);
+        let _ = std::fs::remove_dir_all(dir);
+        Some(done)
+    }
+
+    fn noise(seconds: u32) -> Vec<[f32; 2]> {
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(9);
+        // Ruído escurecido, como a chuva: ruído branco perde volume no corte de 20 kHz do MP3.
+        let mut low = [0.0f32; 2];
+        (0..48000 * seconds).map(|_| {
+            low = low.map(|v| v + 0.25 * (rng.gen_range(-0.4f32..0.4) - v));
+            low
+        }).collect()
+    }
+
+    /// Pior caso para a proporção: uma camada só, sem MP3. Um vídeo real mistura várias.
+    #[test]
+    fn fingerprint_costs_under_one_percent_of_the_export() {
+        let dir = crate::uniqueness::tests::tempfile_dir("custo");
+        let vault = dir.join("acervo");
+        let sound = noise(60);
+        write_standard_wav16(&vault.join("chuva/rain.wav"), 48000, &sound, 1).unwrap();
+        let roots = [vault.to_string_lossy().into_owned()];
+        let db = dir.join("catalog.sqlite");
+        crate::catalog::scan_vault(&db, &roots, |_| {}).unwrap();
+        let clip: String = rusqlite::Connection::open(&db).unwrap()
+            .query_row("SELECT clip_id FROM vfx_files", [], |row| row.get(0)).unwrap();
+        let mut edl = crate::uniqueness::tests::make_edl("custo", &clip, 0.0, 60.0);
+        edl.total_duration_sec = 1200;
+        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None };
+        let done = export_project(&edl, "Custo", "custo", None, &db, &roots, &dir.join("saida"), &opts, &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!(done.fingerprint.len(), 40 * 36);
+        let clock = std::time::Instant::now();
+        let mut maker = crate::fingerprint::Fingerprinter::new(48000);
+        for _ in 0..20 { sound.chunks(96000).for_each(|part| maker.push(part)); }
+        assert_eq!(maker.finish().len(), done.fingerprint.len());
+        let cost = clock.elapsed().as_secs_f64() / done.elapsed_sec;
+        println!("impressão digital: {:.3}% de {} s", cost * 100.0, done.elapsed_sec);
+        assert!(cost < 0.01, "{cost}");
+
+        // O relatório mostra o vídeo exportado mais parecido.
+        let bundle = dir.join("projeto");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(bundle.join("edl.json"), serde_json::to_vec(&edl).unwrap()).unwrap();
+        std::fs::write(bundle.join("report.json"), r#"{"summary_md":"","layers_breakdown":[],"qa_badge":null,"audition_bookmarks":[]}"#).unwrap();
+        let twin = crate::uniqueness::tests::make_edl("gemeo", &clip, 0.0, 60.0);
+        crate::uniqueness::record_publication(&db, "Vídeo gêmeo", &twin, "canal").unwrap();
+        crate::uniqueness::set_acoustic_fingerprint(&db, "gemeo", &done.fingerprint).unwrap();
+        assert!(crate::project::record_export_measurement(&bundle, &edl, &done, &db, &roots).unwrap());
+        let report = std::fs::read_to_string(bundle.join("report.md")).unwrap();
+        assert!(report.contains("Similaridade acústica final: 100.0% (vs Vídeo gêmeo)"), "{report}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn calm_audio_keeps_its_loudness_in_every_format() {
+        let Some(done) = export_all("calmo", -19.5, &noise(60)) else { return };
+        for r in &done.readings {
+            assert!((r.integrated_lufs + 19.5).abs() <= 0.2 && r.true_peak_dbtp < -6.0, "{r:?}");
+        }
+        assert!(done.warnings.is_empty());
+    }
+
+    #[test]
+    fn loud_thunder_stays_under_the_ceiling_in_every_format() {
+        let mut sound = noise(60);
+        for clap in (0..12).map(|i| (3 + i * 4) * 48000) {
+            for (i, frame) in sound[clap..clap + 48000].iter_mut().enumerate() {
+                let decay = (-(i as f32) / 9000.0).exp();
+                *frame = frame.map(|v| (v * (1.0 + 30.0 * decay) + 0.6 * decay * (i as f32 * 0.011).sin()).clamp(-0.99, 0.99));
+            }
+        }
+        let Some(done) = export_all("trovao", -15.5, &sound) else { return };
+        for r in &done.readings {
+            assert!((-3.0..=-1.0).contains(&r.true_peak_dbtp), "{r:?}");
+        }
+        assert!(done.warnings.is_empty());
+    }
+
+    /// Ruído branco cortado: o pior caso para o AAC, que passa muito do pico original.
+    #[test]
+    fn harsh_audio_is_brought_under_the_ceiling() {
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(3);
+        let sound: Vec<[f32; 2]> = (0..48000 * 60).map(|i| {
+            let gain = if i / 24000 % 8 == 5 { 6.0 } else { 0.2 };
+            [(); 2].map(|_| (gain * rng.gen_range(-1.0f32..1.0)).clamp(-0.99, 0.99))
+        }).collect();
+        let Some(done) = export_all("aspero", -15.5, &sound) else { return };
+        assert!(done.warnings.is_empty() && done.readings.iter().all(|r| r.true_peak_dbtp <= -1.0), "{:?}", done.readings);
+    }
+
+    #[test]
+    fn lowering_a_compressed_file_keeps_length_title_and_cover() {
+        let Some(ffmpeg) = util::find_ffmpeg() else { return };
+        let dir = crate::uniqueness::tests::tempfile_dir("ajuste");
+        let cover = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/public/bruma.png");
+        for format in ["mp3", "m4a"] {
+            let path = dir.join(format!("a.{format}"));
+            let mut export = CompressedExport::start(&ffmpeg, path.clone(), format, 48000, "Chuva", Some(&cover), -1.0).unwrap();
+            let mut sound = vec![[0.0; 2]; 48000];
+            for (i, frame) in sound[24000..].iter_mut().enumerate() { *frame = [(i as f32 * 0.13).sin() * 0.5; 2]; }
+            export.write(&sound).unwrap();
+            let mut file = export.finish().unwrap();
+            let read = || crate::decode::decode_window_stereo(&path, 0.0, 2.0, 48000).unwrap();
+            let onset = |audio: &[[f32; 2]]| audio.iter().position(|f| f[0].abs() > 0.05).unwrap() as i64;
+            let probe = || {
+                let out = Command::new(&ffmpeg).args(["-hide_banner", "-i"]).arg(&path).output().unwrap();
+                String::from_utf8_lossy(&out.stderr).into_owned()
+            };
+            let cancel = AtomicBool::new(false);
+            let before = (read(), meter::measure(&file, &cancel).unwrap());
+            let ceiling = before.1.true_peak_dbtp - 1.0;
+            let mut reading = before.1.clone();
+            contain_peak(&mut file, &mut reading, ceiling, &cancel).unwrap();
+            let after = (read(), meter::measure(&file, &cancel).unwrap());
+            assert_eq!(after.1.true_peak_dbtp, reading.true_peak_dbtp);
+            assert!((ceiling - 0.6..=ceiling + 0.05).contains(&reading.true_peak_dbtp), "{format} {:?} {reading:?}", before.1);
+            assert!((onset(&before.0) - onset(&after.0)).abs() < 60, "{format}: {} -> {}", onset(&before.0), onset(&after.0));
+            assert!((before.0.len() as i64 - after.0.len() as i64).abs() <= 2304, "{format}: {} -> {}", before.0.len(), after.0.len());
+            let info = probe();
+            assert!(info.contains("Chuva") && info.contains("attached pic"), "{info}");
+            assert_eq!(file.size_bytes, std::fs::metadata(&path).unwrap().len());
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Tons lisos: qualquer estalo aparece como um salto entre amostras vizinhas.
+    #[test]
+    fn loop_export_is_seamless_and_uses_the_parallel_pipeline() {
+        let dir = crate::uniqueness::tests::tempfile_dir("loop");
+        let vault = dir.join("acervo");
+        let tone: Vec<[f32; 2]> = (0..48000 * 60).map(|i| {
+            let t = i as f32 / 48000.0 * std::f32::consts::TAU;
+            [(t * 110.0).sin() * 0.1, (t * 165.0).sin() * 0.1]
+        }).collect();
+        write_standard_wav16(&vault.join("chuva/rain.wav"), 48000, &tone, 1).unwrap();
+        let roots = [vault.to_string_lossy().into_owned()];
+        let db = dir.join("catalog.sqlite");
+        crate::catalog::scan_vault(&db, &roots, |_| {}).unwrap();
+        let clip: String = rusqlite::Connection::open(&db).unwrap()
+            .query_row("SELECT clip_id FROM vfx_files", [], |row| row.get(0)).unwrap();
+        let mut edl = crate::uniqueness::tests::make_edl("loop", &clip, 0.0, 60.0);
+        edl.total_duration_sec = 600;
+        for id in ["trk_b", "trk_c"] {
+            edl.tracks.push(crate::uniqueness::tests::make_track(id, TrackRole::SecondaryTexture, &clip, 0.0, 60.0));
+        }
+        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: Some(180) };
+        let done = export_project(&edl, "Loop", "loop", None, &db, &roots, &dir.join("saida"), &opts, &AtomicBool::new(false), |_| {}).unwrap();
+        println!("loop: {} s", done.elapsed_sec);
+        assert_eq!(crate::mixer::PIPELINED.get(), 1, "o início do vídeo precisa sair pelo processamento paralelo");
+        // PCM de 24 bits no fim do arquivo, depois do cabeçalho RF64.
+        let bytes = std::fs::read(&done.files[0].path).unwrap();
+        let header = bytes.len() - 600 * 48000 * 6;
+        assert!(header < 4096);
+        let sample = |b: &[u8]| i32::from_le_bytes([0, b[0], b[1], b[2]]) as f32 / 2147483648.0;
+        let audio: Vec<[f32; 2]> = bytes[header..].chunks_exact(6).map(|f| [sample(&f[..3]), sample(&f[3..])]).collect();
+        let step = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs().max((a[1] - b[1]).abs());
+        let biggest = |part: &[[f32; 2]]| part.windows(2).map(|w| step(w[0], w[1])).fold(0.0, f32::max);
+        let usual = biggest(&audio[300 * 48000..360 * 48000]);
+        assert!(usual > 0.0005, "o áudio de teste ficou mudo: {usual}");
+        // A volta do fim para o começo e a emenda da cauda com o início. Na emenda, dois tons em
+        // fase somam até 1,41 vez; um estalo daria um salto várias vezes maior.
+        let wrap = step(audio[audio.len() - 1], audio[0]);
+        let splice = biggest(&audio[179 * 48000..184 * 48000]);
+        assert!(wrap <= usual * 1.2 && splice <= usual * 1.7, "comum {usual}, volta {wrap}, emenda {splice}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cancelled_export_leaves_no_wav_behind() {
+        let dir = crate::uniqueness::tests::tempfile_dir("cancelar");
+        let vault = dir.join("acervo");
+        let noise: Vec<[f32; 2]> = (0..48000 * 30u32)
+            .map(|i| { let v = (i.wrapping_mul(2654435761) >> 16) as f32 / 65536.0 - 0.5; [v * 0.3, v * 0.2] }).collect();
+        write_standard_wav16(&vault.join("chuva/rain.wav"), 48000, &noise, 1).unwrap();
+        let roots = [vault.to_string_lossy().into_owned()];
+        let db = dir.join("catalog.sqlite");
+        crate::catalog::scan_vault(&db, &roots, |_| {}).unwrap();
+        let clip: String = rusqlite::Connection::open(&db).unwrap()
+            .query_row("SELECT clip_id FROM vfx_files", [], |row| row.get(0)).unwrap();
+        let mut edl = crate::uniqueness::tests::make_edl("cancelado", &clip, 0.0, 30.0);
+        edl.total_duration_sec = 1800;
+        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None };
+        let out = dir.join("saida");
+        let cancel = AtomicBool::new(false);
+        let during = std::cell::RefCell::new(Vec::new());
+        let error = export_project(&edl, "Cancelado", "cancelado", None, &db, &roots, &out, &opts, &cancel, |p| {
+            if p.stage == "dual-sink" && !cancel.swap(true, Ordering::Relaxed) {
+                assert!(p.percent < 96.0, "o cancelamento precisa cair no meio da renderização");
+                *during.borrow_mut() = wavs_in(&out);
+            }
+        }).err().expect("a exportação deveria ser cancelada");
+        assert!(error.to_string().contains("cancelada"), "{error:#}");
+        assert_eq!(*during.borrow(), ["cancelado_master.wav.part"]);
+        assert!(wavs_in(&out).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unfinished_wav_never_replaces_the_previous_one() {
+        let dir = crate::uniqueness::tests::tempfile_dir("wav-parcial");
+        let path = dir.join("a.wav");
+        let write = |frames: usize| {
+            let mut wav = WavRf64Writer::create(&path, 48000, 16, 1).unwrap();
+            wav.write_frames(&vec![[0.1, 0.1]; frames]).unwrap();
+            wav
+        };
+        assert_eq!(write(1000).finalize().unwrap(), std::fs::metadata(&path).unwrap().len());
+        let before = std::fs::read(&path).unwrap();
+        drop(write(500));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(wavs_in(&dir), ["a.wav"]);
+        write(2000).finalize().unwrap();
+        assert!(std::fs::metadata(&path).unwrap().len() > before.len() as u64);
+        assert!(WavRf64Writer::create(&dir.join("b.wav"), 48000, 12, 1).is_err());
+        assert_eq!(wavs_in(&dir), ["a.wav"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -881,7 +1275,7 @@ mod tests {
                 gain_db: 0.0,
                 pan: 0.0,
                 mute: None,
-                solo: None,
+                solo: None, meander: None,
                 dsp_chain: None,
                 segments: vec![Segment {
                     home_window_sec: None, stereo_width: None,
@@ -910,7 +1304,7 @@ mod tests {
                 ChapterMarker { time_sec: 12.0, label: "Início".into(), highlight_audition: true },
                 ChapterMarker { time_sec: 14400.0, label: "4h Tempestade".into(), highlight_audition: true },
             ],
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,

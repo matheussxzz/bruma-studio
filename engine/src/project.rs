@@ -160,6 +160,9 @@ pub struct ExportMeasurement {
     pub measured_at: String,
     pub engine_version: String,
     pub files: Vec<String>,
+    /// % de semelhança acústica com o áudio exportado mais parecido, e o título dele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acoustic_match: Option<(f64, String)>,
 }
 
 const EXPORT_LINE_PREFIX: &str = "- **Exportação medida:**";
@@ -220,6 +223,8 @@ pub fn record_export_measurement(bundle: &Path, edl: &Edl, done: &render::Export
         measured_at: util::now_iso(),
         engine_version: crate::VERSION.to_string(),
         files: done.files.iter().map(|file| file.path.clone()).collect(),
+        acoustic_match: crate::uniqueness::closest_acoustic(db, &edl.project_id, &done.fingerprint)
+            .unwrap_or_default().map(|(similarity, title)| (similarity * 100.0, title)),
     });
     // A sessão pode ter sido editada enquanto o Encoder media a saída.
     let latest: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json"))?)?;
@@ -1149,6 +1154,32 @@ pub fn list_projects(paths: &AppPaths) -> Result<Vec<ProjectInfo>> {
     Ok(list)
 }
 
+/// Refaz o histórico do Auditor com os projetos do disco que não estão nele e devolve quantos
+/// entraram. Vale a timeline salva: o que foi editado depois de exportar entra como está hoje.
+pub fn rebuild_history_from_projects(paths: &AppPaths) -> Result<usize> {
+    let conn = catalog::init_db(&paths.catalog_db)?;
+    uniqueness::init_tables(&conn)?;
+    let mut added = 0;
+    for info in list_projects(paths)? {
+        let known: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM projects_history WHERE project_id = ?1)", [&info.project_id], |r| r.get(0))?;
+        let Some(edl) = std::fs::read(Path::new(&info.bundle_path).join("edl.json")).ok()
+            .and_then(|raw| serde_json::from_slice::<Edl>(&raw).ok())
+            .filter(|edl| !known && edl.project_id == info.project_id) else { continue };
+        uniqueness::record_project_edl(&paths.catalog_db, &info.title, &edl)?;
+        if let Some(brief) = &edl.creative_brief {
+            creative::record_brief(&paths.catalog_db, &info.project_id, &info.title, brief)?;
+        }
+        // A data original mantém a ordem dos vídeos para o descanso por canal.
+        for table in ["projects_history", "creative_history"] {
+            conn.execute(&format!("UPDATE {table} SET created_at = ?2 WHERE project_id = ?1"), [&info.project_id, &info.created_at])?;
+        }
+        uniqueness::classify_projects(&conn, Some(&info.project_id))?;
+        added += 1;
+    }
+    uniqueness::protect(&conn)?;
+    Ok(added)
+}
+
 /// Dados da lista Recente: (tem áudio, bytes no disco, última alteração em ms).
 pub fn listing_stats(bundle: &Path) -> (bool, u64, u64) {
     let mut size = 0;
@@ -1205,6 +1236,16 @@ pub fn create_variation_bundle(paths: &AppPaths, source: &Path) -> Result<Projec
     info.variation_number = Some(number);
     util::atomic_write(&bundle.join("manifest.json"), &serde_json::to_vec_pretty(&info)?)?;
     Ok(info)
+}
+
+/// As outras versões do mesmo vídeo (a origem e as variações dela).
+pub fn variation_family(paths: &AppPaths, project_id: &str) -> std::collections::HashSet<String> {
+    let projects: Vec<ProjectInfo> = std::fs::read_dir(&paths.projects_dir).into_iter().flatten().flatten()
+        .filter_map(|entry| project_info_at(&entry.path()).ok()).collect();
+    let group = |info: &ProjectInfo| info.variation_group.clone().unwrap_or_else(|| info.project_id.clone());
+    let Some(mine) = projects.iter().find(|info| info.project_id == project_id).map(group) else { return Default::default() };
+    projects.iter().filter(|info| info.project_id != project_id && group(info) == mine)
+        .map(|info| info.project_id.clone()).collect()
 }
 
 pub fn count_history(bundle: &Path) -> usize {
@@ -1499,7 +1540,7 @@ pub(crate) fn recording_matches_exclusion(category: &str, filename: &str, tags: 
     false
 }
 
-fn pick_ranked_clips(
+pub(crate) fn pick_ranked_clips(
     pool: &[CatalogEntry],
     used: &HashSet<String>,
     excluded: &[String],
@@ -1725,7 +1766,7 @@ fn build_transparent_dsp(
         }
     }
     if let Some(ana) = clip_ana {
-        if ana.band_air_db > -7.5 && !is_thunder {
+        if ana.band_air_db > HISS_AIR_DB && !is_thunder {
             anti_hiss_air_shelf_db = Some(-1.8);
             eq_enabled = true;
         }
@@ -2166,8 +2207,6 @@ where
 
 /// Máximo de "takes" que o Auditor de Originalidade pode pedir ao Diretor.
 const MAX_ORIGINALITY_RETAKES: u32 = 5;
-/// Acima deste % de áudio-fonte repetido de um mesmo vídeo anterior, o Auditor pede outro take.
-const SOURCE_REUSE_LIMIT_PCT: f64 = 25.0;
 
 /// Troca a seed do projeto e descarta a direção de IA anterior (ela valia para a seed antiga).
 pub fn reseed_project(bundle: &Path) -> Result<u64> {
@@ -2189,8 +2228,16 @@ pub fn run_team<F>(paths: &AppPaths, roots: &[String], bundle: &Path, on_update:
 where
     F: Fn(),
 {
+    run_team_avoiding(paths, roots, bundle, &[], on_update)
+}
+
+/// `run_team` deixando as gravações de `avoid` para o fim da fila de escolha.
+pub fn run_team_avoiding<F>(paths: &AppPaths, roots: &[String], bundle: &Path, avoid: &[String], on_update: F) -> Result<ProjectState>
+where
+    F: Fn(),
+{
     let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &[])))
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, avoid)))
 }
 
 /// Gera uma variação inédita: troca a seed do projeto e roda a equipe de novo.
@@ -2255,11 +2302,13 @@ where
         .map(normalize_intensity)
         .unwrap_or_else(|| "equilibrada".into());
     let mut profile = build_sensation_profile(&sensation, &intensity);
-    let mut digest = creative::review_history(&paths.catalog_db, Some(&info.project_id), 40)?;
+    let mut digest = crate::memory::channel_history(paths, &info.project_id)?;
+    let originality_rules = crate::memory::originality_rules(paths)?;
     crate::memory::enrich(paths,&info.project_id,&mut digest.clip_usage)?;
+    digest.apply_channel_cooldown();
     // Gravações que reprovaram os takes anteriores vão para o fim de todas as filas.
     for id in avoid {
-        *digest.clip_usage.entry(id.clone()).or_default() += 100;
+        *digest.clip_usage.entry(id.clone()).or_default() += creative::REJECTED_USAGE;
         *digest.clip_weight.entry(id.clone()).or_default() += narrative::REJECTED_WEIGHT;
     }
     // Uma nova versão já procura outras fontes no primeiro passe.
@@ -2464,7 +2513,8 @@ where
     };
     if base_clips.is_empty() {
         return Err(anyhow!(
-            "Nenhum áudio compatível encontrado no acervo VFX. Clique em Reindexar primeiro."
+            "Nenhum áudio compatível encontrado no acervo: falta pelo menos 1 gravação de chuva{} com 10 segundos ou mais. Adicione à pasta do acervo e clique em Reindexar.",
+            surface.map_or(String::new(), |surface| format!(" em {}", surface.id))
         ));
     }
     for c in &base_clips {
@@ -2769,7 +2819,7 @@ where
         gain_db: brief.base_gain_db,
         pan: brief.base_pan,
         mute: Some(false),
-        solo: Some(false),
+        solo: Some(false), meander: None,
         dsp_chain: Some(build_transparent_dsp(
             &plan,
             &profile,
@@ -2800,7 +2850,7 @@ where
             gain_db: gain,
             pan,
             mute: Some(false),
-            solo: Some(false),
+            solo: Some(false), meander: None,
             dsp_chain: Some(build_transparent_dsp(
                 &plan, &profile, analyses.get(&clip.clip_id), primary_ana.as_ref(), true, false, false,
             )),
@@ -2839,7 +2889,7 @@ where
             gain_db: (brief.heavy_gain_db + profile.secondary_gain_offset_db).clamp(-16.0, 2.0),
             pan: brief.heavy_pan,
             mute: Some(false),
-            solo: Some(false),
+            solo: Some(false), meander: None,
             dsp_chain: Some(build_transparent_dsp(
                 &plan,
                 &profile,
@@ -2896,7 +2946,7 @@ where
                 .clamp(-18.0, 2.0),
             pan: brief.nature_pan,
             mute: Some(false),
-            solo: Some(false),
+            solo: Some(false), meander: None,
             dsp_chain: Some(build_transparent_dsp(
                 &plan,
                 &profile,
@@ -2935,7 +2985,7 @@ where
             gain_db: (brief.wind_gain_db + profile.secondary_gain_offset_db * 0.6).clamp(-18.0, 2.0),
             pan: brief.wind_pan,
             mute: Some(false),
-            solo: Some(false),
+            solo: Some(false), meander: None,
             dsp_chain: Some(build_transparent_dsp(
                 &plan,
                 &profile,
@@ -3017,7 +3067,7 @@ where
                 gain_db: (brief.thunder_gain_db + profile.thunder_gain_offset_db.max(-9.0)).clamp(-18.0, 2.0),
                 pan: 0.0,
                 mute: Some(false),
-                solo: Some(false),
+                solo: Some(false), meander: None,
                 dsp_chain: Some(build_transparent_dsp(
                     &plan,
                     &profile,
@@ -3082,7 +3132,9 @@ where
         sensation: Some(sensation.clone()),
         tracks,
         chapter_markers: markers.clone(),
-        headphone_binaural: None,
+        headphone_binaural: None, headphone_bs2b: None, binaural_sleep: None,
+        // Sono profundo ganha uma cama marrom quase inaudível, que cobre as pequenas variações.
+        acoustic_bed: (sensation == "dormir_profundo").then_some(edl::AcousticBed { kind: edl::BedKind::Brown, level_db: -28.0 }),
         creative_brief: Some(brief.clone()),
         master_automation: None,
         bass_mono_hz: None,
@@ -3173,11 +3225,20 @@ where
 
     // v4 — Movimento lento (drift espectral de 10–40 min)
     studio::apply_slow_drift(&mut edl, &brief);
+    studio::soften_thunder(&mut edl);
+    // Cada ato leva o ouvinte a um lugar: a janela, a largura e a distância acompanham.
+    let moved = narrative::apply_scene(&mut edl, &format!("{}\n{}", info.title, info.description.as_deref().unwrap_or("")), excluded);
+    if moved > 0 {
+        emit("espacializador", "spatial", format!("Espaço ligado à narrativa em {moved} ato(s): janela, largura e distância."), 52.5);
+    }
+    studio::apply_micro_pitch(&mut edl.tracks, edl.uniqueness_seed, &digest.channel_id);
+    crate::memory::apply_template(&mut edl, &crate::memory::channel_template(paths, &digest.channel_id)?)
+        .context("O modelo de som do canal está inválido. Salve o canal de novo em Inteligência > Canais.")?;
 
     edl::validate_edl(&mut edl, Some(&paths.catalog_db))?;
 
     // v4 — Auditor de Originalidade: se repetir demais um vídeo anterior, devolve ao Diretor.
-    let originality = creative::audit_originality(&paths.catalog_db, &edl, &digest, SOURCE_REUSE_LIMIT_PCT)?;
+    let originality = creative::audit_originality(&paths.catalog_db, &edl, &digest, &originality_rules)?;
     if !originality.approved && variation < MAX_ORIGINALITY_RETAKES {
         crate::composition::check()?;
         emit(
@@ -3193,9 +3254,21 @@ where
         let avoid: Vec<String> = avoid.iter().cloned().chain(originality.repeated_clips).collect();
         return run_team_attempt(paths, roots, bundle, on_update, variation + 1, &avoid);
     }
-    anyhow::ensure!(originality.approved,
-        "Não encontrei um arranjo com reuso aceitável após {} tentativas. {} Confira as gravações protegidas ou amplie o acervo compatível.",
-        variation + 1, originality.notes.join(" "));
+    if !originality.approved {
+        let rejected: Vec<String> = avoid.iter().cloned().chain(originality.repeated_clips).collect();
+        let missing = creative::missing_recordings(&paths.catalog_db, &rejected, &digest)?;
+        let total: usize = missing.iter().map(|(_, count)| count).sum();
+        let advice = if total == 0 {
+            "Ainda há gravações livres nessas categorias: gere de novo ou confira as gravações protegidas.".to_owned()
+        } else {
+            format!("Acervo pequeno para esta cena: {} pelo menos {total} {} em {}. Adicione à pasta do acervo, reindexe e gere de novo.",
+                if total == 1 { "falta" } else { "faltam" },
+                if total == 1 { "gravação compatível" } else { "gravações compatíveis" },
+                missing.iter().map(|(category, count)| format!("\"{category}\" ({count})")).collect::<Vec<_>>().join(", "))
+        };
+        anyhow::bail!("Não encontrei um arranjo com reuso aceitável após {} tentativas. {advice} {}",
+            variation + 1, originality.notes.join(" "));
+    }
     crate::composition::check()?;
     emit(
         "auditor_originalidade",
@@ -3209,7 +3282,7 @@ where
 
     // v5.1 — Nivelador: mede o vídeo a cada 15 min e alisa o que fugir do volume típico.
     crate::composition::check()?;
-    let leveling_note = match studio::level_loudness(&mut edl, &paths.catalog_db, roots, Some(&paths.cache_dir)) {
+    let leveling_note = match studio::level_loudness(&mut edl, &paths.catalog_db, roots, Some(&paths.cache_dir), &|_, _| {}) {
         Ok(r) => {
             crate::composition::check()?;
             emit("nivelador", "leveling", r.summary.clone(), 66.0);
@@ -3238,7 +3311,7 @@ where
         "remix_engineer",
         "remix",
         format!(
-            "Remix Voss-McCartney 1/f aperiódico, pitch neutro 1.0, macro-janelas nas clean_zones e proxies Float32 prontos (modo {}).",
+            "Remix Voss-McCartney 1/f aperiódico, micro-afinação sutil, macro-janelas nas clean_zones e proxies Float32 prontos (modo {}).",
             plan.environment_mode
         ),
         76.0,
@@ -3700,7 +3773,7 @@ pub fn place_library_clip(
             let name: String = clip.filename.rsplit_once('.').map_or(clip.filename.as_str(), |(n, _)| n).chars().take(80).collect();
             edl.tracks.push(Track {
                 id: id.clone(), name, role: TrackRole::SecondaryTexture, color_token: Some(ColorToken::NatureSage),
-                gain_db: -12.0, pan: 0.0, mute: Some(false), solo: Some(false), dsp_chain: None,
+                gain_db: -12.0, pan: 0.0, mute: Some(false), solo: Some(false), meander: None, dsp_chain: None,
                 segments: vec![seg.clone()],
             });
             id
@@ -3770,7 +3843,7 @@ pub fn add_requested_layer(
             color_token: Some(kind.as_ref().map_or(ColorToken::NatureSage, |kind| kind.color.clone())),
             gain_db: kind.as_ref().map_or(-12.0, |kind| kind.default_gain_db),
             pan: kind.as_ref().map_or(0.0, |kind| kind.default_pan),
-            mute: Some(false), solo: Some(false), dsp_chain: kind.map(|kind| (kind.dsp)()),
+            mute: Some(false), solo: Some(false), meander: None, dsp_chain: kind.map(|kind| (kind.dsp)()),
             segments: vec![Segment {
                 home_window_sec: None, stereo_width: None,
                 playback_trim: None, segment_id: String::new(), source_clip_id: clip.clip_id.clone(),
@@ -3804,6 +3877,8 @@ pub fn add_requested_layer(
     let jump = track.segments[0].timeline_start_sec;
     let finish = track.segments.iter().map(|s| s.timeline_end_sec).fold(jump, f64::max);
     notes.push(format!("Intervalo de {} a {}", util::fmt_hours_short(jump), util::fmt_hours_short(finish)));
+    studio::apply_micro_pitch(std::slice::from_mut(&mut track), edl.uniqueness_seed,
+        &crate::memory::channel(paths, &edl.project_id)?);
     edl.tracks.push(track);
     edl.cached_calibration_gain = None;
     commit_chat_edit(paths, roots, bundle, state, &old, edl, notes, Some(jump), "diretor_criativo", None)?;
@@ -4453,7 +4528,7 @@ fn apply_single_clause(
                         gain_db: tpl.default_gain_db,
                         pan: tpl.default_pan,
                         mute: Some(false),
-                        solo: Some(false),
+                        solo: Some(false), meander: None,
                         dsp_chain: Some((tpl.dsp)()),
                         segments: vec![new_seg],
                     };
@@ -5246,9 +5321,14 @@ fn agent_chat(bundle: &Path, role: &str, stage: &str, message: String) -> Result
 
 /// Executa UM agente do estúdio sobre o projeto ativo e devolve o que ele fez.
 pub fn run_studio_agent(paths: &AppPaths, roots: &[String], bundle: &Path, role: &str) -> Result<String> {
+    run_studio_agent_reporting(paths, roots, bundle, role, &|_, _| {})
+}
+
+/// `run_studio_agent` avisando o andamento (feito, total) quando o agente mede o vídeo.
+pub fn run_studio_agent_reporting(paths: &AppPaths, roots: &[String], bundle: &Path, role: &str, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<String> {
     let st = load_project_state(paths, bundle)?;
     let info = st.info.clone();
-    let digest = creative::review_history(&paths.catalog_db, Some(&info.project_id), 40).unwrap_or_default();
+    let digest = crate::memory::channel_history(paths, &info.project_id)?;
 
     if role == "revisor" {
         let mut msg = digest.summary.clone();
@@ -5273,7 +5353,7 @@ pub fn run_studio_agent(paths: &AppPaths, roots: &[String], bundle: &Path, role:
     let mut edl = st.edl.ok_or_else(|| anyhow!("EDL ainda não gerada para este projeto"))?;
 
     if role == "auditor_originalidade" {
-        let rep = creative::audit_originality(&paths.catalog_db, &edl, &digest, SOURCE_REUSE_LIMIT_PCT)?;
+        let rep = creative::audit_originality(&paths.catalog_db, &edl, &digest, &crate::memory::originality_rules(paths)?)?;
         let msg = rep.notes.join(" ");
         agent_chat(bundle, "auditor_originalidade", "originality", msg.clone())?;
         if let Some(mut r) = st.report {
@@ -5336,13 +5416,14 @@ pub fn run_studio_agent(paths: &AppPaths, roots: &[String], bundle: &Path, role:
             }
         }
         "nivelador" => {
-            let r = studio::level_loudness(&mut edl, &paths.catalog_db, roots, Some(&paths.cache_dir))?;
+            let before = edl.clone();
+            let r = studio::level_loudness(&mut edl, &paths.catalog_db, roots, Some(&paths.cache_dir), progress)?;
             if let Ok(mut mixer) = ChunkedMixer::new(&edl, &paths.catalog_db, roots, Some(&paths.cache_dir)).map(ChunkedMixer::for_offline_render) {
                 if let Ok(gain) = render::estimate_calibration_gain(&edl, &mut mixer) {
                     edl.cached_calibration_gain = Some((gain * 10000.0).round() / 10000.0);
                 }
             }
-            r.summary
+            format!("{}\n{}", r.summary, studio::describe_level_changes(&before, &edl))
         }
         "movimento_lento" => {
             brief.drift_depth_db = fresh.drift_depth_db;
@@ -5366,10 +5447,14 @@ pub fn run_studio_agent(paths: &AppPaths, roots: &[String], bundle: &Path, role:
 }
 
 /// Liga/desliga o modo fone (crossfeed binaural) da EDL ativa.
+/// Acima disto (8 kHz para cima em relação ao som todo) a gravação conta como chiada.
+pub(crate) const HISS_AIR_DB: f64 = -7.5;
+
 pub fn set_headphone_mode(bundle: &Path, enabled: bool) -> Result<Edl> {
     let raw = std::fs::read(bundle.join("edl.json"))?;
     let mut edl: Edl = serde_json::from_slice(&raw)?;
     edl.headphone_binaural = if enabled { Some(true) } else { None };
+    edl.headphone_bs2b = edl.headphone_binaural;
     save_edl_versioned(bundle, &edl)?;
     Ok(edl)
 }
@@ -5588,7 +5673,7 @@ mod tests {
         };
         let track = |segments: Vec<Segment>| Track {
             id: "trk_rain_base".into(), name: "Base".into(), role: TrackRole::BaseAmbience,
-            color_token: None, gain_db: 0.0, pan: 0.0, mute: None, solo: None, dsp_chain: None, segments,
+            color_token: None, gain_db: 0.0, pan: 0.0, mute: None, solo: None, meander: None, dsp_chain: None, segments,
         };
         let solo_segs = build(&solo);
         let chain_segs = build(&chain);
@@ -5654,7 +5739,7 @@ mod tests {
         }
         let track = Track {
             id: "trk_rain_base".into(), name: "Base".into(), role: TrackRole::BaseAmbience,
-            color_token: None, gain_db: 0.0, pan: 0.0, mute: None, solo: None, dsp_chain: None, segments,
+            color_token: None, gain_db: 0.0, pan: 0.0, mute: None, solo: None, meander: None, dsp_chain: None, segments,
         };
         assert!((distinct_source_minutes(&track) - 2.0).abs() < 1e-9);
     }
@@ -6297,7 +6382,7 @@ mod tests {
 
         // Modo fone liga/desliga na EDL salva.
         let e = set_headphone_mode(&b2, true).unwrap();
-        assert_eq!(e.headphone_binaural, Some(true));
+        assert_eq!((e.headphone_binaural, e.headphone_bs2b), (Some(true), Some(true)));
 
         // Mixagem com tudo ligado continua finita.
         let mut mixer = ChunkedMixer::new(&e, &paths.catalog_db, &roots, Some(&paths.cache_dir)).unwrap();
@@ -6306,6 +6391,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+
+    #[test]
+    fn history_is_rebuilt_from_saved_projects() {
+        let root = uniqueness::tests::tempfile_dir("reconstruir");
+        let paths = AppPaths::resolve(Some(root.clone())).unwrap();
+        let mut ids = Vec::new();
+        for (title, clip) in [("Exportado", "clip_a"), ("Rascunho", "clip_b")] {
+            let info = create_project(&paths, title, None, None, None, None, 36000, None).unwrap();
+            let mut edl = uniqueness::tests::make_edl(&info.project_id, clip, 10.0, 70.0);
+            edl.tracks.push(uniqueness::tests::make_track("trk_wind", TrackRole::SecondaryTexture, "vento", 0.0, 30.0));
+            std::fs::write(Path::new(&info.bundle_path).join("edl.json"), serde_json::to_vec(&edl).unwrap()).unwrap();
+            crate::memory::bind(&paths, &info.project_id, "main").unwrap();
+            ids.push((info.project_id, info.created_at));
+        }
+        crate::memory::record(&paths, &serde_json::json!({"id":"obra","job":"1","project":ids[0].0,"channel":"main","clips":[]})).unwrap();
+        assert_eq!(rebuild_history_from_projects(&paths).unwrap(), 2);
+        assert_eq!(rebuild_history_from_projects(&paths).unwrap(), 0);
+        let conn = catalog::init_db(&paths.catalog_db).unwrap();
+        for (i, (id, created)) in ids.iter().enumerate() {
+            let row: (String, String, String) = conn.query_row("SELECT created_at, channel_id, publication_status FROM projects_history WHERE project_id = ?1", [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            assert_eq!(row, (created.clone(), "main".into(), if i == 0 { "published" } else { "draft" }.into()));
+            let slices: i64 = conn.query_row("SELECT COUNT(*) FROM used_slices WHERE project_id = ?1 AND channel_id = 'main'", [id], |r| r.get(0)).unwrap();
+            assert_eq!(slices, 2);
+        }
+        drop(conn);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn swapping_repeats_leaves_the_published_recording_out() {
+        let root = std::env::temp_dir().join(format!("audion_swap_{}", std::process::id()));
+        let paths = AppPaths::resolve(Some(root.join("data"))).unwrap();
+        let vault = root.join("vault");
+        for name in ["rain_light.wav", "rain_light_soft.wav", "rain_light_garden.wav"] {
+            write_test_wav(&vault.join("chuva").join(name), 12, 240.0, 0.22);
+        }
+        let roots = vec![vault.to_string_lossy().into_owned()];
+        catalog::scan_vault(&paths.catalog_db, &roots, |_| {}).unwrap();
+        let project = create_project(&paths, "Chuva", Some("Chuva leve sem chuva forte e sem trovões"), Some("foco"), Some("suave"), None, 60, None).unwrap();
+        let edl = run_team(&paths, &roots, Path::new(&project.bundle_path), || {}).unwrap().edl.unwrap();
+        // Outro vídeo publicou a mesma mixagem.
+        let mut twin = edl.clone();
+        twin.project_id = "publicado".into();
+        uniqueness::record_publication(&paths.catalog_db, "Publicado", &twin, "main").unwrap();
+        let rejected = crate::memory::originality_now(&paths, &edl).unwrap();
+        assert!(!rejected.approved && !rejected.repeated_clips.is_empty());
+
+        let variant = create_variation_bundle(&paths, Path::new(&project.bundle_path)).unwrap();
+        let swapped = run_team_avoiding(&paths, &roots, Path::new(&variant.bundle_path), &rejected.repeated_clips, || {}).unwrap().edl.unwrap();
+        assert!(swapped.tracks.iter().flat_map(|t| &t.segments).all(|s| !rejected.repeated_clips.contains(&s.source_clip_id)));
+        assert!(crate::memory::originality_now(&paths, &swapped).unwrap().approved);
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn repeated_single_source_is_not_saved_after_retakes() {
@@ -6321,10 +6460,12 @@ mod tests {
             let result = run_team(&paths, &roots, &bundle, || {});
             (bundle, result)
         };
-        assert!(compose("Primeira chuva").1.is_ok());
+        let first = compose("Primeira chuva").1.unwrap();
+        uniqueness::mark_project_published(&rusqlite::Connection::open(&paths.catalog_db).unwrap(), &first.info.project_id, "main").unwrap();
         let (bundle, result) = compose("Segunda chuva");
         let error = result.err().expect("o take repetido deve ser bloqueado");
         assert!(error.to_string().contains("reuso aceitável"), "{error}");
+        assert!(error.to_string().contains("falta pelo menos 1 gravação compatível em \"chuva\" (1)"), "{error}");
         assert!(!bundle.join("edl.json").exists());
         let _ = std::fs::remove_dir_all(root);
     }

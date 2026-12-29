@@ -349,7 +349,8 @@ const CONCEPTS: &[(&[&str], &[&str], bool)] = &[
 /// pede escorrer e recusa riacho. Depois de "mais/menos ... que" é só comparação: nem
 /// pedido nem recusa.
 fn split_negations(description: &str) -> (String, String) {
-    let text = util::normalize_text(description);
+    // "Nem com clímax" também é recusa: ali o "com" não encerra a negação.
+    let text = util::normalize_text(description).replace("nem com ", "nem ");
     let (mut wanted, mut refused) = (String::new(), String::new());
     for clause in text.split([',', '.', ';', ':', '(', ')']) {
         let (mut negated, mut comparative) = (false, false);
@@ -941,7 +942,7 @@ const LOCAL_BEDS: usize = 5;
 /// Uma camada do mapa local ganha uma gravação a mais a cada tanto (até três).
 const VOICE_SEC: f64 = 2.5 * 3600.0;
 
-struct Act { start: f64, end: f64, near: String, far: String }
+struct Act { start: f64, end: f64, name: String, near: String, far: String }
 
 /// Lê os atos escritos na narrativa ("00:00:00 a 01:20:00 · Nome", "Perto — ...", "Ao fundo — ...").
 fn read_acts(description: &str) -> Vec<Act> {
@@ -953,7 +954,8 @@ fn read_acts(description: &str) -> Vec<Act> {
             let rest = words.next().unwrap_or("");
             // "· Nome do ato" é só o nome; sem o ponto médio, o texto do ato vem na mesma linha.
             let near = if rest.starts_with('·') { String::new() } else { rest.to_owned() };
-            acts.push(Act { start, end, near, far: String::new() });
+            let name = if near.is_empty() { rest.trim_start_matches(['·', ' ']).to_owned() } else { String::new() };
+            acts.push(Act { start, end, name, near, far: String::new() });
         } else if line.starts_with("NOTAS DE") || line.starts_with("Pedidos extras") {
             break;
         } else if let Some(act) = acts.last_mut() {
@@ -974,6 +976,85 @@ fn lean_of(sentence: &str) -> f64 {
     let grows = ["cresce", "aument", "ganha", "encorpa", "mais chei", "mais fort", "preench", "domina", "mais aud"].iter().any(|word| text.contains(word));
     let fades = ["diminu", "enfraque", "recua", "mais frac", "mais baix", "perde", "rarei", "mais espac", "some", "afina", "mais discret"].iter().any(|word| text.contains(word));
     match (grows, fades) { (true, false) => 2.0, (false, true) => -3.0, _ => 0.0 }
+}
+
+/// Sons que nascem dentro do abrigo: a janela fechada não os abafa.
+const INDOOR_SOUNDS: &[&str] = &["lareira", "fogueira", "fogo", "fogao", "fireplace", "brasa", "vela", "chaleira", "relogio", "ronronar"];
+
+/// `(abrigo, abertura ou clímax, calmaria final)` pelo que o texto do ato pede. A calmaria vale
+/// pelo nome do ato ou no último: no meio, quem "se dissipa" costuma ser um trovão ou o vento.
+fn act_mood(act: &Act, last: bool) -> (bool, bool, bool) {
+    let (text, _) = split_negations(&format!("{}. {} {}", act.name, act.near, act.far));
+    let any = |words: &[&str]| matches_keywords(&text, words);
+    let ending = if last { text.clone() } else { split_negations(&act.name).0 };
+    (
+        any(&["de dentro", "dentro do", "dentro da", "dentro de", "la dentro", "aqui dentro", "cabana", "chale", "quarto", "abrigo", "abrigado", "abrigada", "interior", "barraca",
+            "janela fechada", "janelas fechadas", "porta fechada", "fecha a janela", "fecha a porta"]),
+        any(&["climax", "apice", "auge", "exterior", "ar livre", "ceu aberto", "campo aberto",
+            "janela aberta", "abre a janela", "abre a porta", "sai da cabana", "sai do abrigo"]),
+        matches_keywords(&ending, &["dissip*", "dissolve", "calmaria", "se afasta", "se afastam", "afastando", "vai embora", "enfraquec*",
+            "perde forca", "ultimas gotas", "ultimos pingos"]),
+    )
+}
+
+/// Liga janela, largura e distância das camadas contínuas ao lugar de cada ato: abrigo fecha a
+/// janela e estreita, clímax abre e aproxima, calmaria se afasta aos poucos. O abrigo só conta
+/// quando a história entra ou sai dele; se todos os atos são lá dentro, a janela fixa da cena
+/// já cuida disso. Devolve quantos atos mudaram o espaço.
+pub(super) fn apply_scene(edl: &mut edl::Edl, description: &str, excluded: &[String]) -> usize {
+    let mut acts = read_acts(description);
+    acts.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut last = 0.0;
+    acts.retain(|act| { let keep = act.start >= last; if keep { last = act.end; } keep });
+    if acts.is_empty() || acts.len() > 200 { return 0; }
+    let scale = edl.total_duration_sec as f64 / last;
+    let moods: Vec<_> = acts.iter().enumerate().map(|(i, act)| act_mood(act, i + 1 == acts.len())).collect();
+    let sheltered = moods.iter().filter(|mood| mood.0).count();
+    let moves = sheltered < moods.len();
+    let muffle = !excluded.iter().any(|item| item == "abafar");
+    let mut points: Vec<edl::ScenePoint> = Vec::new();
+    let mut changed = 0;
+    for (index, (act, &(shelter, open, calm))) in acts.iter().zip(&moods).enumerate() {
+        let shelter = shelter && moves;
+        changed += usize::from(shelter || open || calm);
+        let (start, end) = (act.start * scale, act.end * scale);
+        let point = |time_sec, distance| edl::ScenePoint {
+            time_sec, distance,
+            occlusion_pct: if shelter && muffle { 22.0 } else { 0.0 },
+            width: 1.0 + if open { 0.12 } else { 0.0 } - if shelter { 0.10 } else { 0.0 },
+        };
+        let near = if open { -0.15 } else { 0.0 };
+        // A mudança acontece no começo do ato, sem pressa.
+        let ramp = if index == 0 { 0.0 } else { ((end - start) * 0.25).min(600.0) };
+        points.push(point(start + ramp, near));
+        points.push(point(end, if calm { 0.25 } else { near }));
+    }
+    if changed == 0 { return 0; }
+    for track in edl.tracks.iter_mut().filter(|track| track.role != edl::TrackRole::EventDrama) {
+        let indoor = matches_keywords(&util::normalize_text(&track.name), INDOOR_SOUNDS);
+        let chain = track.dsp_chain.get_or_insert_with(Default::default);
+        let mut own = points.clone();
+        // Quem já está colado no ouvinte não teria como chegar mais perto no clímax: descansa um
+        // pouco atrás no resto do vídeo.
+        let nearest: f64 = chain.distance_automation.iter().flatten().map(|point| point.distance).reduce(f64::min).unwrap_or(0.0)
+            + chain.distance_offset.unwrap_or(0.0);
+        if moods.iter().any(|mood| mood.1) {
+            let room = (0.15 - nearest).clamp(0.0, 0.15);
+            own.iter_mut().for_each(|point| point.distance += room);
+        }
+        if indoor { own.iter_mut().for_each(|point| point.occlusion_pct = 0.0); }
+        // Efeito desligado de fábrica liga neutro, só para seguir os atos.
+        if chain.occlusion_enabled == Some(false) && own.iter().any(|point| point.occlusion_pct != 0.0) {
+            chain.occlusion_enabled = Some(true);
+            chain.window_occlusion_pct = Some(0.0);
+        }
+        if chain.stereo_enabled == Some(false) {
+            chain.stereo_enabled = Some(true);
+            chain.stereo_width = None;
+        }
+        chain.scene_automation = Some(own);
+    }
+    changed
 }
 
 /// Mapa de camadas montado no próprio motor a partir dos atos da narrativa, para quando a IA
@@ -1093,11 +1174,12 @@ pub(super) fn track(
     rng: &mut ChaCha8Rng,
 ) -> Option<edl::Track> {
     let clip = &layer.clip;
+    let thunder = layer.event
+        && matches_keywords(&clip_words(clip), &["thunder", "thunderstorm", "trovao", "trovoada", "trovoadas"]);
     let segments: Vec<edl::Segment> = if layer.event {
         let hours = (layer.end - layer.start) / 3600.0;
         let rate = if layer.per_hour.1 > layer.per_hour.0 { rng.gen_range(layer.per_hour.0..=layer.per_hour.1) } else { layer.per_hour.0 };
         // Um trovão precisa da cauda inteira e do ataque; os outros eventos são curtos.
-        let thunder = matches_keywords(&clip_words(clip), &["thunder", "thunderstorm", "trovao", "trovoada", "trovoadas"]);
         let length = clip.duration_sec.min(if thunder { 34.0 } else { 12.0 }).min(layer.end - layer.start);
         if length < 0.3 {
             return None;
@@ -1186,10 +1268,11 @@ pub(super) fn track(
         gain_db: (layer.volume_db + level_offset_db + loudness).clamp(-48.0, 6.0),
         pan: layer.pan,
         mute: None,
-        solo: None,
+        solo: None, meander: None,
         dsp_chain: Some(edl::DspChain {
             spatial_enabled: Some(true),
             distance_automation: Some(vec![edl::DistancePoint { time_sec: layer.start, distance: layer.distance }]),
+            thunder_distance_tone: thunder.then_some(true),
             ..Default::default()
         }),
         segments,
@@ -1437,6 +1520,57 @@ mod tests {
         let quiet = map_from_acts(text, 14400.0, &["trovao".to_owned()]).unwrap();
         assert!(quiet["camadas"].as_array().unwrap().iter().all(|layer| layer["tipo"] == "cama"));
         assert!(map_from_acts("Chuva forte na janela.", 14400.0, &[]).is_none());
+    }
+
+    #[test]
+    fn acts_move_the_window_the_stereo_and_the_distance() {
+        let project = |tracks: serde_json::Value| -> edl::Edl { serde_json::from_value(serde_json::json!({
+            "schema_version": "4.0.0", "project_id": "p", "uniqueness_seed": 1, "total_duration_sec": 14400, "sample_rate": 48000,
+            "target_lufs": -19.0, "true_peak_max_dbtp": -1.0, "chapter_markers": [], "tracks": tracks
+        })).unwrap() };
+        let tracks = serde_json::json!([
+            { "id": "trk_rain_base", "name": "Chuva", "role": "base_ambience", "gain_db": 0.0, "pan": 0.0, "segments": [],
+              "dsp_chain": { "occlusion_enabled": false, "window_occlusion_pct": 40.0, "stereo_enabled": false } },
+            { "id": "trk_narr_1", "name": "Cena · Lareira estala", "role": "secondary_texture", "gain_db": 0.0, "pan": 0.0, "segments": [] },
+            { "id": "trk_thunder", "name": "Trovões", "role": "event_drama", "gain_db": 0.0, "pan": 0.0, "segments": [] }
+        ]);
+        let text = "Chuva na floresta\n00:00:00 a 00:30:00 · Trilha\nPerto — A chuva cai nas folhas, sem abrigo.\n\
+            00:30:00 a 01:00:00 · Entrando na cabana\nPerto — A porta fecha.\n\
+            01:00:00 a 01:30:00 · Clímax\nPerto — A chuva domina o campo aberto.\n\
+            01:30:00 a 02:00:00 · Fim\nPerto — A chuva se dissipa.";
+        let mut edl = project(tracks.clone());
+        assert_eq!(apply_scene(&mut edl, text, &[]), 3);
+        let rain = edl.tracks[0].dsp_chain.as_ref().unwrap();
+        // O vídeo tem o dobro da duração escrita: os tempos acompanham.
+        let points = rain.scene_automation.as_ref().unwrap();
+        let ends: Vec<_> = points.iter().skip(1).step_by(2).map(|p| (p.time_sec, p.occlusion_pct, p.width, p.distance)).collect();
+        assert_eq!(ends, [(3600.0, 0.0, 1.0, 0.15), (7200.0, 22.0, 0.9, 0.15), (10800.0, 0.0, 1.12, 0.0), (14400.0, 0.0, 1.0, 0.4)]);
+        assert_eq!((points[2].time_sec, points[6].distance), (4200.0, 0.15));
+        // No som: o clímax chega mais perto (mais agudo e mais forte) que o ato de abertura.
+        let mut out: Vec<[f64; 2]> = (0..48_000).map(|i| [if i % 7 < 3 { 0.1 } else { -0.1 }; 2]).collect();
+        let mut early = out.clone();
+        let loud = |buf: &[[f64; 2]]| buf[24_000..].iter().map(|s| s[0] * s[0]).sum::<f64>();
+        let near = edl::DspChain { distance_automation: rain.distance_automation.clone(), scene_automation: rain.scene_automation.clone(), ..Default::default() };
+        crate::dsp::TrackProcessor::from_chain(48000.0, Some(&near)).process_buffer_at(&mut early, 48000.0, 1800.0);
+        crate::dsp::TrackProcessor::from_chain(48000.0, Some(&near)).process_buffer_at(&mut out, 48000.0, 10000.0);
+        assert!(loud(&out) > 1.05 * loud(&early), "{} {}", loud(&out), loud(&early));
+        assert_eq!((rain.occlusion_enabled, rain.window_occlusion_pct, rain.stereo_enabled), (Some(true), Some(0.0), Some(true)));
+        let fire = edl.tracks[1].dsp_chain.as_ref().unwrap().scene_automation.as_ref().unwrap();
+        assert!(fire.iter().all(|p| p.occlusion_pct == 0.0) && fire[2].width == 0.9);
+        assert!(edl.tracks[2].dsp_chain.is_none());
+        // Um trovão que se dissipa no meio e a abertura da barraca não mudam o lugar.
+        let mut still = project(tracks.clone());
+        assert_eq!(apply_scene(&mut still, "Chuva\n00:00:00 a 01:00:00 · Trovão\nPerto — O trovão se dissipa na abertura da lona.\n\
+            01:00:00 a 02:00:00 · Chuva\nPerto — Não acabo com silêncio nem com clímax, a chuva segue igual.", &[]), 0);
+        // "Sem som abafado" vale mais que o abrigo; tudo dentro da cabana, ou sem atos, não muda nada.
+        let mut clear = project(tracks.clone());
+        apply_scene(&mut clear, text, &["abafar".to_owned()]);
+        assert!(clear.tracks[0].dsp_chain.as_ref().unwrap().scene_automation.as_ref().unwrap().iter().all(|p| p.occlusion_pct == 0.0));
+        for same in ["Chuva\n00:00:00 a 01:00:00 · Dentro da cabana\n01:00:00 a 02:00:00 · No quarto", "Chuva na cabana"] {
+            let mut edl = project(tracks.clone());
+            assert_eq!(apply_scene(&mut edl, same, &[]), 0);
+            assert!(edl.tracks[0].dsp_chain.as_ref().unwrap().scene_automation.is_none());
+        }
     }
 
     #[test]

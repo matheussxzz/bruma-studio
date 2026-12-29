@@ -61,6 +61,56 @@ pub fn apply_spatial_paths(edl: &mut Edl, brief: &CreativeBrief) -> Vec<String> 
     stories
 }
 
+/// Curvas de lado e distância dos trovões (segmentos em ordem de tempo). Cada posição fica
+/// pronta 1,5 s antes do evento, mas nunca invade a cauda do trovão anterior.
+fn thunder_paths(segments: &[Segment], mut draw: impl FnMut() -> (f64, f64)) -> (Vec<PanPoint>, Vec<DistancePoint>) {
+    let (mut pans, mut dists) = (Vec::new(), Vec::new());
+    let mut prev_end = f64::NEG_INFINITY;
+    for seg in segments {
+        let (pan, distance) = draw();
+        let from = (seg.timeline_start_sec - 1.5).max(prev_end + 0.05).max(0.0);
+        // Trovão inteiro dentro da cauda do anterior: a faixa tem uma posição só, fica a dele.
+        if from >= seg.timeline_end_sec { continue; }
+        for time_sec in [from, seg.timeline_end_sec] {
+            pans.push(PanPoint { time_sec, pan });
+            dists.push(DistancePoint { time_sec, distance });
+        }
+        prev_end = seg.timeline_end_sec;
+    }
+    pans.truncate(512);
+    dists.truncate(512);
+    (pans, dists)
+}
+
+/// Sensações em que um estalo seco acorda ou assusta.
+fn needs_sleep_safe(sensation: Option<&str>) -> bool {
+    matches!(sensation, Some("dormir_profundo" | "acalmar" | "meditar"))
+}
+
+/// Liga o trovão seguro para dormir em todas as faixas de trovão, inclusive as da narrativa.
+pub fn soften_thunder(edl: &mut Edl) {
+    let on = needs_sleep_safe(edl.sensation.as_deref()).then_some(true);
+    for chain in edl.tracks.iter_mut().filter_map(|t| t.dsp_chain.as_mut()) {
+        if chain.thunder_distance_tone == Some(true) { chain.sleep_safe_thunder = on; }
+    }
+}
+
+/// Micro-afinação das camadas contínuas novas: ±8 cents na base e ±12 a ±25 nas outras, com
+/// a mesma semente do projeto e do canal. Camada que já tem faixa própria fica como está.
+pub fn apply_micro_pitch(tracks: &mut [Track], seed: u64, channel: &str) {
+    for track in tracks {
+        let mut rng = agent_rng(seed ^ util::hash_str(channel), &format!("micro_afinacao:{}", track.id), 0);
+        let cents = if track.role == TrackRole::BaseAmbience { 8.0 } else { rng.gen_range(12.0..=25.0) };
+        for seg in &mut track.segments {
+            // O motor multiplica a faixa pela folga; aqui ela já sai compensada.
+            let slack = seg.slack_variation_pct.unwrap_or(65.0) / 100.0;
+            if seg.remix_mode == RemixMode::TextureWeave && slack > 0.01 && seg.micro_pitch_cents_range.is_none() {
+                seg.micro_pitch_cents_range = Some([-cents / slack, cents / slack]);
+            }
+        }
+    }
+}
+
 /// Posiciona cada trovão num lugar próprio (lado + distância), puxado pelo `thunder_side_bias`.
 pub fn place_thunder_in_space(edl: &mut Edl, brief: &CreativeBrief) {
     let mut rng = agent_rng(brief.seed, "espacializador_trovoes", brief.variation);
@@ -68,28 +118,20 @@ pub fn place_thunder_in_space(edl: &mut Edl, brief: &CreativeBrief) {
         if layer_of(trk) != "thunder" {
             continue;
         }
-        let mut pans = Vec::new();
-        let mut dists = Vec::new();
-        for seg in &trk.segments {
-            let p = (brief.thunder_side_bias + rng.gen_range(-0.45..=0.45)).clamp(-0.85, 0.85);
-            let d = rng.gen_range(0.15..=0.75);
-            // Ponto um pouco antes do evento: a posição já está pronta quando o trovão começa.
-            let t = (seg.timeline_start_sec - 1.5).max(0.0);
-            pans.push(PanPoint { time_sec: t, pan: p });
-            pans.push(PanPoint { time_sec: seg.timeline_end_sec, pan: p });
-            dists.push(DistancePoint { time_sec: t, distance: d });
-            dists.push(DistancePoint { time_sec: seg.timeline_end_sec, distance: d });
-        }
+        let (pans, dists) = thunder_paths(&trk.segments, || (
+            (brief.thunder_side_bias + rng.gen_range(-0.45..=0.45)).clamp(-0.85, 0.85),
+            rng.gen_range(0.15..=0.75),
+        ));
         if pans.is_empty() {
             continue;
         }
-        dedupe_sorted(&mut pans, |p| p.time_sec);
-        dedupe_sorted(&mut dists, |p| p.time_sec);
         let chain = trk.dsp_chain.get_or_insert_with(DspChain::default);
         chain.pan_automation = Some(pans);
         chain.distance_automation = Some(dists);
         chain.spatial_enabled = Some(true);
+        chain.thunder_distance_tone = Some(true);
     }
+    soften_thunder(edl);
 }
 
 fn dedupe_sorted<T, F: Fn(&T) -> f64>(v: &mut Vec<T>, key: F) {
@@ -272,7 +314,7 @@ pub fn build_micro_events_track(
         gain_db: -4.0,
         pan: 0.0,
         mute: Some(false),
-        solo: Some(false),
+        solo: Some(false), meander: None,
         dsp_chain: Some(DspChain {
             highpass_hz: Some(60.0),
             // A distância de cada evento já faz o papel do abafamento; nunca oclusão de janela aqui.
@@ -396,7 +438,7 @@ pub fn add_thunder_events(
             gain_db: -3.0,
             pan: 0.0,
             mute: Some(false),
-            solo: Some(false),
+            solo: Some(false), meander: None,
             dsp_chain: Some(DspChain {
                 highpass_hz: Some(30.0),
                 occlusion_enabled: Some(false),
@@ -406,27 +448,15 @@ pub fn add_thunder_events(
         });
     }
     // Lado e distância próprios para cada trovão.
-    let mut pans: Vec<PanPoint> = Vec::new();
-    let mut dists: Vec<DistancePoint> = Vec::new();
-    if let Some(trk) = edl.tracks.iter().find(|t| t.id == "trk_thunder") {
-        for seg in &trk.segments {
-            let p = rng.gen_range(-0.75..=0.75);
-            let d = rng.gen_range(0.15..=0.75);
-            let tp = (seg.timeline_start_sec - 1.5).max(0.0);
-            pans.push(PanPoint { time_sec: tp, pan: p });
-            pans.push(PanPoint { time_sec: seg.timeline_end_sec, pan: p });
-            dists.push(DistancePoint { time_sec: tp, distance: d });
-            dists.push(DistancePoint { time_sec: seg.timeline_end_sec, distance: d });
-        }
-    }
-    dedupe_sorted(&mut pans, |p| p.time_sec);
-    dedupe_sorted(&mut dists, |p| p.time_sec);
     if let Some(trk) = edl.tracks.iter_mut().find(|t| t.id == "trk_thunder") {
+        let (pans, dists) = thunder_paths(&trk.segments, || (rng.gen_range(-0.75..=0.75), rng.gen_range(0.15..=0.75)));
         let c = trk.dsp_chain.get_or_insert_with(DspChain::default);
         c.pan_automation = Some(pans);
         c.distance_automation = Some(dists);
         c.spatial_enabled = Some(true);
+        c.thunder_distance_tone = Some(true);
     }
+    soften_thunder(edl);
     Ok(format!(
         "{} trovões espalhados entre {} e {}",
         added,
@@ -452,8 +482,10 @@ pub fn level_loudness(
     db_path: &Path,
     roots: &[String],
     cache_dir: Option<&Path>,
+    progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<LevelingResult> {
-    let mut probe_edl = edl.clone();
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let mut probe_edl = edl.clone().without_sleep_layers();
     probe_edl.master_automation = None;
     probe_edl.bass_mono_hz = None;
     probe_edl.headphone_binaural = None;
@@ -461,6 +493,8 @@ pub fn level_loudness(
     let step = if dur > 7200.0 { 900.0 } else { (dur / 8.0).max(60.0) };
     let first = 20.0_f64.min(dur * 0.05);
     let times: Vec<f64> = (0..).map(|n| first + step * n as f64).take_while(|t| *t < dur - 6.0).collect();
+    let total = times.len();
+    progress(0, total);
     // As janelas não dependem umas das outras: poucos mixers dividem a noite em blocos vizinhos,
     // que usam as mesmas gravações. Quatro limitam a memória dos clipes abertos.
     let (job, cache) = (crate::composition::current(), crate::director_cache::current());
@@ -469,6 +503,7 @@ pub fn level_loudness(
         times.iter().map(|&t| {
             let fr = mixer.render_window(&probe_edl, t, 4.0, 1.0)?;
             let q = crate::dsp::evaluate_qa(&fr, probe_edl.sample_rate, probe_edl.true_peak_max_dbtp);
+            progress(done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1, total);
             Ok((t + 2.0, q.integrated_lufs, q.phase_correlation))
         }).collect()
     };
@@ -556,6 +591,38 @@ pub fn level_loudness(
     Ok(LevelingResult { summary, probes, max_correction_db: max_corr })
 }
 
+/// Uma faixa no ponto em que o Nivelador mais mexeu nela.
+pub struct LevelChange { pub name: String, pub time_sec: f64, pub before_db: f64, pub after_db: f64 }
+
+/// Ganho com que cada faixa sai no arquivo, antes e depois do Nivelador. Os botões de volume
+/// não mudam: a correção está na curva geral e na calibração final.
+pub fn level_changes(before: &Edl, after: &Edl) -> Vec<LevelChange> {
+    let old = before.cached_calibration_gain.or(after.cached_calibration_gain);
+    let output = |edl: &Edl, track: &Track, calibration: Option<f64>, time: f64| track.gain_db
+        + calibration.map_or(0.0, |gain| 20.0 * gain.max(1e-6).log10())
+        + crate::remix::evaluate_automation_db(edl.master_automation.as_ref(), time);
+    after.tracks.iter().filter_map(|track| {
+        // A curva é reta entre os pontos: o maior desvio está num ponto dela ou na borda de um clipe.
+        let points = [before, after].into_iter().flat_map(|edl| edl.master_automation.iter().flatten().map(|p| p.time_sec));
+        let inside = points.filter(|t| track.segments.iter().any(|s| s.timeline_start_sec <= *t && *t <= s.timeline_end_sec));
+        let edges = track.segments.iter().flat_map(|s| [s.timeline_start_sec, s.timeline_end_sec]);
+        edges.chain(inside).map(|time| LevelChange { name: track.name.clone(), time_sec: time,
+            before_db: output(before, track, old, time), after_db: output(after, track, after.cached_calibration_gain, time) })
+            .max_by(|a, b| (a.after_db - a.before_db).abs().total_cmp(&(b.after_db - b.before_db).abs()))
+    }).collect()
+}
+
+/// Uma linha por faixa: "Chuva: −3,0 → −3,8 dB (às 01:20:00)".
+pub fn describe_level_changes(before: &Edl, after: &Edl) -> String {
+    let db = |value: f64| format!("{value:.1}").replace("-0.0", "0.0").replace('.', ",").replace('-', "−");
+    let lines: Vec<_> = level_changes(before, after).iter().map(|c| if (c.after_db - c.before_db).abs() < 0.05 {
+        format!("{}: {} dB, sem mudança", c.name, db(c.after_db))
+    } else {
+        format!("{}: {} → {} dB (às {})", c.name, db(c.before_db), db(c.after_db), util::fmt_hms(c.time_sec))
+    }).collect();
+    format!("Volume de saída de cada faixa, no ponto que mais mudou (os botões de volume ficam iguais):\n{}", lines.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,7 +637,7 @@ mod tests {
             gain_db: 0.0,
             pan: 0.0,
             mute: None,
-            solo: None,
+            solo: None, meander: None,
             dsp_chain: None,
             segments: vec![],
         }
@@ -587,13 +654,90 @@ mod tests {
             true_peak_max_dbtp: -1.0,
             cached_calibration_gain: None,
             sensation: None,
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
             tracks,
             chapter_markers: vec![],
         }
+    }
+
+    #[test]
+    fn leveling_reports_what_each_track_outputs() {
+        let mut chuva = track("Chuva", TrackRole::BaseAmbience);
+        chuva.gain_db = -3.0;
+        chuva.segments = vec![serde_json::from_value(serde_json::json!({
+            "segment_id": "a", "source_clip_id": "c", "source_start_sec": 0.0, "source_end_sec": 60.0,
+            "timeline_start_sec": 0.0, "timeline_end_sec": 36000.0, "remix_mode": "SourceLoop", "crossfade_ms": 400
+        })).unwrap()];
+        let before = edl_with(vec![chuva]);
+        assert!(describe_level_changes(&before, &before).ends_with("Chuva: −3,0 dB, sem mudança"));
+        let mut after = before.clone();
+        after.master_automation = Some(vec![AutomationPoint { time_sec: 0.0, gain_db: -2.0 }, AutomationPoint { time_sec: 36000.0, gain_db: 0.0 }]);
+        assert!(describe_level_changes(&before, &after).ends_with("Chuva: −3,0 → −5,0 dB (às 00:00:00)"), "{}", describe_level_changes(&before, &after));
+    }
+
+    #[test]
+    fn close_thunders_never_disturb_each_other() {
+        use crate::dsp::SpatialMotion;
+        // (início, fim): colados, a 0,5 s, sobrepostos, um dentro do outro e um distante.
+        let times = [(10.0, 40.0), (40.0, 60.0), (60.5, 90.0), (85.0, 110.0), (90.0, 105.0), (300.0, 330.0)];
+        let segments: Vec<Segment> = times.iter().map(|(a, b)| serde_json::from_value(serde_json::json!({
+            "segment_id": format!("t{a}"), "source_clip_id": "c", "source_start_sec": 0.0, "source_end_sec": b - a,
+            "timeline_start_sec": a, "timeline_end_sec": b, "remix_mode": "OneShot_Event", "crossfade_ms": 400
+        })).unwrap()).collect();
+        for seed in 0..50 {
+            let mut thunder = track("trk_thunder", TrackRole::EventDrama);
+            thunder.segments = segments.clone();
+            let mut edl = edl_with(vec![thunder]);
+            edl.sensation = Some("dormir_profundo".into());
+            place_thunder_in_space(&mut edl, &generate_brief(seed, 0, 0, 4));
+            let chain = edl.tracks[0].dsp_chain.as_ref().unwrap();
+            assert_eq!((chain.thunder_distance_tone, chain.sleep_safe_thunder), (Some(true), Some(true)));
+            let (pans, dists) = (chain.pan_automation.as_ref().unwrap(), chain.distance_automation.as_ref().unwrap());
+            assert!(pans.windows(2).all(|w| w[0].time_sec < w[1].time_sec));
+            assert_eq!(pans.len(), dists.len());
+            // Do início do som até o fim da cauda, cada trovão ouve só a própria posição.
+            let mut prev_end = 0.0f64;
+            let motion = SpatialMotion::new(Some(pans), Some(dists), 0.0).unwrap();
+            for &(start, end) in &times {
+                let from = f64::max(start, prev_end + 0.05);
+                if from >= end { continue; }
+                let at_end = motion.params_at(end, 48000.0);
+                for k in 0..=100 {
+                    let now = motion.params_at(from + (end - from) * k as f64 / 100.0, 48000.0);
+                    assert!((now.0 - at_end.0).abs() < 1e-9 && (now.3 - at_end.3).abs() < 1e-9, "trovão de {start}: {now:?} {at_end:?}");
+                }
+                prev_end = end;
+            }
+        }
+        let mut storm = edl_with(vec![track("trk_thunder", TrackRole::EventDrama)]);
+        storm.tracks[0].segments = segments;
+        storm.sensation = Some("tempestade".into());
+        place_thunder_in_space(&mut storm, &generate_brief(1, 0, 0, 4));
+        assert_eq!(storm.tracks[0].dsp_chain.as_ref().unwrap().sleep_safe_thunder, None);
+    }
+
+    #[test]
+    fn micro_pitch_follows_project_and_channel() {
+        let make = |seed, channel: &str| {
+            let mut tracks = vec![track("trk_rain_base", TrackRole::BaseAmbience), track("trk_wind", TrackRole::SecondaryTexture)];
+            for t in &mut tracks {
+                t.segments = vec![serde_json::from_value(serde_json::json!({
+                    "segment_id": "s", "source_clip_id": "c", "source_start_sec": 0.0, "source_end_sec": 60.0,
+                    "timeline_start_sec": 0.0, "timeline_end_sec": 600.0, "remix_mode": "Texture_Weave", "crossfade_ms": 4000,
+                    "slack_variation_pct": 50.0
+                })).unwrap()];
+            }
+            apply_micro_pitch(&mut tracks, seed, channel);
+            [0, 1].map(|i: usize| tracks[i].segments[0].micro_pitch_cents_range.unwrap()[1] * 0.5)
+        };
+        let [base, wind] = make(1, "a");
+        assert!((base - 8.0).abs() < 1e-9 && (12.0..=25.0).contains(&wind));
+        assert_eq!(make(1, "a"), make(1, "a"));
+        assert_ne!(make(1, "a")[1], make(2, "a")[1]);
+        assert_ne!(make(1, "a")[1], make(1, "b")[1]);
     }
 
     #[test]

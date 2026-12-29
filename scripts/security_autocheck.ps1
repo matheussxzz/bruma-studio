@@ -7,7 +7,7 @@
 #>
 
 param(
-  [string]$VfxVaultPath = "D:\Meu Drive\MEU NEGÓCIO\CANAIS\EDIÇÃO\SFX\pond5"
+  [string]$VfxVaultPath = $env:AUDION_VFX_ROOTS
 )
 
 $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")

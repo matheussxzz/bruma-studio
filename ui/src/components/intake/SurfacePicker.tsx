@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../ipc/api";
 import type { SurfaceRecording } from "../../ipc/types";
+import { ClipInfo } from "../ClipBadge";
 import { usePreviewSound } from "../../ipc/usePreviewSound";
 import { SURFACES } from "./surfaces";
 
@@ -37,7 +38,7 @@ export function SurfacePicker({ value, file, disabled, onChange, onFile }: {
       {open && (!list ? <small role="status">Procurando no acervo…</small> : !list.length ? !error && <small role="status">O acervo não tem gravação para esta base.</small>
         : <ul className="sound-list">{list.map(item => <li key={item.clip_id}>
           <button type="button" className="sound-play" aria-label={(playing === item.clip_id ? "Parar " : "Ouvir ") + item.filename} onClick={() => void toggle(item.clip_id)}>{playing === item.clip_id ? "■" : "▶"}</button>
-          <span title={item.file}>{item.filename}<small>{item.duration_sec >= 60 ? Math.round(item.duration_sec / 60) + " min" : Math.round(item.duration_sec) + " s"} · {item.used_in ? "usada em " + item.used_in + (item.used_in > 1 ? " vídeos" : " vídeo") : "ainda não usada"}</small></span>
+          <ClipInfo clipId={item.clip_id} title={item.file}>{item.filename}<small>{item.duration_sec >= 60 ? Math.round(item.duration_sec / 60) + " min" : Math.round(item.duration_sec) + " s"} · {item.used_in ? "usada em " + item.used_in + (item.used_in > 1 ? " vídeos" : " vídeo") : "ainda não usada"}</small></ClipInfo>
           <button type="button" aria-pressed={file === item.file} onClick={() => onFile(item.file)}>{file === item.file ? "Escolhida" : "Usar"}</button>
         </li>)}</ul>)}
       {file && <small>Esta gravação toca sozinha como base. Sem escolha, o motor alterna mais de uma.</small>}

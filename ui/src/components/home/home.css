@@ -379,7 +379,7 @@
 @keyframes lg-pulse { 50% { opacity: .5; } }
 @keyframes lg-ribbon { to { transform: rotate(-14deg) translate(14%, 4%); opacity: .75; } }
 
-:root.lg-reduce-motion {
+html.calm {
   .home *, .home *::before, .home *::after, .np-layer, .np-layer *, .np-layer *::before, .np-layer *::after {
     animation-duration: .18s !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .18s !important;
   }
@@ -562,7 +562,7 @@
 
 /* Entradas: luz antes do conteúdo, cartão com mola, título com focus-pull. */
 @keyframes lg-rise { from { opacity: 0; transform: translateY(14px) scale(.98); } }
-@keyframes lg-focus { from { opacity: 0; filter: blur(8px); transform: translateX(-6px); } }
+@keyframes lg-focus { from { opacity: 0; transform: translateX(-6px); } }
 .home-main h1 { animation: lg-focus 520ms 140ms cubic-bezier(.16, 1, .3, 1) both; }
 .np-head h2 { animation: lg-focus 520ms 180ms cubic-bezier(.16, 1, .3, 1) both; }
 .np-panel { animation: lg-pop 480ms cubic-bezier(.2, 1.12, .4, 1) both; }
@@ -617,7 +617,7 @@
   .np-duration { flex-wrap: wrap; }
 }
 
-:root.lg-reduce-motion {
+html.calm {
   .home-search::before, .home-search:focus-within::before { animation: none !important; --lg-angle: 215deg; }
   .lg-bloom::before, .np-layer::before { animation: none !important; }
   .home-main h1, .np-head h2 { animation: lg-fade 150ms both !important; }
@@ -674,7 +674,7 @@
   .home-row > span:nth-of-type(n+2):not(.home-badge) { display: none; }
   .home-thumb { width: 112px; height: 64px; }
 }
-:root.lg-reduce-motion .np-panel .rain-image-drop::before { animation: none !important; }
+html.calm .np-panel .rain-image-drop::before { animation: none !important; }
 
 /* ================= v6.11.23: Diretor completo e alinhado ================= */
 /* Prioridades e Título em linhas inteiras: nada fica desnivelado, e a lista aberta tem espaço. */
@@ -755,7 +755,7 @@
 @keyframes lg-sweep { to { transform: translateX(100%); } }
 .np-panel .rain-steps small { color: var(--lg-text-3); font-size: 13px; font-variant-numeric: tabular-nums; }
 .rain-elapsed b { color: var(--lg-text); font-weight: 600; }
-:root.lg-reduce-motion .np-panel .rain-steps li[data-state="active"]::after { animation: none; opacity: 0; }
+html.calm .np-panel .rain-steps li[data-state="active"]::after { animation: none; opacity: 0; }
 /* Revisão Web Interface Guidelines: foco visível em todo controle do pop-up e do Início. */
 .np-layer :is(button, select, input, summary, [role="button"], [role="radio"]):focus-visible,
 .home :is(button, select, input, [role="radio"]):focus-visible { outline: 2px solid rgba(109, 168, 255, .85); outline-offset: 2px; }
@@ -815,7 +815,7 @@
   .home-row:hover .home-thumb img { transform: scale(1.045); }
   .np-panel .rain-image-drop:hover .rain-image-orb { transform: translateY(-3px) scale(1.06); }
 }
-:root.lg-reduce-motion { .np-layer.is-leaving, .np-layer.is-leaving .np-panel { animation-duration: 0s !important; } }
+html.calm { .np-layer.is-leaving, .np-layer.is-leaving .np-panel { animation-duration: 0s !important; } }
 
 /* v6.11.29: moldura da miniatura alinhada (borda por dentro, raio igual ao do clip) e imagem preenchendo tudo. */
 .home-thumb { position: relative; box-shadow: none; isolation: isolate; }

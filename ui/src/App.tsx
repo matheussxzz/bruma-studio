@@ -1,3 +1,4 @@
+import { isTyping } from "./deskKeys";
 import { DirectorProvider } from './DirectorStage'
 import {Encoder} from "./Encoder"
 import { lazy, Suspense, useCallback, useEffect, useRef,  } from "react";
@@ -26,7 +27,6 @@ export function App() {
     setPreviewMetrics,
     setLiveMeter,
     resetLiveMeter,
-    setDockTab,
     setExportOpen,
     setSettingsOpen,
 
@@ -308,49 +308,24 @@ export function App() {
         }
       }
 
-      const tag = (e.target as HTMLElement)?.tagName;
-      // Um controle deslizante com foco (ex.: Ganho da Pista) não pode roubar o Espaço do play/pause.
-      const isRange = tag === "INPUT" && (e.target as HTMLInputElement).type === "range";
-      if ((tag === "INPUT" && !isRange) || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (isTyping(e.target)) return;
+      // Caixa de seleção e lista só têm o Espaço para responder ao teclado; botões têm também o Enter.
+      if (e.code === "Space" && (e.target as HTMLElement)?.matches?.("select,input[type=checkbox],input[type=radio]")) return;
       const st = useStudio.getState();
       if (st.screen !== "workspace") return;
-      if (st.editorView === "ambient") {
-        // Espaço também toca/pausa o projeto quando o foco está fora do campo.
-        if (e.code === "Space" && st.project?.edl && !e.repeat) {
-          e.preventDefault();
-          togglePlay();
-          return;
-        }
-        if (e.ctrlKey && e.key.toLowerCase() === "e" && st.project?.edl) {
-          e.preventDefault();
-          setExportOpen(true);
-        }
-        return;
-      }
-
-      if (e.code === "Space") {
+      if (!st.project?.edl) return;
+      // Os atalhos do editor (setas, Home e abas) ficam em Desk.tsx.
+      if (e.code === "Space" && !e.repeat) {
         e.preventDefault();
         togglePlay();
-      } else if (!isRange && e.code === "Home") {
-        e.preventDefault();
-        playFrom(0);
       } else if (e.ctrlKey && e.key.toLowerCase() === "e") {
         e.preventDefault();
         setExportOpen(true);
-      } else if (e.ctrlKey && e.key === "1") {
-        e.preventDefault();
-        setDockTab("chat");
-      } else if (e.ctrlKey && e.key === "2") {
-        e.preventDefault();
-        setDockTab("inspector");
-      } else if (e.ctrlKey && e.key === "3") {
-        e.preventDefault();
-        setDockTab("report");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePlay, playFrom, setExportOpen, setDockTab, setSettingsOpen]);
+  }, [togglePlay, setExportOpen, setSettingsOpen]);
 
   return (
     <>

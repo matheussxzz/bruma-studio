@@ -3,7 +3,7 @@
 
 use crate::catalog;
 use crate::decode;
-use crate::dsp::{self, HeadphoneCrossfeed, TrackProcessor, TruePeakLimiter};
+use crate::dsp::{self, AcousticBedSource, BinauralSleepLayer, HeadphoneCrossfeed, InterauralDelay, TrackProcessor, TruePeakLimiter};
 use crate::edl::{DspChain, Edl, Segment, Track};
 use crate::remix::{self, ResolvedSlice, SegmentJoin};
 use crate::security;
@@ -23,45 +23,109 @@ pub struct TrackOverview {
     pub points: Vec<f32>,
 }
 
-/// Gravações inteiras decodificadas, compartilhadas entre os mixers vivos do processo (a
-/// exportação com cauda de loop abre três). Referência fraca: quando o último mixer que
-/// usa a gravação termina, a memória volta para o sistema.
-type WholeCache = HashMap<(PathBuf, u32), std::sync::Weak<Vec<[f32; 2]>>>;
+// Quantas exportações desta thread usaram o processamento paralelo.
+#[cfg(test)]
+thread_local! { pub(crate) static PIPELINED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
-fn whole_cache() -> &'static std::sync::Mutex<WholeCache> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<WholeCache>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+/// Teto das gravações guardadas inteiras, somando todos os mixers do processo. Um minuto a
+/// 48 kHz ocupa 22 MB. A gravação que não couber é lida em páginas de 12 s, com o limite
+/// de `page_limit`. Quase todos os vídeos reais usam de 130 MB a 1 GB; um teto de 256 MB
+/// mandaria a maioria reler o Google Drive a cada página.
+const WHOLE_CACHE_MAX_BYTES: usize = 1024 * 1024 * 1024;
+const FRAME_BYTES: usize = std::mem::size_of::<[f32; 2]>();
+
+type ClipKey = (PathBuf, u32);
+
+/// Gravações inteiras decodificadas, compartilhadas entre os mixers vivos do processo (a
+/// exportação com cauda de loop abre dois). Referência fraca: quando o último mixer que
+/// usa a gravação termina, a memória volta para o sistema.
+#[derive(Default)]
+struct WholeCache {
+    clips: std::sync::Mutex<WholeClips>,
+    loaded: std::sync::Condvar,
 }
 
-/// A gravação inteira decodificada na taxa pedida, se tiver até `max_sec`. Decodifica fora
-/// da trava, para um mixer não esperar o outro.
-fn shared_whole(path: &Path, sample_rate: u32, max_sec: f64) -> Option<Arc<Vec<[f32; 2]>>> {
-    let key = (path.to_path_buf(), sample_rate);
-    if let Some(hit) = whole_cache().lock().ok().and_then(|cache| cache.get(&key).and_then(std::sync::Weak::upgrade)) {
-        return Some(hit);
+#[derive(Default)]
+struct WholeClips {
+    ready: HashMap<ClipKey, std::sync::Weak<Vec<[f32; 2]>>>,
+    /// Em decodificação, com o espaço já reservado em bytes.
+    loading: HashMap<ClipKey, usize>,
+}
+
+/// Devolve a reserva mesmo que a decodificação falhe.
+struct Reservation<'a>(&'a WholeCache, ClipKey);
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        self.0.lock().loading.remove(&self.1);
+        self.0.loaded.notify_all();
     }
-    let audio = decode::decode_window_stereo(path, 0.0, max_sec, sample_rate).ok()?;
-    if audio.is_empty() || audio.len() as f64 >= (max_sec - 1.0) * sample_rate as f64 {
-        return None;
+}
+
+impl WholeCache {
+    fn lock(&self) -> std::sync::MutexGuard<'_, WholeClips> {
+        self.clips.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-    let audio = Arc::new(audio);
-    if let Ok(mut cache) = whole_cache().lock() {
-        cache.retain(|_, clip| clip.strong_count() > 0);
-        if let Some(hit) = cache.get(&key).and_then(std::sync::Weak::upgrade) {
-            return Some(hit);
+
+    /// A gravação inteira na taxa pedida, se tiver menos de `max_sec` e couber em `max_bytes`.
+    /// Decodifica fora da trava, para um mixer não esperar o outro.
+    fn get(&self, path: &Path, sample_rate: u32, max_sec: f64, max_bytes: usize) -> Option<Arc<Vec<[f32; 2]>>> {
+        let key = (path.to_path_buf(), sample_rate);
+        let hit = |clips: &WholeClips| clips.ready.get(&key).and_then(std::sync::Weak::upgrade);
+        if let Some(audio) = hit(&self.lock()) {
+            return Some(audio);
         }
-        cache.insert(key, Arc::downgrade(&audio));
+        let duration = decode::probe_metadata(path).ok()?.duration_sec;
+        if duration >= max_sec - 1.0 {
+            return None;
+        }
+        let need = ((duration + 1.0) * f64::from(sample_rate)) as usize * FRAME_BYTES;
+        let mut clips = self.lock();
+        while clips.loading.contains_key(&key) {
+            clips = self.loaded.wait(clips).unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        if let Some(audio) = hit(&clips) {
+            return Some(audio);
+        }
+        clips.ready.retain(|_, clip| clip.strong_count() > 0);
+        let used: usize = clips.ready.values().filter_map(std::sync::Weak::upgrade).map(|clip| clip.len() * FRAME_BYTES).sum();
+        if used + clips.loading.values().sum::<usize>() + need > max_bytes {
+            return None;
+        }
+        clips.loading.insert(key.clone(), need);
+        drop(clips);
+        let _reservation = Reservation(self, key.clone());
+        let mut audio = decode::decode_window_stereo(path, 0.0, max_sec, sample_rate).ok()?;
+        if audio.is_empty() || audio.len() as f64 >= (max_sec - 1.0) * sample_rate as f64 {
+            return None;
+        }
+        audio.shrink_to_fit();
+        let audio = Arc::new(audio);
+        self.lock().ready.insert(key, Arc::downgrade(&audio));
+        Some(audio)
     }
-    Some(audio)
+}
+
+fn shared_whole(path: &Path, sample_rate: u32, max_sec: f64) -> Option<Arc<Vec<[f32; 2]>>> {
+    static CACHE: std::sync::OnceLock<WholeCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(WholeCache::default).get(path, sample_rate, max_sec, WHOLE_CACHE_MAX_BYTES)
 }
 
 const MATCH_RAMP_SEC: f64 = 14.0;
 const LIVE_DSP_TRANSITION_SEC: f64 = 0.03;
 
+fn headphone_bs2b(edl: &Edl) -> bool {
+    edl.headphone_binaural == Some(true) && edl.headphone_bs2b == Some(true)
+}
+
 struct TrackRenderDsp {
     chain: Option<DspChain>,
     processor: TrackProcessor,
     level: Fader,
+    /// Quanto da respiração orgânica está valendo (0 a 1): ligar ou desligar tocando não estala.
+    breath: f64,
+    /// Atraso entre os ouvidos no modo fone BS2B.
+    itd: Option<InterauralDelay>,
 }
 
 // WASAPI renders 4–6 ms blocks. A 30 ms ramp must survive several callbacks.
@@ -312,7 +376,7 @@ fn read_sample(audio: &[[f32; 2]], position: f64, pitch: f64) -> Option<[f64; 2]
     if (pitch - 1.0).abs() < 1e-6 {
         return audio.get(position.round().max(0.0) as usize).map(|s| [s[0] as f64, s[1] as f64]);
     }
-    (position < audio.len() as f64).then(|| dsp::sample_lanczos_stereo(audio, position))
+    (position < audio.len() as f64).then(|| dsp::sample_lanczos_table(audio, position))
 }
 
 pub struct ChunkedMixer {
@@ -343,6 +407,7 @@ pub struct ChunkedMixer {
     processors: HashMap<String, TrackRenderDsp>,
     limiter: TruePeakLimiter,
     crossfeed: Option<HeadphoneCrossfeed>,
+    bed: Option<AcousticBedSource>,
     bass_lp: [f64; 2],
     last_end_sec: Option<f64>,
 }
@@ -374,6 +439,7 @@ impl ChunkedMixer {
             processors: HashMap::new(),
             limiter: TruePeakLimiter::new(sr_f, edl.true_peak_max_dbtp - TRUE_PEAK_MARGIN_DB),
             crossfeed: None,
+            bed: None,
             bass_lp: [0.0, 0.0],
             last_end_sec: None,
         };
@@ -763,8 +829,9 @@ impl ChunkedMixer {
     /// O trecho mixado com ganho 1, antes do limitador final. Tudo entre o ganho geral e
     /// o limitador é linear, então a calibração renderiza cada trecho uma vez e testa
     /// ganhos só passando o limitador de novo (`calibration_limiter`).
+    /// As camadas de sono ficam fora: o volume delas já é absoluto e não segue o ganho testado.
     pub fn render_window_pre_limiter(&mut self, edl: &Edl, start_sec: f64, duration_sec: f64) -> Result<Vec<[f64; 2]>> {
-        self.mix_window(edl, start_sec, duration_sec, 1.0, true)
+        self.mix_inner(edl, start_sec, duration_sec, 1.0, true, &[], false)
     }
 
     /// Limitador igual ao da saída, novo (sem estado), para medir um trecho de calibração.
@@ -784,6 +851,8 @@ impl ChunkedMixer {
             processor: TrackProcessor::from_chain(sr_f, track.dsp_chain.as_ref()),
             chain: track.dsp_chain.clone(),
             level: Fader::new(level),
+            breath: 0.0,
+            itd: None,
         });
         let transition_frames = (sr_f * LIVE_DSP_TRANSITION_SEC).round() as usize;
         let prefix_len = track_buf.len().min(transition_frames);
@@ -806,6 +875,39 @@ impl ChunkedMixer {
         dsp.processor.process_buffer_at(&mut track_buf, sr_f, start_sec);
         if let Some(previous) = previous {
             blend_dsp_transition(&mut track_buf, &previous, prefix_len);
+        }
+        let breath = if track.meander == Some(true) { 1.0 } else { 0.0 };
+        if !is_contiguous { dsp.breath = breath; }
+        if breath > 0.0 || dsp.breath > 0.0 {
+            const BLOCK: usize = 1024;
+            let gain = |time: f64, amount: f64| util::db_to_lin(amount * dsp::meander_db(&edl.project_id, &track.id, time));
+            for (index, part) in track_buf.chunks_mut(BLOCK).enumerate() {
+                let time = start_sec + (index * BLOCK) as f64 / sr_f;
+                let step = part.len() as f64 / transition_frames as f64;
+                let next = if breath > dsp.breath { (dsp.breath + step).min(breath) } else { (dsp.breath - step).max(breath) };
+                let (g0, g1) = (gain(time, dsp.breath), gain(time + part.len() as f64 / sr_f, next));
+                let n = part.len() as f64;
+                for (k, frame) in part.iter_mut().enumerate() {
+                    let g = g0 + (g1 - g0) * (k as f64 / n);
+                    frame[0] *= g;
+                    frame[1] *= g;
+                }
+                dsp.breath = next;
+            }
+        }
+        if !is_contiguous || !headphone_bs2b(edl) { dsp.itd = None; }
+        if headphone_bs2b(edl) {
+            let path = track.dsp_chain.as_ref()
+                .filter(|chain| chain.spatial_enabled != Some(false) && chain.bypass_all != Some(true))
+                .and_then(|chain| chain.pan_automation.as_ref()).filter(|points| !points.is_empty());
+            if track.pan != 0.0 || path.is_some() {
+                let pan = |time: f64| track.pan + path.map_or(0.0, |points| dsp::pan_at(points, time));
+                let itd = dsp.itd.get_or_insert_with(InterauralDelay::new);
+                for (index, part) in track_buf.chunks_mut(1024).enumerate() {
+                    let time = start_sec + (index * 1024) as f64 / sr_f;
+                    itd.process(part, sr_f, pan(time), pan(time + part.len() as f64 / sr_f));
+                }
+            }
         }
         if self.realtime && channel<PEAKS.len(){
             let mut peaks=[0.0f32;2];
@@ -839,6 +941,8 @@ impl ChunkedMixer {
     // Bounded, independent FIFOs retain all filter state and the exact summation order.
     pub(crate) fn pipeline<'a,'env:'a>(&mut self, scope:&'a std::thread::Scope<'a,'env>,edl:&'a Edl,step:f64,cancel:&'a std::sync::atomic::AtomicBool)->Vec<std::sync::mpsc::Receiver<Result<Vec<[f64;2]>>>> {
         if self.pool.is_none()||self.channels.len()>8||self.channels.len()+2>std::thread::available_parallelism().map_or(1,usize::from){return vec![]}
+        #[cfg(test)]
+        PIPELINED.set(PIPELINED.get()+1);
         let solo=edl.tracks.iter().any(|t|t.solo==Some(true));
         let contiguous=self.last_end_sec.is_some_and(|t|t.abs()<=0.05);
         self.pool.take();
@@ -861,13 +965,13 @@ impl ChunkedMixer {
             Some(rx)
         }).collect()
     }
-    pub(crate) fn streamed(&mut self,e:&Edl,t:f64,d:f64,g:f64,inputs:&[std::sync::mpsc::Receiver<Result<Vec<[f64;2]>>>])->Result<Vec<[f32;2]>>{
-        let mut master=self.mix_inner(e,t,d,g,true,inputs)?;
+    pub(crate) fn streamed(&mut self,e:&Edl,t:f64,d:f64,g:f64,fade:bool,inputs:&[std::sync::mpsc::Receiver<Result<Vec<[f64;2]>>>])->Result<Vec<[f32;2]>>{
+        let mut master=self.mix_inner(e,t,d,g,fade,inputs,true)?;
         self.limiter.process(&mut master);
         Ok(master.into_iter().map(|f|[f[0] as f32,f[1] as f32]).collect())
     }
     fn mix_window(&mut self,e:&Edl,t:f64,d:f64,g:f64,fade:bool)->Result<Vec<[f64;2]>>{
-        self.mix_inner(e,t,d,g,fade,&[])
+        self.mix_inner(e,t,d,g,fade,&[],true)
     }
     fn mix_inner(
         &mut self,
@@ -877,6 +981,7 @@ impl ChunkedMixer {
         master_gain_lin: f64,
         fade_master_edges: bool,
         inputs:&[std::sync::mpsc::Receiver<Result<Vec<[f64;2]>>>],
+        sleep_layers: bool,
     ) -> Result<Vec<[f64; 2]>> {
         crate::composition::check()?;
         let _ = &self.allowed_roots;
@@ -904,8 +1009,9 @@ impl ChunkedMixer {
         }
         // Modo fone v4 (liga/desliga ao vivo sem recriar o mixer)
         if edl.headphone_binaural.unwrap_or(false) {
-            if self.crossfeed.is_none() {
-                self.crossfeed = Some(HeadphoneCrossfeed::new(sr_f));
+            let bs2b = headphone_bs2b(edl);
+            if self.crossfeed.as_ref().is_none_or(|crossfeed| crossfeed.is_bs2b() != bs2b) {
+                self.crossfeed = Some(if bs2b { HeadphoneCrossfeed::bs2b(sr_f) } else { HeadphoneCrossfeed::new(sr_f) });
             }
         } else {
             self.crossfeed = None;
@@ -991,6 +1097,18 @@ impl ChunkedMixer {
         }
         if !any_solo && edl.tracks.iter().any(|t|t.role==crate::edl::TrackRole::BaseAmbience && t.mute!=Some(true) && t.segments.iter().any(|s|matches!(s.remix_mode,crate::edl::RemixMode::SourceLoop|crate::edl::RemixMode::TextureWeave))) {self.guard.process(&mut master,sr_f);}
         let duration = edl.total_duration_sec as f64;
+        if sleep_layers && !any_solo {
+            // Depois do modo fone: a cama já é larga, e os tons não podem se misturar entre os ouvidos.
+            if let Some(bed) = &edl.acoustic_bed {
+                if self.bed.as_ref().is_none_or(|source| source.kind != bed.kind) {
+                    self.bed = Some(AcousticBedSource::new(sr_f, bed.kind, edl.uniqueness_seed));
+                }
+                if let Some(source) = &mut self.bed { source.add(&mut master, sr_f, start_sec, edl.target_lufs + bed.level_db); }
+            }
+            if let Some(sleep) = &edl.binaural_sleep {
+                BinauralSleepLayer::add(&mut master, sr_f, start_sec, duration, edl.target_lufs, sleep);
+            }
+        }
         if fade_master_edges && (start_sec < 3.0 || end_sec > duration - 5.0) {
             for (i, frame) in master.iter_mut().enumerate() {
                 let t = start_sec + i as f64 / sr_f;
@@ -1065,6 +1183,27 @@ mod tests {
             w.write_all(&r_val.to_le_bytes()).unwrap();
         }
         w.flush().unwrap();
+    }
+
+    #[test]
+    fn whole_recordings_never_pass_the_memory_ceiling() {
+        let dir = std::env::temp_dir().join(format!("bruma_teto_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = ["a", "b", "c"].map(|name| dir.join(format!("{name}.wav")));
+        for path in &paths { write_test_wav(path, 48000, 10, 1000, 1000); }
+        let (cache, ceiling) = (WholeCache::default(), 25 * 48000 * FRAME_BYTES);
+        let get = |path: &Path| cache.get(path, 48000, 610.0, ceiling);
+        let (first, second) = std::thread::scope(|scope| {
+            let twin = scope.spawn(|| get(&paths[0]));
+            (get(&paths[0]).unwrap(), twin.join().unwrap().unwrap())
+        });
+        assert!(Arc::ptr_eq(&first, &second), "a mesma gravação só ocupa espaço uma vez");
+        let other = get(&paths[1]).unwrap();
+        assert!(get(&paths[2]).is_none(), "a terceira passaria do teto");
+        drop(other);
+        assert!(get(&paths[2]).is_some(), "o espaço liberado volta a servir");
+        assert!(cache.lock().loading.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1214,7 +1353,7 @@ mod tests {
                     gain_db: 0.0,
                     pan: 0.0,
                     mute: Some(false),
-                    solo: Some(false),
+                    solo: Some(false), meander: None,
                     dsp_chain: None,
                     segments: vec![mk_seg("seg_a", &id_a)],
                 },
@@ -1226,13 +1365,13 @@ mod tests {
                     gain_db: 0.0,
                     pan: 0.0,
                     mute: Some(false),
-                    solo: Some(false),
+                    solo: Some(false), meander: None,
                     dsp_chain: None,
                     segments: vec![mk_seg("seg_b", &id_b)],
                 },
             ],
             chapter_markers: vec![],
-            headphone_binaural: None,
+            headphone_binaural: None, headphone_bs2b: None, acoustic_bed: None, binaural_sleep: None,
             creative_brief: None,
             master_automation: None,
             bass_mono_hz: None,
@@ -1247,6 +1386,61 @@ mod tests {
                        reference.render_window(&edl,start,0.25,0.9).unwrap());
         }
         drop((parallel,reference));
+
+        // Respiração orgânica: o ganho é a curva da timeline, igual em bloco pequeno e na exportação paralela.
+        let mut breathing = edl.clone();
+        breathing.tracks[0].meander = Some(true);
+        breathing.tracks[1].mute = Some(true);
+        let still = { let mut e = breathing.clone(); e.tracks[0].meander = None; e };
+        let render = |e: &Edl, blocks: usize| {
+            let mut mixer = if blocks == 1 { ChunkedMixer::export_mixer(e, &db_path, &roots).unwrap() } else { ChunkedMixer::new(e, &db_path, &roots, None).unwrap() };
+            let mut out = Vec::new();
+            for i in 0..blocks { out.extend(mixer.render_window_pre_limiter(e, 4.0 + i as f64 / blocks as f64, 1.0 / blocks as f64).unwrap()); }
+            out
+        };
+        let (plain, whole, small) = (render(&still, 1), render(&breathing, 1), render(&breathing, 100));
+        for i in (0..48_000).step_by(997).filter(|i| plain[*i][0].abs() > 1e-4) {
+            let expected = dsp::meander_db(&edl.project_id, "trk_a", 4.0 + i as f64 / 48_000.0);
+            assert!((util::lin_to_db(whole[i][0] / plain[i][0]) - expected).abs() < 1e-3, "{i}");
+            assert!((whole[i][0] - small[i][0]).abs() < 1e-6, "{i}");
+        }
+        // Ligar com o som tocando entra em rampa, sem degrau.
+        let mut live = ChunkedMixer::new(&still, &db_path, &roots, None).unwrap();
+        let before = live.render_window_pre_limiter(&still, 4.0, 0.01).unwrap();
+        let after = live.render_window_pre_limiter(&breathing, 4.01, 0.05).unwrap();
+        assert!((after[0][0] - before.last().unwrap()[0]).abs() < 1e-3);
+
+        // Recursos de sono: iguais na prévia em blocos pequenos e na exportação paralela, fora da
+        // calibração e fora de uma camada em solo.
+        let mut night = edl.clone();
+        night.tracks[1].pan = -0.8;
+        (night.headphone_binaural, night.headphone_bs2b) = (Some(true), Some(true));
+        let plain = night.clone();
+        night.acoustic_bed = Some(crate::edl::AcousticBed { kind: crate::edl::BedKind::Brown, level_db: -16.0 });
+        night.binaural_sleep = Some(crate::edl::BinauralSleep { enabled: true, level_db: -24.0, ..Default::default() });
+        let open = |edl: &Edl| ChunkedMixer::new(edl, &db_path, &roots, None).unwrap().for_offline_render();
+        let whole = open(&night).render_window(&night, 0.0, 4.0, 0.5).unwrap();
+        let mut live = open(&night);
+        let small: Vec<_> = (0..40).flat_map(|i| live.render_window(&night, i as f64 * 0.1, 0.1, 0.5).unwrap()).collect();
+        assert!(whole.iter().zip(&small).all(|(a, b)| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3));
+        let mut exported = ChunkedMixer::export_mixer(&night, &db_path, &roots).unwrap();
+        let mut offline = open(&night);
+        let never = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let inputs = exported.pipeline(scope, &night, 0.25, &never);
+            for i in 0..8 {
+                let start = i as f64 * 0.25;
+                assert_eq!(exported.streamed(&night, start, 0.25, 0.9, true, &inputs).unwrap(), offline.render_window(&night, start, 0.25, 0.9).unwrap());
+            }
+        });
+        let dry = open(&plain).render_window(&plain, 0.0, 4.0, 0.5).unwrap();
+        assert!(whole.iter().zip(&dry).skip(96_000).any(|(a, b)| (a[0] - b[0]).abs() > 1e-3));
+        assert_eq!(open(&night).render_window_pre_limiter(&night, 1.0, 1.0).unwrap(), open(&plain).render_window_pre_limiter(&plain, 1.0, 1.0).unwrap());
+        night.tracks[0].solo = Some(true);
+        let mut solo = plain.clone();
+        solo.tracks[0].solo = Some(true);
+        assert_eq!(open(&night).render_window(&night, 1.0, 1.0, 0.5).unwrap(), open(&solo).render_window(&solo, 1.0, 1.0, 0.5).unwrap());
+
         let mut piped=ChunkedMixer::export_mixer(&edl,&db_path,&roots).unwrap();
         let mut baseline=ChunkedMixer::new(&edl,&db_path,&roots,None).unwrap().for_offline_render();
         let cancel=std::sync::atomic::AtomicBool::new(false);
@@ -1254,7 +1448,7 @@ mod tests {
             let inputs=piped.pipeline(scope,&edl,0.25,&cancel);
             for i in 0..8{
                 let start=i as f64*0.25;
-                assert_eq!(piped.streamed(&edl,start,0.25,0.9,&inputs).unwrap(),baseline.render_window(&edl,start,0.25,0.9).unwrap());
+                assert_eq!(piped.streamed(&edl,start,0.25,0.9,true,&inputs).unwrap(),baseline.render_window(&edl,start,0.25,0.9).unwrap());
             }
         });
 
@@ -1293,7 +1487,7 @@ mod tests {
             gain_db: 0.0,
             pan: 0.0,
             mute: Some(false),
-            solo: Some(true),
+            solo: Some(true), meander: None,
             dsp_chain: None,
             segments: vec![mk_seg("seg_c", &id_c)],
         });

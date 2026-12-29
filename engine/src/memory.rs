@@ -58,6 +58,34 @@ pub fn channel(p: &AppPaths, id: &str) -> Result<String> {
         .unwrap_or("main")
         .into())
 }
+pub fn channel_name(p: &AppPaths, id: &str) -> Result<String> {
+    Ok(get(&db(p)?, "channel", id)?["name"].as_str().unwrap_or("Meu canal").into())
+}
+/// O modelo de som do canal (`template` no perfil), ou nulo.
+pub fn channel_template(p: &AppPaths, id: &str) -> Result<V> {
+    Ok(get(&db(p)?, "channel", id)?["template"].clone())
+}
+/// Aplica o modelo do canal a uma mixagem nova. O que o perfil não define fica como o motor escolheu.
+/// EQ e reverb valem para a chuva principal: as outras camadas já têm a distância da cena.
+pub fn apply_template(edl: &mut Edl, template: &V) -> Result<()> {
+    if let Some(patch) = template["dsp"]["patch"].as_object() {
+        for track in edl.tracks.iter_mut().filter(|t| t.role == crate::edl::TrackRole::BaseAmbience) {
+            let mut chain = serde_json::to_value(track.dsp_chain.clone().unwrap_or_default())?;
+            for (key, value) in patch { chain[key] = value.clone(); }
+            track.dsp_chain = Some(serde_json::from_value(chain)?);
+        }
+    }
+    match &template["bed"] {
+        V::Bool(false) => edl.acoustic_bed = None,
+        bed @ V::Object(_) => edl.acoustic_bed = Some(serde_json::from_value(bed.clone())?),
+        _ => {}
+    }
+    if template["headphone"] == true {
+        edl.headphone_binaural = Some(true);
+        edl.headphone_bs2b = Some(true);
+    }
+    Ok(())
+}
 pub fn assignments(p: &AppPaths) -> Result<HashMap<String, String>> {
     let c = db(p)?;
     let mut q = c.prepare("SELECT k,v FROM docs WHERE kind='project'")?;
@@ -72,6 +100,36 @@ pub fn bind(p: &AppPaths, id: &str, ch: &str) -> Result<()> {
     let c = db(p)?;
     ensure!(!get(&c, "channel", ch)?.is_null(), "Canal indisponível");
     put(&c, "project", id, &json!(ch))
+}
+/// Leva os vínculos de canal para o histórico do Auditor e lê o que já foi feito nesse canal.
+pub fn channel_history(p: &AppPaths, project_id: &str) -> Result<crate::creative::HistoryDigest> {
+    if p.catalog_db.exists() {
+        let mut c = Connection::open(&p.catalog_db)?;
+        crate::uniqueness::init_tables(&c)?;
+        let tx = c.transaction()?;
+        for (project, ch) in assignments(p)? {
+            crate::uniqueness::set_project_channel(&tx, &project, &ch)?;
+        }
+        tx.commit()?;
+        crate::uniqueness::protect(&c)?;
+    }
+    let mut digest = crate::creative::review_channel_history(&p.catalog_db, project_id, 40, &channel(p, project_id)?)?;
+    digest.family = crate::project::variation_family(p, project_id);
+    Ok(digest)
+}
+/// Limites do Auditor com os ajustes de Inteligência > Originalidade.
+pub fn originality_rules(p: &AppPaths) -> Result<crate::creative::OriginalityRules> {
+    let prefs = prefs(p)?;
+    let mut rules = crate::creative::OriginalityRules::default();
+    if let Some(limit) = prefs["cumulative_block"].as_f64() {
+        rules.cumulative_block_pct = (limit > 0.0).then_some(limit.min(100.0));
+    }
+    rules.drafts_block = prefs["drafts_block"] == true;
+    Ok(rules)
+}
+/// Auditoria desta mixagem contra o histórico como ele está agora.
+pub fn originality_now(p: &AppPaths, e: &Edl) -> Result<crate::creative::OriginalityReport> {
+    crate::creative::audit_originality(&p.catalog_db, e, &channel_history(p, &e.project_id)?, &originality_rules(p)?)
 }
 pub fn id() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -201,67 +259,127 @@ fn words(text: &str) -> HashSet<String> {
         .map(String::from)
         .collect()
 }
-fn acoustic(a: &V, b: &V) -> bool {
-    let (x, y) = (&a["ac"], &b["ac"]);
-    num(x, "ready") > 0.
-        && num(y, "ready") > 0.
-        && s(x, "category") == s(y, "category")
-        && (num(x, "hz") - num(y, "hz")).abs() < 60.
-        && (num(x, "lu") - num(y, "lu")).abs() < 1.
-        && (num(x, "tr") - num(y, "tr")).abs() < 0.05
-        && (num(x, "duration") - num(y, "duration")).abs() < 0.8
+/// Identidade canônica de cada gravação do catálogo, a mesma do Auditor de Originalidade.
+fn identities(p: &AppPaths) -> Result<HashMap<String, String>> {
+    if !p.catalog_db.exists() {
+        return Ok(HashMap::new());
+    }
+    let c = catalog(p)?;
+    let mut q = c.prepare("SELECT clip_id,root_folder,rel_path FROM vfx_files")?;
+    let rows = q.query_map([], |r| {
+        Ok((r.get(0)?, crate::creative::canonical_clip_identity(&r.get::<_, String>(1)?, &r.get::<_, String>(2)?)))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
-fn audit(cur: &V, history: &[V]) -> V {
-    let mut same = V::Null;
-    let mut other = V::Null;
-    let mut flags = vec![];
-    let mut seen = HashSet::new();
-    let tokens = words(s(cur, "text"));
+/// Perfil acústico já lido do JSON. `None` quando a gravação não foi analisada.
+struct Sound<'a> { category: &'a str, hz: f64, lu: f64, tr: f64, duration: f64 }
+impl<'a> Sound<'a> {
+    fn of(clip: &'a V) -> Option<Self> {
+        let x = &clip["ac"];
+        (num(x, "ready") > 0.).then(|| Self { category: s(x, "category"), hz: num(x, "hz"), lu: num(x, "lu"), tr: num(x, "tr"), duration: num(x, "duration") })
+    }
+    /// Faixas de 60 Hz e 1 LU, as mesmas tolerâncias de `like`: um par parecido cai na mesma faixa ou na vizinha.
+    fn bucket(&self) -> (&'a str, i64, i64) {
+        (self.category, (self.hz / 60.).floor() as i64, self.lu.floor() as i64)
+    }
+    fn like(&self, y: &Self) -> bool {
+        (self.hz - y.hz).abs() < 60.
+            && (self.lu - y.lu).abs() < 1.
+            && (self.tr - y.tr).abs() < 0.05
+            && (self.duration - y.duration).abs() < 0.8
+    }
+}
+struct Slice { video: usize, a: f64, b: f64, at: f64 }
+#[derive(Clone, Default)]
+struct Reuse { file: f64, overlap: f64, order: f64, sound: f64 }
+/// `ids`: identidade canônica por gravação (ver `identities`). O conteúdo idêntico (`file`) também conta.
+fn audit(cur: &V, history: &[V], ids: &HashMap<String, String>) -> V {
+    const MAX_FLAGS: usize = 100;
+    let keys = |x| [s(x, "file"), ids.get(s(x, "src")).map_or("", String::as_str)];
+    let wanted: HashSet<&str> = clips(cur).flat_map(keys).filter(|k| !k.is_empty()).collect();
+    let mut slices: HashMap<&str, Vec<Slice>> = HashMap::new();
+    let mut sounds: HashMap<(&str, i64, i64), Vec<(usize, Sound)>> = HashMap::new();
+    for (video, r) in history.iter().enumerate().filter(|(_, r)| r["id"] != cur["id"]) {
+        let mut heard = HashSet::new();
+        for y in clips(r) {
+            for k in keys(y).into_iter().filter(|k| wanted.contains(k)) {
+                slices.entry(k).or_default().push(Slice { video, a: num(y, "a"), b: num(y, "b"), at: num(y, "at") });
+            }
+            if heard.insert(s(y, "src")) {
+                if let Some(sound) = Sound::of(y) {
+                    sounds.entry(sound.bucket()).or_default().push((video, sound));
+                }
+            }
+        }
+    }
+    let same_channel: Vec<bool> = history.iter().map(|r| r["channel"] == cur["channel"]).collect();
+    // Outra revisão deste mesmo projeto não é um vídeo anterior do canal.
+    let in_channel: Vec<bool> = history.iter().zip(&same_channel)
+        .map(|(r, same)| *same && (r["project"].is_null() || r["project"] != cur["project"])).collect();
+
     let total = clips(cur)
         .map(|x| (num(x, "end") - num(x, "at")).max(0.))
         .sum::<f64>()
         .max(0.01);
-    for r in history {
-        if r["id"] == cur["id"] {
-            continue;
-        }
-        let target = if r["channel"] == cur["channel"] {
-            &mut same
-        } else {
-            &mut other
-        };
-        let mut file = 0.;
-        let mut overlap = 0.;
-        let mut sound = 0.;
-        let mut order = 0.;
-        let mut by_file: HashMap<&str, Vec<&V>> = HashMap::new();
-        for y in clips(r) {
-            by_file.entry(s(y, "file")).or_default().push(y)
-        }
-        for x in clips(cur) {
-            let len = (num(x, "end") - num(x, "at")).max(0.);
-            let matches = by_file.get(s(x, "file"));
-            let mut ov = 0f64;
-            if let Some(ms) = matches {
-                file += len;
-                for y in ms {
-                    ov = ov.max(
-                        ((num(x, "b").min(num(y, "b")) - num(x, "a").max(num(y, "a")))
-                            / (num(x, "b") - num(x, "a")).max(0.001))
-                        .clamp(0., 1.),
-                    )
-                }
-                overlap += len * ov;
-                if ms.iter().any(|y| (num(x, "at") - num(y, "at")).abs() < 15.) {
-                    order += len
-                }
-            } else if clips(r).any(|y| acoustic(x, y)) {
-                sound += len
-            }
-            if ov >= 0.4 && flags.len() < 100 && seen.insert(s(x, "seg")) {
-                flags.push(json!({"seg":x["seg"],"name":x["name"],"at":x["at"],"a":x["a"],"b":x["b"],"title":r["title"],"channel":r["channel"],"pct":(ov*100.).round()}));
+    let mut reuse = vec![Reuse::default(); history.len()];
+    let mut cumulative = 0.;
+    let mut flags = vec![];
+    let mut seen = HashSet::new();
+    let mut similar: HashMap<&str, HashSet<usize>> = HashMap::new();
+    for x in clips(cur) {
+        let len = (num(x, "end") - num(x, "at")).max(0.);
+        let (a, b, at) = (num(x, "a"), num(x, "b"), num(x, "at"));
+        let source = (b - a).max(0.001);
+        // Por vídeo: maior fração repetida e se toca na mesma altura da timeline.
+        let mut hits: HashMap<usize, (f64, bool)> = HashMap::new();
+        let mut windows = vec![];
+        for y in keys(x).into_iter().filter_map(|k| slices.get(k)).flatten() {
+            let ov = ((b.min(y.b) - a.max(y.a)) / source).clamp(0., 1.);
+            let hit = hits.entry(y.video).or_default();
+            hit.0 = hit.0.max(ov);
+            hit.1 |= (at - y.at).abs() < 15.;
+            if ov > 0. && in_channel[y.video] {
+                windows.push([y.a, y.b]);
             }
         }
+        crate::creative::merge(&mut windows);
+        cumulative += len * (windows.iter().map(|w| crate::creative::overlap([a, b], *w)).sum::<f64>() / source).min(1.);
+        for (&video, &(ov, near)) in &hits {
+            let r = &mut reuse[video];
+            r.file += len;
+            r.overlap += len * ov;
+            if near {
+                r.order += len
+            }
+        }
+        for &video in similar.entry(s(x, "src")).or_insert_with(|| {
+            let Some(sound) = Sound::of(x) else { return HashSet::new() };
+            let (category, hz, lu) = sound.bucket();
+            (hz - 1..=hz + 1).flat_map(|hz| (lu - 1..=lu + 1).map(move |lu| (category, hz, lu)))
+                .filter_map(|k| sounds.get(&k)).flatten()
+                .filter(|(_, y)| sound.like(y)).map(|(video, _)| *video).collect()
+        }).iter() {
+            if !hits.contains_key(&video) {
+                reuse[video].sound += len
+            }
+        }
+        // O vídeo mais recente que repete 40% ou mais do trecho.
+        if let Some((video, ov)) = hits.iter().filter(|(_, h)| h.0 >= 0.4).map(|(v, h)| (*v, h.0)).min_by_key(|h| h.0) {
+            if seen.insert(s(x, "seg")) {
+                let r = &history[video];
+                flags.push((video, json!({"seg":x["seg"],"name":x["name"],"at":x["at"],"a":x["a"],"b":x["b"],"title":r["title"],"channel":r["channel"],"pct":(ov*100.).round()})));
+            }
+        }
+    }
+    flags.sort_by_key(|f| f.0);
+    let total_flags = flags.len();
+
+    let mut same = V::Null;
+    let mut other = V::Null;
+    let tokens = words(s(cur, "text"));
+    for (video, r) in history.iter().enumerate().filter(|(_, r)| r["id"] != cur["id"]) {
+        let target = if same_channel[video] { &mut same } else { &mut other };
+        let Reuse { file, overlap, order, sound } = reuse[video];
         let w = words(s(r, "text"));
         let sim = tokens.intersection(&w).count() as f64 / tokens.union(&w).count().max(1) as f64;
         let risk = ((file * 0.4 + overlap * 0.30 + order * 0.12 + sound * 0.08) / total
@@ -271,7 +389,8 @@ fn audit(cur: &V, history: &[V]) -> V {
             *target = json!({"title":r["title"],"channel":r["channel"],"risk":risk,"file":file/total,"overlap":overlap/total,"order":order/total,"sound":sound/total,"text":sim,"score":(100.-100.*risk).round()});
         }
     }
-    json!({"same":same,"other":other,"flags":flags,"count":clips(cur).count(),"analyzed":clips(cur).filter(|a|num(&a["ac"],"ready")>0.).count()})
+    json!({"same":same,"other":other,"flags":flags.into_iter().take(MAX_FLAGS).map(|f| f.1).collect::<Vec<_>>(),"total_flags_count":total_flags,
+        "cumulative_channel_risk":cumulative/total,"count":clips(cur).count(),"analyzed":clips(cur).filter(|a|num(&a["ac"],"ready")>0.).count()})
 }
 
 pub fn record(p: &AppPaths, v: &V) -> Result<()> {
@@ -402,7 +521,7 @@ pub fn control(p: &AppPaths, op: &str, v: V) -> Result<V> {
 }
 pub fn report(p: &AppPaths, cur: &V) -> Result<V> {
     let c = db(p)?;
-    let mut a = audit(cur, &list(&c, "mix")?);
+    let mut a = audit(cur, &list(&c, "mix")?, &identities(p)?);
     a["id"] = cur["id"].clone();
     a["channel"] = cur["channel"].clone();
     a["project"] = cur["project"].clone();
@@ -493,11 +612,17 @@ fn key(pw: &str, salt: &[u8]) -> Result<Aes256Gcm> {
     pbkdf2::pbkdf2_hmac::<sha2::Sha256>(pw.as_bytes(), salt, 600000, &mut buf);
     Ok(Aes256Gcm::new((&buf).into()))
 }
+/// O histórico do Auditor, já conferido com a cópia protegida.
+fn originality(p: &AppPaths) -> Result<Connection> {
+    let c = crate::catalog::init_db(&p.catalog_db)?;
+    crate::uniqueness::init_tables(&c)?;
+    Ok(c)
+}
 pub fn backup(p: &AppPaths, pw: &str, folder: &Path) -> Result<PathBuf> {
     ensure!(folder.is_absolute(), "Selecione uma pasta absoluta");
     let c = db(p)?;
     let mut q = c.prepare("SELECT kind,k,v,stamp FROM docs WHERE kind!='setting'")?;
-    let rows = q
+    let mut rows = q
         .query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -507,6 +632,10 @@ pub fn backup(p: &AppPaths, pw: &str, folder: &Path) -> Result<PathBuf> {
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let now = chrono::Utc::now().timestamp();
+    for (project, tables) in crate::uniqueness::export_history(&originality(p)?)? {
+        rows.push(("originality".into(), project, tables.to_string(), now));
+    }
     let mut buf = b"BRUMA03".to_vec();
     let mut salt = [0; 28];
     OsRng.fill_bytes(&mut salt);
@@ -542,12 +671,14 @@ pub fn restore(p: &AppPaths, pw: &str, file: &Path, apply: bool) -> Result<usize
     let rows: Vec<(String, String, String, i64)> = serde_json::from_slice(&bytes)?;
     let mut c = db(p)?;
     let tx = c.transaction()?;
+    let mut history = originality(p)?;
+    let audit = history.transaction()?;
     let mut n = 0;
     for (t, k, v, time) in rows {
         ensure!(
             matches!(
                 t.as_str(),
-                "channel" | "project" | "mix" | "summary" | "job" | "post" | "protected" | "audit"
+                "channel" | "project" | "mix" | "summary" | "job" | "post" | "protected" | "audit" | "originality"
             ),
             "Registro inválido"
         );
@@ -560,6 +691,10 @@ pub fn restore(p: &AppPaths, pw: &str, file: &Path, apply: bool) -> Result<usize
             },
             "Formato inválido"
         );
+        if t == "originality" {
+            n += usize::from(crate::uniqueness::import_history(&audit, &k, &obj)?);
+            continue;
+        }
         if t == "channel"
             && k == "main"
             && get(&tx, "channel", "main")?["name"] == "Meu canal"
@@ -574,7 +709,9 @@ pub fn restore(p: &AppPaths, pw: &str, file: &Path, apply: bool) -> Result<usize
         )?;
     }
     if apply {
-        tx.commit()?
+        audit.commit()?;
+        tx.commit()?;
+        crate::uniqueness::protect(&history)?;
     }
     Ok(n)
 }
@@ -646,6 +783,29 @@ mod tests {
         assert_eq!(channel(&p,"antigo").unwrap(),"main");
         assert_eq!(list(&db(&p).unwrap(),"channel").unwrap().len(),2);
     }
+    #[test]
+    fn channel_template_is_saved_and_shapes_new_mixes() {
+        let p = root();
+        control(&p, "channel", json!({"name":"Sono","template":{"dsp":{"id":"vidro","patch":{"highpass_hz":32,"reverb_mix":0.14}},
+            "bed":{"kind":"pink","level_db":-30.0},"headphone":true,"sensations":["dormir_profundo"]}})).unwrap();
+        let id = selected(&p).unwrap();
+        let mut edl = crate::uniqueness::tests::make_edl("novo", "clip_a", 0.0, 60.0);
+        let mut wind = edl.tracks[0].clone();
+        (wind.id, wind.role, wind.dsp_chain) = ("vento".into(), crate::edl::TrackRole::SecondaryTexture, None);
+        edl.tracks[0].dsp_chain = Some(crate::edl::DspChain { tape_warmth_pct: Some(9.0), ..Default::default() });
+        edl.tracks.push(wind);
+        let before = serde_json::to_value(&edl).unwrap();
+        apply_template(&mut edl, &channel_template(&p, "main").unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&edl).unwrap(), before, "canal sem modelo não muda nada");
+        apply_template(&mut edl, &channel_template(&p, &id).unwrap()).unwrap();
+        let chain = edl.tracks[0].dsp_chain.as_ref().unwrap();
+        assert_eq!((chain.highpass_hz, chain.reverb_mix, chain.tape_warmth_pct), (Some(32.0), Some(0.14), Some(9.0)));
+        assert!(edl.tracks[1].dsp_chain.is_none());
+        assert_eq!(edl.acoustic_bed.unwrap().level_db, -30.0);
+        assert_eq!((edl.headphone_binaural, edl.headphone_bs2b), (Some(true), Some(true)));
+        apply_template(&mut edl, &json!({"bed":false})).unwrap();
+        assert!(edl.acoustic_bed.is_none());
+    }
     fn sample(ch: &str, k: &str) -> V {
         json!({"id":k,"job":id(),"channel":ch,"title":"Cabana","text":"chuva constante","clips":[{"src":"orig","file":"hash","a":0,"b":40,"at":0,"end":40,"seg":"x"}]})
     }
@@ -669,6 +829,121 @@ mod tests {
         let mut usage = HashMap::new();
         enrich(&p, "proj", &mut usage)?;
         assert_eq!(usage["orig"], 12);
+        Ok(())
+    }
+    fn clip(src: &str, from: f64, to: f64, at: f64) -> V {
+        json!({"src":src,"file":format!("hash-{src}"),"a":from,"b":to,"at":at,"end":at+to-from,"seg":format!("{src}@{at}")})
+    }
+    #[test]
+    fn same_recording_counts_across_formats_and_videos() {
+        let ids: HashMap<String, String> = [("wav", "Chuva/Telhado.wav"), ("mp3", "Chuva\\Telhado.mp3"), ("used", "Chuva/(USADO) Telhado.wav"), ("sea", "Mar.wav")]
+            .map(|(src, path)| (src.to_string(), crate::creative::canonical_clip_identity("D:\\VFX", path))).into();
+        let video = |id: &str, ch: &str, clips: Vec<V>| json!({"id":id,"project":id,"channel":ch,"title":id,"text":"","clips":clips});
+        let cur = video("novo", "chuva", vec![clip("wav", 0., 100., 0.), clip("sea", 0., 100., 100.)]);
+        let past = [
+            video("a", "chuva", vec![clip("mp3", 0., 40., 0.)]),
+            video("b", "chuva", vec![clip("used", 30., 60., 0.)]),
+            video("c", "outro", vec![clip("wav", 0., 100., 0.)]),
+        ];
+        let a = audit(&cur, &past, &ids);
+        assert_eq!(a["same"]["overlap"], 0.2);
+        assert_eq!(a["other"]["overlap"], 0.5);
+        assert!((num(&a, "cumulative_channel_risk") - 0.3).abs() < 1e-9, "a união de a e b cobre 60 dos 200 s: {a}");
+        let mut again = cur.clone();
+        again["id"] = json!("outra revisão");
+        assert_eq!(audit(&cur, &[again], &ids)["cumulative_channel_risk"], 0.0);
+
+        let many = video("novo", "chuva", (0..150).map(|i| clip("wav", 0., 40., i as f64 * 40.)).collect());
+        let a = audit(&many, &past, &ids);
+        assert_eq!((a["flags"].as_array().unwrap().len(), &a["total_flags_count"]), (100, &json!(150)));
+    }
+    /// 100 projetos com 300 trechos cada, perfis acústicos diferentes e 60 gravações por projeto.
+    fn library() -> (V, Vec<V>) {
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+        let acoustics: Vec<V> = (0..600).map(|i| json!({"ready":1,"category":format!("tipo{}", i % 3),"hz":rng.gen_range(300.0..4000.0),
+            "lu":rng.gen_range(-40.0..-12.0),"tr":rng.gen_range(0.0..0.2),"duration":rng.gen_range(60.0..64.0)})).collect();
+        let mut videos: Vec<V> = (0..101).map(|v| {
+            let pool: Vec<usize> = (0..60).map(|_| rng.gen_range(0..600)).collect();
+            let clips: Vec<V> = (0..300).map(|i| {
+                let n = pool[rng.gen_range(0..60)];
+                let from = rng.gen_range(0.0..30.0);
+                let mut c = clip(&format!("g{n}"), from, from + 30., i as f64 * 120.);
+                c["ac"] = acoustics[n].clone();
+                c
+            }).collect();
+            json!({"id":format!("m{v}"),"project":format!("p{v}"),"channel":if v % 2 == 0 {"chuva"} else {"outro"},"title":format!("v{v}"),"text":"chuva constante no telhado","clips":clips})
+        }).collect();
+        (videos.remove(0), videos)
+    }
+    #[test]
+    fn similar_sound_crosses_the_bucket_edge() {
+        let one = |id: &str, hz: f64, lu: f64| {
+            let mut c = clip(id, 0., 30., 0.);
+            c["ac"] = json!({"ready":1,"category":"chuva","hz":hz,"lu":lu,"tr":0.1,"duration":60});
+            json!({"id":id,"channel":"main","text":"","clips":[c]})
+        };
+        let sound = |hz, lu| audit(&one("novo", 599., -20.1), &[one("velho", hz, lu)], &HashMap::new())["same"]["sound"].clone();
+        assert_eq!(sound(650., -19.5), 1.0);
+        assert_eq!(sound(660., -19.5), 0.0);
+    }
+    #[test]
+    fn audits_a_hundred_projects_in_under_50_ms() {
+        let (cur, history) = library();
+        // O melhor de cinco: os outros testes disputam o processador.
+        let best = (0..5).map(|_| { let t = std::time::Instant::now(); audit(&cur, &history, &HashMap::new()); t.elapsed() }).min().unwrap();
+        eprintln!("auditoria: {best:?}");
+        assert!(best.as_millis() < 50, "{best:?}");
+    }
+    fn lose_catalog(p: &AppPaths) {
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = fs::remove_file(format!("{}{suffix}", p.catalog_db.display()));
+        }
+        assert!(!p.catalog_db.exists());
+    }
+    /// Um vídeo publicado com direção criativa e um rascunho.
+    fn seed_history(p: &AppPaths) -> Result<Vec<(String, V)>> {
+        use crate::{creative, uniqueness::{self, tests::make_edl}};
+        uniqueness::record_publication(&p.catalog_db, "Publicado", &make_edl("pub", "clip_a", 0.25, 90.1), "main")?;
+        uniqueness::set_acoustic_fingerprint(&p.catalog_db, "pub", &"80".repeat(18))?;
+        creative::record_brief(&p.catalog_db, "pub", "Publicado", &creative::generate_brief(7, 0, 0, 4))?;
+        uniqueness::record_project_edl(&p.catalog_db, "Rascunho", &make_edl("ras", "clip_b", 5.0, 60.0))?;
+        uniqueness::export_history(&originality(p)?)
+    }
+    #[test]
+    fn originality_survives_a_lost_catalog() -> Result<()> {
+        let p = root();
+        let before = seed_history(&p)?;
+        assert_eq!(before.len(), 2);
+        assert_eq!(before[0].1["projects_history"][0]["acoustic_fingerprint"], "80".repeat(18));
+        for table in ["projects_history", "used_slices", "layer_pairings", "creative_history"] {
+            assert_eq!(before[0].1[table].as_array().map(Vec::len), Some(1), "{table}");
+        }
+        lose_catalog(&p);
+        assert_eq!(crate::uniqueness::export_history(&originality(&p)?)?, before);
+        // Cópia danificada: é refeita a partir do catálogo.
+        let copy = dir(&p).join("originality_history.sqlite");
+        fs::write(&copy, b"isto nao e um banco de dados sqlite")?;
+        originality(&p)?;
+        lose_catalog(&p);
+        assert_eq!(crate::uniqueness::export_history(&originality(&p)?)?, before);
+        Ok(())
+    }
+    #[test]
+    fn backup_brings_originality_back() -> Result<()> {
+        let p = root();
+        let before = seed_history(&p)?;
+        let pw = "senha-longa-de-teste";
+        let f = backup(&p, pw, &dir(&p))?;
+        lose_catalog(&p);
+        fs::remove_file(dir(&p).join("originality_history.sqlite"))?;
+        assert!(crate::uniqueness::export_history(&originality(&p)?)?.is_empty());
+        assert_eq!(restore(&p, pw, &f, false)?, 2);
+        assert!(crate::uniqueness::export_history(&originality(&p)?)?.is_empty());
+        restore(&p, pw, &f, true)?;
+        assert_eq!(crate::uniqueness::export_history(&originality(&p)?)?, before);
+        assert_eq!(restore(&p, pw, &f, true)?, 0);
+        assert_eq!(crate::uniqueness::export_history(&originality(&p)?)?, before);
         Ok(())
     }
     #[test]

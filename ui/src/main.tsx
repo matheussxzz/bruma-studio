@@ -10,7 +10,7 @@ import "./Studio13.css"
 import {applyTheme} from './theme'
 import {observeWindow} from './liquid/windowState'
 applyTheme()
-observeWindow()
+if(!("__BRUMA_ENCODER__" in window))observeWindow()
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {"__BRUMA_ENCODER__" in window ? <EncoderWindow/> : <App />}

@@ -1,6 +1,30 @@
-# Bruma Studio v2.17.0
+# Bruma Studio v3.13.0
 
-## Bruma Encoder · v2.17.0
+## Atalhos do editor
+
+| Tecla | O que faz |
+|---|---|
+| Espaço | Tocar ou pausar |
+| ← / → | Voltar ou avançar 10 segundos |
+| Shift + ← / → | Voltar ou avançar 1 minuto |
+| Home | Voltar ao início |
+| Alt + ← / → | Mover o clipe selecionado em 1 segundo |
+| Ctrl+1, 2, 3, 4 | Abrir Diretor, Manual (Inspetor), Relatório ou Equipe |
+| Ctrl+K, Ctrl+D | Dividir ou duplicar o clipe |
+| Ctrl+Z, Ctrl+Shift+Z | Desfazer ou refazer |
+| Ctrl+E, Ctrl+, | Abrir Exportar ou Ajustes |
+
+Enquanto você digita em um campo, as setas, Home e Ctrl+número não mexem no editor.
+
+## Respiração orgânica, diagnóstico e modelo do canal
+
+O botão ≈ de cada faixa liga a respiração orgânica: o volume deriva devagar, até 1,5 dB para mais ou para menos, em ciclos de 6 a 18 minutos. A onda aparece sobre os clipes. A linha amarela é o volume; a tracejada, a distância.
+
+Clique em um clipe da timeline, ou no nome de uma gravação do acervo, para ver volume, chiado, estalos, o trecho limpo mais longo e em quantos vídeos publicados do canal ela já tocou.
+
+Em Inteligência > Canais, o Modelo de som guarda EQ e reverb da chuva principal, cama de ruído, modo fone e sensações preferidas. Ele vale para os próximos vídeos do canal.
+
+## Bruma Encoder
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 
@@ -119,14 +143,14 @@ O Diretor e o chat começam locais. Em Ajustes escolha um provedor por função.
 O botão de registro em Ajustes solicita confirmação. Para configurar só um host, use o exemplo abaixo no cliente compatível com mcpServers. Ajuste o caminho se instalar ou mover. O servidor usa Dados-v1 ao lado do próprio executável. Para apontar outra pasta passe --data-dir seguido do caminho. Não inicie o servidor por duplo clique para editar áudio.
 
 ```json
-{"mcpServers":{"bruma-studio":{"command":"F:/Codex/Bruma Studio v2.13.0/2 - Programa portatil/Bruma-MCP.exe","args":[]}}}
+{"mcpServers":{"bruma-studio":{"command":"C:/caminho/do/Bruma Studio/Bruma-MCP.exe","args":[]}}}
 ```
 
 Para Codex, a seção equivalente em config.toml é
 
 ```toml
 [mcp_servers.bruma-studio]
-command = "F:/Codex/Bruma Studio v2.13.0/2 - Programa portatil/Bruma-MCP.exe"
+command = "C:/caminho/do/Bruma Studio/Bruma-MCP.exe"
 ```
 
 Abra o projeto no Bruma e peça ao host que use project_get_mix_summary. As 17 ferramentas incluem leitura de contexto, busca e análise de gravações, composição, alterações de camadas, variação, diagnóstico e relatório. As ferramentas de edição alteram o projeto ativo. Feche o programa antes de copiar Dados-v1 para backup. O cache e as exportações podem ocupar vários GB.

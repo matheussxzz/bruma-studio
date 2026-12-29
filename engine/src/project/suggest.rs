@@ -46,6 +46,51 @@ const BED_SEC: f64 = 18.0;
 /// Gravações mostradas à IA.
 const AI_OPTIONS: usize = 110;
 
+/// Diagnóstico rápido de uma gravação: só o que o catálogo já mediu, sem reler o áudio.
+#[derive(Serialize, Clone, Debug)]
+pub struct ClipDiagnosis {
+    pub filename: String,
+    pub lufs: f64,
+    /// Força de 8 kHz para cima em relação ao som todo. Vazio = gravação ainda sem análise completa.
+    pub air_db: Option<f64>,
+    /// O mesmo limite que faz a composição suavizar os agudos da faixa.
+    pub hiss: bool,
+    pub clicks: Option<bool>,
+    /// O trecho limpo mais longo.
+    pub clean_zone: Option<[f64; 2]>,
+    pub channel: String,
+    /// Vídeos publicados do canal que já tocaram esta gravação (WAV, MP3 e cópia contam como uma).
+    pub plays_in_channel: usize,
+}
+
+pub fn diagnose_clip(paths: &AppPaths, project_id: Option<&str>, clip_id: &str) -> Result<ClipDiagnosis> {
+    let conn = catalog::init_db(&paths.catalog_db)?;
+    crate::uniqueness::init_tables(&conn)?;
+    let record = catalog::get_clip_by_id(&paths.catalog_db, clip_id)?;
+    let channel = match project_id {
+        Some(id) => crate::memory::channel(paths, id)?,
+        None => crate::memory::selected(paths)?,
+    };
+    let same = creative::canonical_clip_identity(&record.root_folder, &record.rel_path);
+    let links = crate::memory::assignments(paths)?;
+    let mut played = conn.prepare("SELECT DISTINCT h.project_id, f.clip_id, f.root_folder, f.rel_path FROM used_slices u
+        JOIN projects_history h ON h.project_id = u.project_id JOIN vfx_files f ON f.clip_id = u.source_clip_id
+        WHERE h.publication_status = 'published'")?;
+    let videos: HashSet<String> = played.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?.into_iter()
+        .filter(|(project, clip, root, rel)| Some(project.as_str()) != project_id
+            && links.get(project).map_or("main", String::as_str) == channel
+            && (clip == clip_id || creative::canonical_clip_identity(root, rel) == same))
+        .map(|(project, ..)| project).collect();
+    let entry = record.entry;
+    Ok(ClipDiagnosis {
+        filename: entry.filename, lufs: entry.integrated_lufs, air_db: entry.band_air_db, hiss: entry.band_air_db.is_some_and(|air| air > HISS_AIR_DB),
+        clicks: entry.has_clicks,
+        clean_zone: entry.clean_zones.into_iter().flatten().max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0]))),
+        channel: crate::memory::channel_name(paths, &channel)?, plays_in_channel: videos.len(),
+    })
+}
+
 #[derive(Serialize, Clone, Debug)]
 pub struct Suggestion {
     pub clip_id: String,
@@ -207,7 +252,7 @@ pub fn add_suggested_layer(paths: &AppPaths, roots: &[String], bundle: &Path, cl
     for (i, segment) in segments.iter_mut().enumerate() { segment.segment_id = format!("seg_{id}_{i}"); }
     let jump = segments[0].timeline_start_sec;
     edl.tracks.push(Track { id: id.clone(), name: name.into(), role: TrackRole::SecondaryTexture, color_token: Some(ColorToken::NatureSage),
-        gain_db: (gain_db * 10.0).round() / 10.0, pan: pan.clamp(-1.0, 1.0), mute: Some(false), solo: Some(false), dsp_chain: None, segments });
+        gain_db: (gain_db * 10.0).round() / 10.0, pan: pan.clamp(-1.0, 1.0), mute: Some(false), solo: Some(false), meander: None, dsp_chain: None, segments });
     edl.cached_calibration_gain = None;
     commit_chat_edit(paths, roots, bundle, state, &old, edl, vec![format!("Camada sugerida '{name}' adicionada: {}", clip.filename)], Some(jump), "diretor_criativo", None)?;
     Ok(id)
@@ -258,6 +303,34 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].clip_id.as_str(), found[0].level_db, found[0].pan, found[0].per_hour), ("puddle", -20.0, 0.6, 0.0));
         assert!(read_ai_reply("desculpe, não consigo", &options, &HashMap::new()).is_err());
+    }
+
+    #[test]
+    fn diagnosis_counts_the_videos_of_the_channel_once_per_recording() {
+        let root = crate::uniqueness::tests::tempfile_dir("diagnostico");
+        let paths = AppPaths::resolve(Some(root.clone())).unwrap();
+        let conn = catalog::init_db(&paths.catalog_db).unwrap();
+        for (id, rel) in [("wav", "Chuva/Telhado.wav"), ("mp3", "Chuva/Telhado.mp3"), ("mar", "Mar.wav")] {
+            conn.execute("INSERT INTO vfx_files (clip_id, blake3_hash, root_folder, rel_path, filename, category, duration_sec, sample_rate, channels,
+                file_size, integrated_lufs, true_peak_dbtp, noise_floor_dbfs, spectral_centroid_hz, transient_density, loop_suitability, tags_norm, indexed_at)
+                VALUES (?1, ?1, 'D:/VFX', ?2, ?2, 'raiz', 90, 48000, 2, 1, -24, -3, -60, 2000, 0.1, 0.8, '', '1')", [id, rel]).unwrap();
+        }
+        crate::memory::control(&paths, "channel", serde_json::json!({"name":"Outro"})).unwrap();
+        let other = crate::memory::selected(&paths).unwrap();
+        for (video, clip) in [("v1", "wav"), ("v2", "mp3"), ("v3", "mar"), ("v4", "wav"), ("atual", "wav")] {
+            crate::uniqueness::record_publication(&paths.catalog_db, video, &crate::uniqueness::tests::make_edl(video, clip, 0.0, 60.0), "main").unwrap();
+        }
+        crate::uniqueness::record_project_edl(&paths.catalog_db, "rascunho", &crate::uniqueness::tests::make_edl("rascunho", "wav", 0.0, 60.0)).unwrap();
+        crate::memory::bind(&paths, "v4", &other).unwrap();
+        let found = diagnose_clip(&paths, Some("atual"), "wav").unwrap();
+        assert_eq!((found.plays_in_channel, found.channel.as_str(), found.hiss), (2, "Meu canal", false));
+        assert!(found.clean_zone.is_none() && found.clicks.is_none(), "sem análise completa não inventa resultado");
+        conn.execute("UPDATE vfx_files SET clean_zones_json='[[0,10],[20,80]]', band_air_db=-5, has_clicks=1 WHERE clip_id='wav'", []).unwrap();
+        // Sem projeto, vale o canal escolhido.
+        let found = diagnose_clip(&paths, None, "wav").unwrap();
+        assert_eq!((found.plays_in_channel, found.channel.as_str(), found.hiss, found.clicks, found.clean_zone), (1, "Outro", true, Some(true), Some([20.0, 80.0])));
+        drop(conn);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

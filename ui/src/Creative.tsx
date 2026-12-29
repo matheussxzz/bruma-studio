@@ -1,4 +1,5 @@
 import {ChannelPanel,Badge,emptyChannel} from './ChannelPanel'
+import {version} from '../package.json'
 import {useState,useEffect,useRef} from 'react'
 import {createPortal} from 'react-dom'
 import {invoke} from '@tauri-apps/api/core'
@@ -54,10 +55,16 @@ export function Creative({compact=false,seek}:{compact?:boolean,seek?:(n:number)
  <div className="ci-body" key={tab}>
  {tab!==0&&<div className="ci-line"><small>{pid?'Canal deste projeto':'Canal de criação'}</small>{select(current,choose)}<span>{history.length} {history.length===1?'obra':'obras'}</span></div>}
  {tab===0&&<ChannelPanel channels={channels} projects={projects} history={db.history||[]} draft={draft} set={C} current={current} pending={pending} choose={choose} save={saveChannel} bind={(project,id)=>run(async()=>{await ci('bind',{project,channel:id});J(await ci('projects'));if(pid===project){C(channels.find(c=>c.id===id)||{});R(undefined);H({})}refresh()},'Vínculo atualizado.')}/>}
+ {tab===1&&<section>
+ {pid&&db.published!=null&&<div className="ci-line"><span>{db.published?'Publicado · bloqueia repetições nos próximos vídeos':'Rascunho · não bloqueia outros vídeos'}</span><button disabled={pending} onClick={()=>run(async()=>{await ci('publish',{project:pid,published:!db.published});refresh()},db.published?'Projeto voltou a rascunho.':'Projeto marcado como publicado.')}>{db.published?'Voltar a rascunho':'Marcar como publicado'}</button></div>}
+ <label>Limite do acumulado no canal, em % (0 = só avisar)<input type="number" min={0} max={100} value={prefs.cumulative_block??45} onChange={e=>P({...prefs,cumulative_block:Number(e.target.value)})}/></label>
+ <label><input type="checkbox" checked={!!prefs.drafts_block} onChange={e=>P({...prefs,drafts_block:e.target.checked})}/> Rascunhos também bloqueiam vídeos novos</label>
+ <button disabled={pending} onClick={()=>run(save,'Limites salvos.')}>Salvar limites</button>
+ </section>}
  {tab===1&&(!pid?<p>Abra uma sessão e clique em ✦ Revisar na timeline.</p>:report&&<>
  <div className="ci-grid">{['same','other'].map(k=>{const a=report[k];return <section key={k}><small>{k==='same'?'Neste canal':'Nos outros canais'}</small><h2>{a?Math.round(a.score)+'%':'Sem referência'}</h2>{a&&<><p>Mais próxima · {a.title} · {title(db,a.channel)}</p>{Object.entries({file:'Arquivo',overlap:'Trecho',order:'Posição',text:'Narrativa',sound:'Acústica semelhante'}).map(([id,label])=><div key={id} className="ci-line"><span>{label}</span><meter value={a[id]} max="1"/>{Math.round(a[id]*100)}%</div>)}</>}</section>})}</div>
- <p>Índice interno de diversidade. Abaixo dele, barras de semelhança. Cobertura acústica de {report.analyzed} em {report.count} trechos. A semelhança acústica é aproximada.</p>
- <div className="ci-line"><h3>{report.flags.length} alertas de reuso</h3><button disabled={pending} onClick={()=>run(audit)}>Recalcular</button></div>
+ <p>Índice interno de diversidade. Abaixo dele, barras de semelhança. Cobertura acústica de {report.analyzed} em {report.count} trechos. A semelhança acústica é aproximada.{report.cumulative_channel_risk!=null&&` Já saiu nas obras exportadas deste canal: ${(report.cumulative_channel_risk*100).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})}%.`}</p>
+ <div className="ci-line"><h3>{report.total_flags_count??report.flags.length} alertas de reuso{report.total_flags_count>report.flags.length&&` · mostrando os ${report.flags.length} primeiros`}</h3><button disabled={pending} onClick={()=>run(audit)}>Recalcular</button></div>
  <div className="ci-map">{report.flags.map((f:Row)=><button key={f.seg} title={fmt(f.at)} style={{left:Math.min(99,100*f.at/(project?.info.duration_sec||1))+'%'}} onClick={()=>{seek?.(f.at);close()}}/>)}</div>
  {report.flags.map((f:Row)=>{const ids:string[]=report.protected||[],locked=ids.includes(f.seg);return <section key={f.seg}><b>{fmt(f.at)} · {f.name} · {f.pct}%</b><p>{f.title} · origem {fmt(f.a)} – {fmt(f.b)}</p><div className="ci-line"><button onClick={()=>{seek?.(f.at);close()}}>Ver na timeline</button><button disabled={pending} onClick={()=>run(async()=>{await ci('protect',{project:pid,ids:locked?ids.filter(x=>x!==f.seg):[...ids,f.seg]});await audit()})}>{locked?'Desproteger':'Proteger'}</button>
  <button disabled={pending||locked} onClick={()=>run(async()=>A({...await ci('propose',{seg:f.seg,edl:project?.edl}),seg:f.seg}))}>Sugerir troca</button></div>
@@ -82,7 +89,7 @@ export function Creative({compact=false,seek}:{compact?:boolean,seek?:(n:number)
  <div className="ci-line">{Object.entries({models:'Listar modelos',pull:'Baixar modelo',warm:'Preparar agora',unload:'Liberar memória'}).map(([op,label])=><button key={op} disabled={pending} onClick={()=>act(op)}>{label}</button>)}</div></>}
  {tab===4&&<details><summary>Remover modelo do Ollama</summary><p>A remoção afeta os demais programas que usam o mesmo Ollama. O modelo poderá ser baixado novamente.</p><label><input type="checkbox" checked={remove} onChange={e=>confirmRemoval(e.target.checked)}/> Confirmo a remoção de Qwen3-VL {prefs.model} Instruct</label><button disabled={!remove||pending} onClick={()=>run(async()=>{await ci('remove_model',{model:prefs.model,confirm:'qwen3-vl:'+prefs.model.toLowerCase()+'-instruct'});confirmRemoval(false)},'Modelo removido.')}>Remover do disco</button></details>}
  {tab===5&&<><h2>Proteção da memória</h2><p>{db.path}</p>
- <p>A cópia inclui canais, histórico, assinaturas e calendário. Guarde projetos, gravações e configurações separadamente. O Drive sincroniza sua pasta fora do Bruma.</p>
+ <p>A cópia inclui canais, histórico, originalidade, assinaturas e calendário. Guarde projetos, gravações e configurações separadamente. O Drive sincroniza sua pasta fora do Bruma.</p>
  {['folder','drive'].map(k=><div key={k} className="ci-line"><button onClick={()=>void folder(k)}>{k==='drive'?'Pasta do Drive':'Pasta local'}</button><span>{prefs[k]||'Não configurada'}</span>{prefs[k]&&<button onClick={()=>P({...prefs,[k]:''})}>Desvincular</button>}</div>)}
  <label>Senha de recuperação<input type="password" autoComplete="new-password" value={pw} placeholder="Mínimo de 10 caracteres" onChange={e=>{W(e.target.value);U(undefined)}}/></label>
  <label><input type="checkbox" checked={!!prefs.auto} onChange={e=>P({...prefs,auto:e.target.checked})}/> Guardar senha no cofre do Windows e copiar automaticamente após alterações</label>
@@ -90,8 +97,10 @@ export function Creative({compact=false,seek}:{compact?:boolean,seek?:(n:number)
  <div className="ci-line"><button className="ci-on" disabled={pending} onClick={()=>run(async()=>{await save();await ci('backup',{password:pw,remember:prefs.auto});W('');refresh()},'Cópia criptografada concluída.')}>Salvar e copiar</button><button disabled={pending} onClick={()=>run(save,'Ajustes salvos.')}>Salvar ajustes</button>
  <button disabled={pending||pw.length<10} onClick={()=>run(async()=>{const path=await open({filters:[{name:'Bruma',extensions:['brumamemory']}]});if(path)U({path,count:await ci('restore',{password:pw,path})})})}>Verificar backup</button></div>
  {restore&&<section>{restore.count} registros novos em {restore.path} <button disabled={pending} onClick={()=>run(async()=>{await ci('restore',{path:restore.path,password:pw,apply:true});U(undefined);W('');refresh()},'Restauração concluída.')}>Confirmar restauração</button></section>}
+ <h3>Histórico de originalidade</h3><p>Fica protegido fora do cache e volta sozinho se o catálogo for apagado. Use a reconstrução se ainda faltarem projetos: ela lê a timeline salva de cada um e não altera os que já estão no histórico.</p>
+ <div className="ci-line"><button disabled={pending} onClick={()=>run(async()=>{const n=await ci('rebuild_history');M(n?n+(n===1?' projeto reconstruído.':' projetos reconstruídos.'):'Nenhum projeto faltava no histórico.')})}>Reconstruir histórico dos projetos</button></div>
  {db.last&&<p>{new Date(db.last.when).toLocaleString('pt-BR')} · {db.last.error||db.last.files?.join(' · ')}</p>}</>}
- </div><footer role="status">{pending?'Processando…':msg||'Bruma Studio 3.7　·　Memória criativa'}</footer>
+ </div><footer role="status">{pending?'Processando…':msg||'Bruma Studio '+version+'　·　Memória criativa'}</footer>
  </dialog>,document.body)}</>
 }
 

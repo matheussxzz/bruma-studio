@@ -42,7 +42,15 @@ impl AppPaths {
         for d in [&p.data_dir, &p.projects_dir, &p.cache_dir, &p.default_exports_dir] {
             std::fs::create_dir_all(d)?;
         }
+        let irs = p.irs_dir();
+        std::fs::create_dir_all(&irs)?;
+        crate::convolution::set_ir_dir(irs);
         Ok(p)
+    }
+
+    /// Respostas acústicas (`.wav`) do usuário para o reverb de convolução.
+    pub fn irs_dir(&self) -> PathBuf {
+        self.data_dir.join("IRs")
     }
 }
 
@@ -74,12 +82,6 @@ impl Settings {
                 audio_output_device: None, exclusive_preview:false,
                 ai_models: None,
             });
-        if s.vault_roots.is_empty() {
-            let default_pond5 = PathBuf::from(r"D:\Meu Drive\MEU NEGÓCIO\CANAIS\EDIÇÃO\SFX\pond5");
-            if default_pond5.exists() {
-                s.vault_roots.push(default_pond5.to_string_lossy().into_owned());
-            }
-        }
         if s.exports_dir.trim().is_empty() {
             s.exports_dir = paths.default_exports_dir.to_string_lossy().into_owned();
         }

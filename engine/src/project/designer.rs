@@ -24,7 +24,7 @@ pub fn eligible_recordings(db: &Path, roots: &[String], title: &str, description
         let filename: String = row.get(2)?;
         let category: String = row.get(3)?;
         let tags: String = row.get(4)?;
-        let tags = tags.split_whitespace().take(12).collect::<Vec<_>>().join(" ");
+        let tags = tags.split_whitespace().take(catalog::MAX_TAGS).collect::<Vec<_>>().join(" ");
         if !super::recording_matches_exclusion(&category, &filename, &tags, &excluded) {
             paths.insert(relative.replace('\\', "/"));
         }
@@ -428,7 +428,7 @@ impl Prepared {
             if let Some(clip) = clip {
                 let mut track = edl::Track {
                     id: format!("trk_designer_{id}"), name: name.into(), role: edl::TrackRole::SecondaryTexture,
-                    color_token: Some(color), gain_db: gain, pan: pos.pan, mute: None, solo: None,
+                    color_token: Some(color), gain_db: gain, pan: pos.pan, mute: None, solo: None, meander: None,
                     dsp_chain: None, segments: self.layers(id, clip, &intervals, analyses, rng, role),
                 };
                 self.configure(&mut track, role, pos, &automation_times);
@@ -449,7 +449,7 @@ impl Prepared {
             edl.tracks.push(edl::Track {
                 id: format!("trk_designer_event_{i}"), name: format!("Evento · {}", clip.filename),
                 role: edl::TrackRole::EventDrama, color_token: Some(edl::ColorToken::ThunderAmber),
-                gain_db: gain.clamp(-48.0, 6.0), pan: 0.0, mute: None, solo: None,
+                gain_db: gain.clamp(-48.0, 6.0), pan: 0.0, mute: None, solo: None, meander: None,
                 dsp_chain: Some(edl::DspChain { lowpass_hz: Some(lowpass.clamp(100.0, 20000.0)), ..Default::default() }),
                 segments,
             });

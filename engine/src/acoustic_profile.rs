@@ -276,7 +276,7 @@ fn fir_from_spectrum(power: &[f64]) -> Vec<f32> {
     fir
 }
 
-fn fft(buffer: &mut [[f64; 2]], inverse: bool) {
+pub(crate) fn fft(buffer: &mut [[f64; 2]], inverse: bool) {
     let size = buffer.len();
     let mut reversed = 0;
     for index in 1..size {

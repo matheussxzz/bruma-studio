@@ -176,9 +176,9 @@
   cursor: crosshair;
 }
 .rain-pad i { position: absolute; pointer-events: none; }
-.rain-cross-x { left: var(--px); top: 0; bottom: 0; border-left: 1px dashed color-mix(in srgb, var(--rain-accent) 57%, transparent); transition: left .12s ease-out; }
-.rain-cross-y { top: var(--py); left: 0; right: 0; border-top: 1px dashed color-mix(in srgb, var(--rain-accent) 57%, transparent); transition: top .12s ease-out; }
-.rain-pad-dot { width: 12px; height: 12px; border-radius: 100%; background: var(--rain-accent); left: var(--px); top: var(--py); transform: translate(-50%,-50%); box-shadow: 0 0 calc(var(--halo) + var(--audio-glow)) var(--rain-accent); transition: left .12s ease-out, top .12s ease-out; }
+.rain-cross-x { left: var(--px); top: 0; bottom: 0; border-left: 1px dashed color-mix(in srgb, var(--rain-accent) 57%, transparent); }
+.rain-cross-y { top: var(--py); left: 0; right: 0; border-top: 1px dashed color-mix(in srgb, var(--rain-accent) 57%, transparent); }
+.rain-pad-dot { width: 12px; height: 12px; border-radius: 100%; background: var(--rain-accent); left: var(--px); top: var(--py); transform: translate(-50%,-50%); box-shadow: 0 0 calc(var(--halo) + var(--audio-glow)) var(--rain-accent); }
 .rain-pad-dot::after { content: ""; position: absolute; inset: -7px; border-radius: 100%; border: 1px solid var(--rain-accent); opacity: .48; animation: rain-pulse 2.8s ease-in-out infinite; }
 @keyframes rain-pulse { 50% { transform: scale(1.25); opacity: .23; } }
 .rain-axis-x, .rain-axis-y { position: absolute; font-size: 10px; line-height: 1; padding: 3px 5px; color: var(--rain-muted); background: var(--rain-well); pointer-events: none; }
@@ -257,9 +257,9 @@
 .rain-image-scanning::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, transparent 0 40%, color-mix(in srgb, var(--rain-accent) 26%, transparent) 50%, transparent 60% 100%);
-  background-size: 100% 260%; animation: rain-scan 2.4s ease-in-out infinite;
+  animation: rain-scan 2.4s ease-in-out infinite;
 }
-@keyframes rain-scan { from { background-position: 0 100%; } to { background-position: 0 0; } }
+@keyframes rain-scan { from { transform: translateY(-60%); } to { transform: translateY(60%); } }
 .rain-steps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 7px; }
 .rain-steps li { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 8px; font-size: 12px; color: var(--rain-muted); }
 .rain-steps li::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--rain-line); box-sizing: border-box; justify-self: center; }
@@ -624,8 +624,7 @@
 .rain-np-bar:focus-visible { outline: 2px solid var(--rain-accent); outline-offset: 2px; border-radius: 4px; }
 .rain-np-rail {
   position: relative; width: 100%; height: 5px; border-radius: 3px; overflow: hidden;
-  background: color-mix(in srgb, var(--rain-text) 14%, transparent);
-  transition: height .18s var(--spring, cubic-bezier(.22,1,.36,1));
+  background: color-mix(in srgb, var(--rain-text) 14%, transparent);
 }
 .rain-np-bar:hover .rain-np-rail, .rain-np-bar-active .rain-np-rail { height: 9px; border-radius: 5px; }
 .rain-np-fill {

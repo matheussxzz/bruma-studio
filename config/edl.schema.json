@@ -17,6 +17,16 @@
   "properties": {
     "schema_version": { "enum": ["1.0.0", "3.0.0", "4.0.0"] },
     "headphone_binaural": { "type": ["boolean", "null"] },
+    "headphone_bs2b": { "type": ["boolean", "null"] },
+    "acoustic_bed": { "type": ["object", "null"], "additionalProperties": false, "required": ["kind", "level_db"], "properties": {
+      "kind": { "enum": ["pink", "brown", "warm_sub"] },
+      "level_db": { "type": "number", "minimum": -36, "maximum": -16 } } },
+    "binaural_sleep": { "type": ["object", "null"], "additionalProperties": false, "properties": {
+      "enabled": { "type": "boolean" },
+      "carrier_hz": { "type": "number", "minimum": 110, "maximum": 180 },
+      "beat_hz": { "type": "number", "minimum": 0.25, "maximum": 4 },
+      "level_db": { "type": "number", "minimum": -36, "maximum": -24 },
+      "duration_min": { "type": "number", "minimum": 5, "maximum": 45 } } },
     "creative_brief": { "type": ["object", "null"], "description": "Decisões criativas geradas para este vídeo (v4)" },
     "project_id": { "type": "string", "format": "uuid" },
     "uniqueness_seed": { "type": "integer", "minimum": 1 },
@@ -47,6 +57,7 @@
           "pan": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
           "mute": { "type": "boolean", "default": false },
           "solo": { "type": "boolean", "default": false },
+          "meander": { "type": "boolean" },
           "dsp_chain": {
             "type": "object",
             "additionalProperties": false,
@@ -93,7 +104,16 @@
               "spatial_enabled": { "type": "boolean" },
               "slow_drift_enabled": { "type": "boolean" },
               "slow_drift_depth_db": { "type": "number", "minimum": 0, "maximum": 4 },
-              "slow_drift_seed": { "type": "integer", "minimum": 0 }
+              "slow_drift_seed": { "type": "integer", "minimum": 0 },
+              "thunder_distance_tone": { "type": "boolean" },
+              "sleep_safe_thunder": { "type": "boolean" },
+              "ir_preset": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "scene_automation": { "type": "array", "maxItems": 512, "items": { "type": "object", "additionalProperties": false,
+                "required": ["time_sec", "occlusion_pct", "width", "distance"], "properties": {
+                  "time_sec": { "type": "number", "minimum": 0 },
+                  "occlusion_pct": { "type": "number", "minimum": -100, "maximum": 100 },
+                  "width": { "type": "number", "minimum": 0, "maximum": 2 },
+                  "distance": { "type": "number", "minimum": -1, "maximum": 1 } } } }
             }
           },
           "segments": {

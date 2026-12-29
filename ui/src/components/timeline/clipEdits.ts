@@ -221,6 +221,55 @@ const freshClip = (clip: Segment, n: number): Segment => ({
   ...(clip.segment_seed == null || clip.playback_trim || clip.remix_mode === "OneShot_Event" || clip.remix_mode === "Direct" ? {} : { segment_seed: clip.segment_seed % 1e9 + n }),
 });
 
+const spread = (clip: Segment) => clip.remix_mode === "OneShot_Event" ? 0 : Math.min(4, clipLength(clip) * .4);
+
+/** Copia o clipe para depois dele na mesma camada, sem cobrir ninguém: no próximo espaço livre ou,
+ *  com `ripple`, logo em seguida, empurrando os clipes seguintes. `cut` conta os que passaram do fim. */
+export function duplicateClip(edl: Edl, trackId: string, clipId: string, ripple: boolean): { edl: Edl; id: string; cut: number } {
+  const track = edl.tracks.find(item => item.id === trackId);
+  const clip = track?.segments.find(seg => seg.segment_id === clipId);
+  if (!track || !clip) throw new Error("O clipe não está mais na camada.");
+  const total = edl.total_duration_sec, length = clipEnd(clip) - clip.timeline_start_sec;
+  let start = clipEnd(clip) - spread(clip);
+  let others = track.segments.filter(seg => seg !== clip);
+  if (ripple) {
+    const next = others.filter(seg => seg.timeline_start_sec > clip.timeline_start_sec + MIN_CLIP);
+    const first = Math.min(...next.map(seg => seg.timeline_start_sec));
+    const shift = frameTime(Math.max(0, start + length - spread(clip) - first), edl.sample_rate);
+    others = others.map(seg => next.includes(seg) ? moveClip(seg, seg.timeline_start_sec + shift) : seg);
+  } else {
+    for (const seg of [...others].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec)) {
+      if (start < clipEnd(seg) - 1e-6 && start + length > seg.timeline_start_sec + 1e-6) start = clipEnd(seg);
+    }
+  }
+  start = frameTime(start, edl.sample_rate);
+  // Menos que isso no fim da sessão não seria uma cópia audível.
+  if (start > total - Math.min(length, 5)) {
+    throw new Error(ripple ? "O clipe já chega ao fim da sessão. Aumente a duração para caber a cópia."
+      : "Não há espaço livre depois deste clipe na camada.");
+  }
+  const copy = freshClip(moveClip(clip, start), 1);
+  const cut = [...others, copy].filter(seg => clipEnd(seg) > total + MIN_CLIP).length;
+  return { id: copy.segment_id, cut, edl: withDuration({ ...edl, tracks: edl.tracks.map(item => item === track
+    ? { ...track, segments: [clip, ...others, copy].sort((a, b) => a.timeline_start_sec - b.timeline_start_sec) } : item) }, total) };
+}
+
+/** Quantos clipes ficam cobertos pelos de `ids` além de um cruzamento normal de emenda. */
+export function coveredClips(edl: Edl, ids: string[]): number {
+  return edl.tracks.reduce((sum, track) => {
+    const placed = track.segments.filter(seg => ids.includes(seg.segment_id));
+    return sum + track.segments.filter(seg => !ids.includes(seg.segment_id) && placed.some(own => {
+      const shared = Math.min(clipEnd(seg), clipEnd(own)) - Math.max(seg.timeline_start_sec, own.timeline_start_sec);
+      const available = Math.min(clipLength(seg), clipLength(own));
+      return shared > (available >= 1800 ? 1800 : Math.max(spread(seg), spread(own))) + .05;
+    })).length;
+  }, 0);
+}
+
+const RIPPLE = "bruma.duplicate.ripple";
+export const rippleOn = () => localStorage.getItem(RIPPLE) === "1";
+export const setRipple = (on: boolean) => localStorage.setItem(RIPPLE, on ? "1" : "0");
+
 const MAX_COPIES = 400;
 
 /** Repete o clipe na mesma camada `copies` vezes, ou até o fim da sessão (`Infinity`).

@@ -1,4 +1,18 @@
-# Bruma Studio 3.15.0 • Creative Intelligence
+# Bruma Studio 3.17.0 • Creative Intelligence
+
+## Novidades da 3.17.0
+
+- **Junta a 3.15.0 e a 3.16.0**, que saíram da 3.14.0 em separado.
+- **Instalador mais simples.** Ele remove a versão anterior por padrão e troca os atalhos antigos "Bruma Studio v3.x + IA local" por um só, "Bruma Studio + IA local". O servidor MCP pode ficar aberto durante a instalação. Dados-v1 não é alterada.
+
+## Novidades da 3.16.0
+
+- **Menos recusas por repetição.** O corpo da chuva procura no acervo inteiro, e não só nas primeiras gravações da busca. Os limites de 18% e 25% são os mesmos.
+- **Troca só o que precisa.** Quando um arranjo é reprovado, sai a gravação que basta para voltar ao limite. As que cabem sozinhas continuam.
+- **Cena de carro.** As camadas de gotas e de chuva aceitam gravação feita dentro do carro, sem motor nem trânsito.
+- **Base sem eco.** A gravação da base não volta em outra camada, nem pela cópia em mp3 ou em outra pasta.
+- **Camada de fora só no fim.** Uma camada só sai depois de três tentativas, se já reprovou e se só restam gravações recentes do canal.
+- **Continuar de onde parou.** O projeto recusado lembra as gravações que reprovaram, e a mensagem diz quais camadas ficaram sem opção.
 
 ## Novidades da 3.15.0
 

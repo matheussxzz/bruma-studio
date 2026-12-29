@@ -205,6 +205,8 @@ pub(super) struct Wishes<'a> {
     pub recent_weight: &'a HashMap<String, f64>,
     /// Sensação de sono: trovão de estalo nunca entra.
     pub sleep: bool,
+    /// A chuva desta cena bate no carro: gravação feita dentro dele serve às camadas de chuva.
+    pub car: bool,
 }
 
 /// Resultado da leitura do mapa: camadas com gravação e camadas sem gravação adequada.
@@ -321,7 +323,7 @@ const CONCEPTS: &[(&[&str], &[&str], bool)] = &[
     (&["sarjeta", "enxurrada", "meio fio", "escoamento", "bueiro", "escorrer", "escorrendo", "correndo", "corrente"], &["gutter", "drain", "drainage", "runoff", "flowing", "flow", "trickle", "trickling", "downspout", "running"], true),
     (&["calha", "calhas", "cano", "bica"], &["gutter", "downspout", "pipe", "drain", "calha"], true),
     (&["folha", "folhas", "arvore", "arvores", "copa", "galhos", "folhagem"], &["leaves", "leaf", "tree", "trees", "foliage", "folha", "arvore", "canopy"], true),
-    (&["gota", "gotas", "pingo", "pingos", "pingando", "goteira", "gotejando", "respingos"], &["drip", "drips", "dripping", "drop", "drops", "droplets", "drippy", "pingo", "gota"], true),
+    (&["gota", "gotas", "pingo", "pingos", "pingando", "goteira", "gotejando", "respingos"], &["drip", "drips", "dripping", "drop", "drops", "raindrop", "raindrops", "droplets", "drippy", "pingo", "gota"], true),
     (&["beiral", "varanda", "alpendre", "marquise"], &["eaves", "porch", "veranda", "awning", "overhang"], true),
     (&["telhado", "telha", "telhas", "zinco"], &["roof", "rooftop", "tile", "tin", "zinc", "telhado"], true),
     (&["metal", "metalico", "metalica", "lata", "caixa", "correio", "ferro", "chapa"], &["metal", "metallic", "tin", "can", "mailbox", "bucket", "iron", "steel", "sheet"], true),
@@ -582,10 +584,16 @@ const RAINY_FILE: &[&str] = &["rain", "raining", "rainfall", "rainy", "drizzle",
 /// Busca estrita: o nome do arquivo não toca nenhum assunto que a camada não pede, e só é
 /// chuva se a camada fala de chuva. Sem isso "estalo de fogão de ferro esfriando" achava
 /// "rain hitting metal windowsill" e "chiado de chaleira" achava chuva no telhado.
-fn strictly_fits(description: &str, clip: &catalog::CatalogEntry) -> bool {
+///
+/// Numa cena de chuva no carro, "gotas na chapa" aceita gravação feita dentro do carro, mas não
+/// motor, estrada nem trânsito.
+fn strictly_fits(description: &str, clip: &catalog::CatalogEntry, car: bool) -> bool {
     let (wanted, _) = split_negations(description);
     let name = spaced_name(&clip.filename);
-    let foreign = CONCEPTS.iter().any(|(words, tokens, is_subject)| *is_subject && matches_keywords(&name, tokens) && !matches_keywords(&wanted, words));
+    let inside_car = car && matches_keywords(&wanted, RAINY_ASKED)
+        && !matches_keywords(&name, &["cars", "traffic", "vehicle", "engine", "bus", "driving", "highway"]);
+    let foreign = CONCEPTS.iter().any(|(words, tokens, is_subject)| *is_subject && matches_keywords(&name, tokens) && !matches_keywords(&wanted, words)
+        && !(inside_car && words[0] == "carro"));
     // Nomes grudados ("raininterior", "rainfall") também contam como chuva.
     let rainy_file = matches_keywords(&name, RAINY_FILE) || name.split_whitespace().any(|token| token.starts_with("rain"));
     let rain_mismatch = rainy_file && !matches_keywords(&wanted, RAINY_ASKED);
@@ -656,17 +664,20 @@ pub(super) fn resolve(
         .unwrap_or(RawMap { posicao_ouvinte: String::new(), camadas: Vec::new(), base_db: None });
     let scene_text = util::normalize_text(&std::iter::once(raw.posicao_ouvinte.as_str())
         .chain(raw.camadas.iter().map(|layer| layer.som.as_str()))
+        .chain(wishes.car.then_some("carro"))
         .collect::<Vec<_>>()
         .join(" "));
     let acceptable = |clip: &catalog::CatalogEntry| {
         !entry_matches_exclusion(clip, &scene.excluded_elements) && !surface_not_in_scene(clip, &scene_text)
     };
-    let mut used: HashSet<String> = reserved.clone();
     // Gravações já dadas a camadas anteriores do mapa, com as janelas delas. A IA às
     // vezes repete o mesmo arquivo em duas camadas ao mesmo tempo, que soariam iguais;
     // em janelas que não se cruzam a mesma gravação pode voltar.
     let mut taken: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
     let all = catalog::all_entries(&paths.catalog_db, None).unwrap_or_default();
+    // A base não toca de novo numa camada, nem pela cópia dela em mp3 ou em outra pasta.
+    let reserved = super::with_copies(&all, reserved);
+    let mut used = reserved.clone();
     // Rodízio: o uso recente conta pelo som, não pelo arquivo (a mesma gravação pode
     // estar em duas pastas ou com "(USADO)" no nome).
     let mut weight_by_sound: HashMap<String, f64> = HashMap::new();
@@ -713,12 +724,14 @@ pub(super) fn resolve(
         let retry = wishes.retry > 0 && layer.direction.trechos.is_empty() && pinned_ai.is_none();
         let rejected = |clip: &catalog::CatalogEntry| retry && recent(clip) >= REJECTED_WEIGHT;
         let mut partners = Vec::new();
+        // Esta camada já reprovou um take com uma das gravações que servem a ela.
+        let mut failed_before = false;
         let searched = if !retry && (from_ai.is_some() || pinned_ai.is_some()) { None } else {
             let mut ranked: Vec<_> = all.iter()
                 .filter(|clip| !retry || (!reserved.contains(&clip.clip_id)
                     && !pinned_ids.contains(clip.clip_id.as_str())
                     && from_ai.as_ref().is_none_or(|old| sound_key(old) != sound_key(clip))))
-                .filter(|clip| fits(clip) && acceptable(clip) && !busy(clip) && gentle(clip) && strictly_fits(&som, clip))
+                .filter(|clip| fits(clip) && acceptable(clip) && !busy(clip) && gentle(clip) && strictly_fits(&som, clip, wishes.car))
                 .filter_map(|clip| Some((concept_score(&som, clip)?, clip)))
                 .filter(|((subject, general, asked), _)| if *asked > 0 { *subject > 0 } else { *general > 0 })
                 .collect();
@@ -733,6 +746,7 @@ pub(super) fn resolve(
                 let n = ranked.iter().take_while(|(_, c)| !used.contains(&c.clip_id) && recent(c) == 0.0).count().min(4);
                 if n > 1 { ranked[..n].rotate_left((wishes.retry as usize - 1) % n); }
             }
+            failed_before = ranked.iter().any(|(_, clip)| rejected(clip));
             let best = ranked.first().map(|((subject, _, _), _)| *subject);
             let mut found = ranked.into_iter().filter(|(_, clip)| in_roots(paths, roots, clip));
             let first = found.next().map(|(_, clip)| clip.clone());
@@ -754,9 +768,10 @@ pub(super) fn resolve(
         let pinned = pinned_ai.is_some();
         let from_ai = from_ai.filter(|_| searched.is_none());
         let clip = pinned_ai.or(from_ai.clone()).or(searched);
-        // Nos últimos takes, uma camada que só tem gravação reprovada fica de fora: melhor do
-        // que recusar o vídeo inteiro por causa dela.
-        let Some(clip) = clip.filter(|clip| pinned || wishes.retry < 3 || !rejected(clip)) else {
+        // Nos últimos takes, uma camada que já reprovou e só tem gravação recente do canal fica de
+        // fora: melhor do que gastar as tentativas nela e recusar o vídeo inteiro.
+        let Some(clip) = clip.filter(|clip| pinned || wishes.retry < 3 || !failed_before
+            || recent(clip) < crate::creative::COOLDOWN_WEIGHT) else {
             narrative.gaps.push(som);
             continue;
         };
@@ -1568,7 +1583,7 @@ mod tests {
             let event = is_event(&layer.tipo);
             let fits = |clip: &catalog::CatalogEntry| if event { (0.5..=EVENT_MAX_SEC).contains(&clip.duration_sec) } else { clip.duration_sec >= BED_MIN_SEC };
             let ai = layer.arquivo.as_deref().and_then(|path| catalog::find_by_relative_path(&paths.catalog_db, &roots, path).ok());
-            let mut ranked: Vec<_> = all.iter().filter(|clip| fits(clip) && strictly_fits(&layer.som, clip) && !super::surface_not_in_scene(clip, &scene_text))
+            let mut ranked: Vec<_> = all.iter().filter(|clip| fits(clip) && strictly_fits(&layer.som, clip, false) && !super::surface_not_in_scene(clip, &scene_text))
                 .filter_map(|clip| Some((concept_score(&layer.som, clip)?, clip)))
                 .filter(|((subject, general, asked), _)| if *asked > 0 { *subject > 0 } else { *general > 0 }).collect();
             ranked.sort_by_key(|((subject, general, _), _)| (std::cmp::Reverse(*subject), std::cmp::Reverse(*general)));
@@ -1710,8 +1725,15 @@ mod tests {
         assert!(!shares_subjects(&window, &named("309484986-rain-dripping-window-sill-seag.wav")));
         assert!(shares_subjects(&window, &named("114914636-rain-window-open-06-loopable.wav")));
         assert!(shares_subjects(&window, &named("255464451-rainint-231111-0335-1-2-3-heav.wav")), "{}", spaced_name("255464451-rainint-231111-0335-1-2-3-heav.wav"));
-        assert!(!strictly_fits("chiado de chaleira sobre fogão a lenha", &named("007904510-raininterior-carpouringroof-pe.wav")));
-        assert!(strictly_fits("pingos graves caindo em poça", &named("165933768-rain-drops-mud-wet-puddle-01.wav")));
+        assert!(!strictly_fits("chiado de chaleira sobre fogão a lenha", &named("007904510-raininterior-carpouringroof-pe.wav"), false));
+        assert!(strictly_fits("pingos graves caindo em poça", &named("165933768-rain-drops-mud-wet-puddle-01.wav"), false));
+        // Gotas na chapa: a gravação de dentro do carro serve só à cena de carro, e sem trânsito.
+        let drops = "Pequenos grupos de gotas se adensam na chapa";
+        let inside = named("316591656-rain-car-interior-raindrops.wav");
+        assert!(strictly_fits(drops, &inside, true) && !strictly_fits(drops, &inside, false));
+        assert!(concept_score(drops, &inside).is_some_and(|(subject, ..)| subject > 0));
+        assert!(!strictly_fits(drops, &named("rain-drops-car-traffic.wav"), true));
+        assert!(!strictly_fits("estalo de madeira", &inside, true));
     }
 
     #[test]
@@ -1791,8 +1813,8 @@ mod tests {
         assert!(brings_foreign_element("chuva intensa no telhado da cabana", &city));
         assert!(brings_foreign_element("chuva na rua, sem sirenes", &city));
         assert!(!brings_foreign_element("chuva na rua, sem trovões mas com sirene", &city));
-        assert!(strictly_fits("chuva na rua com sirenes", &city));
-        assert!(!strictly_fits("chuva na rua", &city));
+        assert!(strictly_fits("chuva na rua com sirenes", &city, false));
+        assert!(!strictly_fits("chuva na rua", &city, false));
     }
 
     #[test]

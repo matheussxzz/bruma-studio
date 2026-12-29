@@ -1,7 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !ifndef VER
-!define VER "3.15.0"
+!define VER "3.17.0"
 !endif
 Name "Bruma Studio v${VER}"
 OutFile "out\1 - Instalador\Bruma-Studio-v${VER}-x64.exe"
@@ -29,6 +29,13 @@ Var RemoveBox
 Function .onInit
   StrCpy $RemoveOld 0
   ReadRegStr $PriorVersion HKCU "${KEY}" "DisplayVersion"
+  ${If} $PriorVersion != ""
+  ${AndIf} ${FileExists} "$INSTDIR\Desinstalar.exe"
+    ${VersionCompare} "$PriorVersion" "${VER}" $0
+    ${If} $0 == 2
+      StrCpy $RemoveOld 1
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 Function UpgradePage
   ${If} $PriorVersion == ""
@@ -46,12 +53,12 @@ Function UpgradePage
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 3u 100% 30u "Feche o Studio, o Encoder e o servidor MCP. A atualização usa a mesma pasta e preserva Dados-v1, os projetos e o acervo."
+  ${NSD_CreateLabel} 0 3u 100% 30u "Feche o Studio e o Encoder. O servidor MCP pode ficar aberto. A atualização usa a mesma pasta e preserva Dados-v1, os projetos e o acervo."
   Pop $0
   ${NSD_CreateCheckbox} 0 42u 100% 20u "Desinstalar a versão v$PriorVersion antes de instalar a v${VER}"
   Pop $RemoveBox
   ${NSD_SetState} $RemoveBox $RemoveOld
-  ${NSD_CreateLabel} 0 70u 100% 40u "Deixe desmarcado para atualizar os arquivos diretamente. As versões portáteis não serão alteradas."
+  ${NSD_CreateLabel} 0 70u 100% 40u "Desmarque para só atualizar os arquivos. As versões portáteis não serão alteradas."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -78,12 +85,19 @@ Section
 SetOutPath "$TEMP"
 !insertmacro CheckClosed "Bruma Encoder.exe"
 !insertmacro CheckClosed "Bruma Studio.exe"
-!insertmacro CheckClosed "Bruma-MCP.exe"
 !insertmacro CheckClosed "Bruma-Chuva.exe"
+; Claude e Codex mantêm o MCP aberto. O Windows deixa renomear um programa em uso: a cópia sai na próxima instalação.
+Delete "$INSTDIR\Bruma-MCP.*-em-uso.exe"
+${If} ${FileExists} "$INSTDIR\Bruma-MCP.exe"
+  System::Call 'kernel32::GetTickCount()i.r1'
+  ClearErrors
+  Rename "$INSTDIR\Bruma-MCP.exe" "$INSTDIR\Bruma-MCP.$1-em-uso.exe"
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP "Feche o Claude, o Codex e o servidor MCP do Bruma e tente novamente."
+    Abort
+  ${EndIf}
+${EndIf}
 ${If} $RemoveOld == 1
-  !insertmacro CheckClosed "Bruma Studio.exe"
-  !insertmacro CheckClosed "Bruma-MCP.exe"
-  !insertmacro CheckClosed "Bruma-Chuva.exe"
   ClearErrors
   ExecWait '"$INSTDIR\Desinstalar.exe" /S _?=$INSTDIR' $0
   ${If} ${Errors}
@@ -99,6 +113,7 @@ File "out\2 - Programa portatil\Bruma-MCP.exe"
 File "out\2 - Programa portatil\Bruma-Chuva.exe"
 File "out\2 - Programa portatil\Leia-me.txt"
 File "out\2 - Programa portatil\bruma-agente.json"
+Delete "$INSTDIR\Bruma-MCP.*-em-uso.exe"
 SetOutPath "$INSTDIR\ffmpeg"
 File "out\2 - Programa portatil\ffmpeg\ffmpeg.exe"
 File "out\2 - Programa portatil\ffmpeg\LICENSE"
@@ -130,6 +145,24 @@ ${If} $2 != ""
     Delete "$SMPROGRAMS\Bruma Studio v$2.lnk"
   invalidVersion:
 ${EndIf}
+; Os atalhos antigos da IA local são iguais entre si: fica um só, sem versão no nome.
+!macro IaShortcut DIR V
+  ${If} ${FileExists} "${DIR}\Bruma Studio + IA local.lnk"
+    Delete "${DIR}\Bruma Studio v${V} + IA local.lnk"
+  ${Else}
+    Rename "${DIR}\Bruma Studio v${V} + IA local.lnk" "${DIR}\Bruma Studio + IA local.lnk"
+  ${EndIf}
+!macroend
+!macro IaShortcuts DIR
+  !insertmacro IaShortcut "${DIR}" "3.7.0"
+  !insertmacro IaShortcut "${DIR}" "3.6.0"
+  !insertmacro IaShortcut "${DIR}" "3.5.0"
+  !insertmacro IaShortcut "${DIR}" "3.4.0"
+  !insertmacro IaShortcut "${DIR}" "3.2.0"
+  !insertmacro IaShortcut "${DIR}" "3.0.0"
+!macroend
+!insertmacro IaShortcuts "$DESKTOP"
+!insertmacro IaShortcuts "$SMPROGRAMS"
 WriteRegStr HKCU "${KEY}" "ShortcutVersion" "${VER}"
 CreateShortcut "$DESKTOP\Bruma Studio v${VER}.lnk" "$INSTDIR\Bruma Studio.exe"
 CreateShortcut "$SMPROGRAMS\Bruma Studio v${VER}.lnk" "$INSTDIR\Bruma Studio.exe"
@@ -148,6 +181,7 @@ Delete "$SMPROGRAMS\Bruma Studio v${VER}.lnk"
 DeleteRegKey HKCU "${KEY}"
 Delete "$INSTDIR\Bruma Studio.exe"
 Delete "$INSTDIR\Bruma-MCP.exe"
+Delete "$INSTDIR\Bruma-MCP.*-em-uso.exe"
 Delete "$INSTDIR\Bruma-Chuva.exe"
 Delete "$INSTDIR\Leia-me.txt"
 Delete "$INSTDIR\bruma-agente.json"

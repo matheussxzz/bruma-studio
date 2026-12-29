@@ -6,7 +6,7 @@ Permite que outro programa crie áudios pelo Bruma, sem janela. Quem usa hoje: o
 
 Ao lado de `Bruma Studio.exe` fica `bruma-agente.json`:
 
-    {"protocolo":1,"versao":"3.15.0","exe":"Bruma Studio.exe","argumento":"--agente","acoes":["estado","criar","variar","ajustar","abrir","canal","exportar","acompanhar"]}
+    {"protocolo":1,"versao":"3.17.0","exe":"Bruma Studio.exe","argumento":"--agente","acoes":["estado","criar","variar","ajustar","abrir","canal","exportar","acompanhar"]}
 
 Leia o arquivo antes de executar. Versões sem ele (até a 3.10) abririam a janela.
 

@@ -199,6 +199,7 @@ impl DesignerPlan {
             .map(|event| Ok((event.window_seconds, event.max_occurrences, event.lowpass_hz, event.gain_db, resolve(&event.file)?)))
             .collect::<Result<Vec<_>>>()?;
         let duration_sec = score.duration_seconds;
+        let car = surface.is_some_and(|surface| surface.id == "carro");
         let reserved: HashSet<String> = close.iter().map(|clip| clip.clip_id.clone()).collect();
         let wishes = super::narrative::Wishes {
             priorities: &self.priorities,
@@ -206,6 +207,7 @@ impl DesignerPlan {
             pins: pins.iter().filter(|(role, _)| *role != PinRole::Base).cloned().collect(),
             recent_weight: &history.clip_weight,
             sleep: matches!(brief.suggested_sensation.as_str(), "dormir_profundo" | "acalmar" | "meditar"),
+            car,
         };
         // Sem o mapa da IA (etapa opcional), os atos escritos na narrativa viram as camadas.
         let map = self.layer_map.clone().or_else(|| super::narrative::map_from_acts(description, duration_sec, &brief.excluded_elements));

@@ -2216,7 +2216,7 @@ where
     F: Fn(),
 {
     let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &[])))
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &load_rejected(bundle))))
 }
 
 /// Máximo de "takes" que o Auditor de Originalidade pode pedir ao Diretor.
@@ -2251,7 +2251,23 @@ where
     F: Fn(),
 {
     let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, avoid)))
+    // Uma recusa anterior deste projeto continua valendo: não recomeça pelas mesmas gravações.
+    let mut avoid = avoid.to_vec();
+    avoid.extend(load_rejected(bundle));
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &avoid)))
+}
+
+/// Gravações que reprovaram todas as tentativas deste projeto. Sai quando ele é composto.
+const REJECTED_FILE: &str = "rejected-clips.json";
+
+fn load_rejected(bundle: &Path) -> Vec<String> {
+    std::fs::read(bundle.join(REJECTED_FILE)).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
+}
+
+/// Os IDs dados e as outras cópias dos mesmos sons (mp3 e wav, ou em duas pastas).
+fn with_copies(all: &[CatalogEntry], ids: &HashSet<String>) -> HashSet<String> {
+    let sounds: HashSet<String> = all.iter().filter(|clip| ids.contains(&clip.clip_id)).map(|clip| util::sound_key(&clip.filename)).collect();
+    ids.iter().cloned().chain(all.iter().filter(|clip| sounds.contains(&util::sound_key(&clip.filename))).map(|clip| clip.clip_id.clone())).collect()
 }
 
 /// Gera uma variação inédita: troca a seed do projeto e roda a equipe de novo.
@@ -2266,7 +2282,7 @@ where
         util::atomic_write(&bundle.join("manifest.json"), &serde_json::to_vec_pretty(&info)?)?;
     }
     let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &[])))
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &load_rejected(bundle))))
 }
 
 fn run_team_attempt<F>(
@@ -2349,7 +2365,9 @@ where
     }
     // Uma nova versão já procura outras fontes no primeiro passe.
     // O contador de tentativas do auditor permanece independente.
-    let take = variation.saturating_add(info.variation_number.unwrap_or(1).saturating_sub(1).max(u32::from(!stale.is_empty())));
+    let take = variation.saturating_add(info.variation_number.unwrap_or(1).saturating_sub(1).max(u32::from(!stale.is_empty())))
+        // Continuar depois de uma recusa já troca as gravações na primeira tentativa.
+        .max(u32::from(!avoid.is_empty()));
     let mut designer = saved_designer.map(|saved| saved.resolve(paths, roots, &plan, info.duration_sec,
         &format!("{}\n{}", info.title, info.description.as_deref().unwrap_or("")), &digest, &mut rng, take, &stale)).transpose()?;
     if let Some(plan) = &mut designer { plan.acts = history.acts.take(); }
@@ -2512,10 +2530,9 @@ where
         base_pool = catalog::search_library(&paths.catalog_db, "", &[], Some(10.0), None, 24)?;
     }
     // Reserve material para o corpo e o preenchimento antes de distribuir a variedade entre atos.
-    let rain_pool: Vec<_> = catalog::search_library(
-        &paths.catalog_db, "chuva rain raining drizzle", &[], Some(16.0), None, 32,
-    )?
-    .into_iter()
+    // O acervo inteiro, e não os primeiros da busca: esses se esgotam com o canal cheio de vídeos.
+    let library = catalog::all_entries(&paths.catalog_db, None)?;
+    let rain_pool: Vec<_> = library.iter().filter(|c| c.duration_sec >= 16.0).cloned()
     .filter(|c| {
         let hay = util::normalize_text(&format!("{} {}", c.category, c.filename));
         !entry_matches_exclusion(c, excluded)
@@ -2523,6 +2540,7 @@ where
             && creative::matches_keywords(&hay, &["chuva", "rain", "raining", "drizzle"])
             && !narrative::brings_foreign_element(&scene_elements, c)
             && !other_surface(c)
+            && (surface.is_some() || !surface_not_in_scene(c, &norm_brief))
             && !creative::matches_keywords(&hay, &["trovao", "trovoada", "thunder", "thunde", "thun", "storm"])
     })
     .collect();
@@ -2610,7 +2628,8 @@ where
     } else {
         // Uma gravação curta e sem parceiras parecidas se repetiria o vídeo inteiro: só entram no
         // sorteio as que, com as parceiras, chegam à meta. As de takes reprovados ficam de fora.
-        let reserved: HashSet<String> = designer.iter().flat_map(|plan| plan.narrative_clip_ids().map(str::to_owned)).collect();
+        let reserved = with_copies(&library, &designer.iter().flat_map(|plan| plan.narrative_clip_ids().map(str::to_owned)).collect());
+        narrative::keep_fitting(&mut base_pool, |clip| !reserved.contains(&clip.clip_id));
         let reach: HashMap<String, f64> = base_pool.iter().filter(|clip| !avoid.contains(&clip.clip_id)).map(|clip| {
             let partners = partners_of(clip, &reserved);
             (clip.clip_id.clone(), usable_seconds(clip) + partners.iter().map(usable_seconds).sum::<f64>())
@@ -2631,6 +2650,7 @@ where
     if let Some(plan) = &designer {
         used_ids.extend(plan.narrative_clip_ids().map(str::to_owned));
     }
+    used_ids = with_copies(&library, &used_ids);
     let explicit_change = norm_brief.split(['.', '\n', ';']).find_map(|line| {
         if (line.contains("mesma faixa") || line.contains("chuva base") || line.contains("chuva principal"))
             && (line.contains("trocar") || line.contains("substituir") || line.contains("troque"))
@@ -2675,6 +2695,7 @@ where
         base_clips.extend(partners);
     }
 
+    used_ids = with_copies(&library, &used_ids);
     let heavy_start = total_dur
         * brief.heavy_start_frac.max(if profile.id == "dormir_profundo" { 0.06 } else { 0.0 });
 
@@ -2714,7 +2735,9 @@ where
 
     // O fundo contínuo usa gravações independentes; não duplica nenhuma das chuvas já escolhidas.
     let needs_body = heavy_clips.is_empty() || heavy_start > 0.001;
-    let mut rain_pool: Vec<_> = rain_pool.into_iter().filter(|c| !used_ids.contains(&c.clip_id)).collect();
+    let used_ids_and_copies = with_copies(&library, &used_ids);
+    let mut heard = HashSet::new();
+    let mut rain_pool: Vec<_> = rain_pool.into_iter().filter(|c| !used_ids_and_copies.contains(&c.clip_id) && heard.insert(util::sound_key(&c.filename))).collect();
     if asked_strength == Some(false) { rain_pool.retain(&fits_strength); } else { narrative::keep_fitting(&mut rain_pool, &fits_strength); }
     let supporting_rain = pick_ranked_clips(
         &rain_pool, &used_ids, excluded, if needs_body { 2 } else { 1 }, &mut rng, &digest.clip_usage,
@@ -3338,15 +3361,22 @@ where
             58.0,
         );
         crate::composition::check()?;
-        let avoid: Vec<String> = avoid.iter().cloned().chain(originality.repeated_clips).collect();
+        let avoid: Vec<String> = avoid.iter().cloned().chain(originality.culprits).collect();
         return run_team_attempt(paths, roots, bundle, on_update, variation + 1, &avoid);
     }
     if originality.blocks {
-        let rejected: Vec<String> = avoid.iter().cloned().chain(originality.repeated_clips).collect();
+        let mut rejected: Vec<String> = avoid.iter().cloned().chain(originality.culprits.iter().cloned()).collect();
+        rejected.sort();
+        rejected.dedup();
+        // Se não der para gravar, a próxima composição só recomeça do zero.
+        let _ = util::atomic_write(&bundle.join(REJECTED_FILE), &serde_json::to_vec(&rejected)?);
         let missing = creative::missing_recordings(&paths.catalog_db, &rejected, &digest)?;
         let total: usize = missing.iter().map(|(_, count)| count).sum();
         let advice = if total == 0 {
-            "Ainda há gravações livres nessas categorias: gere de novo ou confira as gravações protegidas.".to_owned()
+            let layers: Vec<String> = edl.tracks.iter().filter(|track| track.segments.iter().any(|s| originality.culprits.contains(&s.source_clip_id)))
+                .map(|track| format!("\"{}\"", track.name)).collect();
+            format!("Só encontrei gravações já usadas para {}. Mude a narrativa ou a base da chuva, confira as gravações protegidas ou adicione sons assim ao acervo e reindexe.",
+                if layers.is_empty() { "esta cena".to_owned() } else { layers.join(", ") })
         } else {
             format!("Acervo pequeno para esta cena: {} pelo menos {total} {} em {}. Adicione à pasta do acervo, reindexe e gere de novo.",
                 if total == 1 { "falta" } else { "faltam" },
@@ -3438,6 +3468,7 @@ where
     crate::composition::begin_save(bundle)?;
     crate::director_cache::publish();
     variation::save_composed(bundle, &composed)?;
+    let _ = std::fs::remove_file(bundle.join(REJECTED_FILE));
     save_edl_versioned(bundle, &edl)?;
     let _ = uniqueness::record_project_edl(&paths.catalog_db, &info.title, &edl);
     let _ = creative::record_brief(&paths.catalog_db, &info.project_id, &info.title, &brief);
@@ -6656,6 +6687,14 @@ mod tests {
         assert!(error.to_string().contains("reuso aceitável"), "{error}");
         assert!(error.to_string().contains("falta pelo menos 1 gravação compatível em \"chuva\" (1)"), "{error}");
         assert!(!bundle.join("edl.json").exists());
+        // Continuar não recomeça pela gravação que reprovou: a nova passa e a lembrança some.
+        assert_eq!(load_rejected(&bundle).len(), 1);
+        write_test_wav(&vault.join("chuva").join("rain_light_garden.wav"), 12, 300.0, 0.22);
+        catalog::scan_vault(&paths.catalog_db, &roots, |_| {}).unwrap();
+        let resumed = run_team(&paths, &roots, &bundle, || {}).unwrap().edl.unwrap();
+        let old = &first.edl.unwrap().tracks[0].segments[0].source_clip_id;
+        assert!(resumed.tracks.iter().flat_map(|t| &t.segments).all(|s| s.source_clip_id != *old));
+        assert!(load_rejected(&bundle).is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -6782,7 +6821,7 @@ mod tests {
         // As folhas do vídeo de ontem: a IA as escolheu mesmo assim (ela vê o uso no catálogo
         // e decide pela cena); o rodízio do motor vale para a busca.
         let recent: HashMap<String, f64> = [(id("chuva/rain_on_leaves_tree.wav"), 1.0)].into_iter().collect();
-        let wishes = narrative::Wishes { retry: 0, priorities: &priorities, pins, recent_weight: &recent, sleep: false };
+        let wishes = narrative::Wishes { retry: 0, priorities: &priorities, pins, recent_weight: &recent, sleep: false, car: false };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&map), &HashSet::new(), &wishes);
         let chosen: Vec<(&str, bool)> = result.layers.iter().map(|layer| (layer.clip.filename.as_str(), layer.pinned)).collect();
         assert_eq!(chosen, [
@@ -6799,7 +6838,7 @@ mod tests {
         assert_eq!(kept, [2, 3]);
         // Sem prioridades, a escolha da IA vale (só o rodízio age).
         let empty = designer::Priorities::default();
-        let plain = narrative::Wishes { retry: 0, priorities: &empty, pins: Vec::new(), recent_weight: &HashMap::new(), sleep: false };
+        let plain = narrative::Wishes { retry: 0, priorities: &empty, pins: Vec::new(), recent_weight: &HashMap::new(), sleep: false, car: false };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&map), &HashSet::new(), &plain);
         let chosen: Vec<&str> = result.layers.iter().map(|layer| layer.clip.filename.as_str()).collect();
         assert_eq!(chosen, ["gutter_drain_flow_b.wav", "rain_on_leaves_tree.wav", "thunder_roll_far.wav"]);
@@ -6810,7 +6849,7 @@ mod tests {
         searched["camadas"][0]["arquivo"] = serde_json::Value::Null;
         searched["camadas"][1]["arquivo"] = serde_json::Value::Null;
         let folders = designer::Priorities { folders: vec!["Calha Boa".into()], pinned: Vec::new() };
-        let rotated = narrative::Wishes { retry: 0, priorities: &folders, pins: Vec::new(), recent_weight: &recent, sleep: false };
+        let rotated = narrative::Wishes { retry: 0, priorities: &folders, pins: Vec::new(), recent_weight: &recent, sleep: false, car: false };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &rotated);
         assert_eq!(result.layers[0].clip.filename, "gutter_rain_flow_a.wav");
         assert_eq!(result.layers[1].clip.filename, "tree_leaves_rain_b.wav");
@@ -6819,10 +6858,18 @@ mod tests {
         let rejected: HashMap<String, f64> = ["chuva/rain_on_leaves_tree.wav", "chuva/tree_leaves_rain_b.wav"]
             .iter().map(|path| (id(path), narrative::REJECTED_WEIGHT)).collect();
         for (retry, layers) in [(1, 3), (3, 2)] {
-            let wishes = narrative::Wishes { retry, priorities: &empty, pins: Vec::new(), recent_weight: &rejected, sleep: false };
+            let wishes = narrative::Wishes { retry, priorities: &empty, pins: Vec::new(), recent_weight: &rejected, sleep: false, car: false };
             let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &wishes);
             assert_eq!(result.layers.len(), layers, "take {retry}");
             assert_eq!(result.gaps.len(), 3 - layers);
+        }
+        // Só gravação recente do canal: sai se a camada já reprovou um take; a versão 4 de um
+        // vídeo, que começa mais adiante na contagem, não perde camada na primeira tentativa.
+        let recent = crate::creative::COOLDOWN_WEIGHT;
+        for (first, layers) in [(narrative::REJECTED_WEIGHT, 2), (recent, 3)] {
+            let weight: HashMap<String, f64> = [(id("chuva/rain_on_leaves_tree.wav"), first), (id("chuva/tree_leaves_rain_b.wav"), recent)].into_iter().collect();
+            let wishes = narrative::Wishes { retry: 3, priorities: &empty, pins: Vec::new(), recent_weight: &weight, sleep: false, car: false };
+            assert_eq!(narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &wishes).layers.len(), layers);
         }
         let _ = std::fs::remove_dir_all(&base);
     }

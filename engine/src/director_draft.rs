@@ -116,6 +116,7 @@ impl Draft {
             "designer-plan.json",
             "ai_brief.json",
             "variation.json",
+            "rejected-clips.json",
             "designer-plan.json.tmp",
             "ai_brief.json.tmp",
             "manifest.json.tmp",

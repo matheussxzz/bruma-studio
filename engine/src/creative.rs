@@ -167,7 +167,7 @@ const COOLDOWN_USAGE: u32 = 200;
 /// Gravação que reprovou um take: vai para o fim de todas as filas.
 pub const REJECTED_USAGE: u32 = 1000;
 /// Na narrativa os pesos de cópias do mesmo som se somam e 100 significa "reprovada".
-const COOLDOWN_WEIGHT: f64 = 10.0;
+pub(crate) const COOLDOWN_WEIGHT: f64 = 10.0;
 
 impl HistoryDigest {
     /// Ordem do Curador: virgens (uso 0), usadas em outros canais, usadas há pouco neste canal.
@@ -640,6 +640,9 @@ pub struct OriginalityReport {
     /// Gravações desta EDL que causaram a repetição (o próximo take as evita).
     #[serde(skip)]
     pub repeated_clips: Vec<String>,
+    /// Das repetidas, as poucas que bastam trocar para o próximo take passar do limite para baixo.
+    #[serde(skip)]
+    pub culprits: Vec<String>,
     /// Trechos repetidos, na ordem da timeline. Só vem preenchido quando reprova.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeated_excerpts: Vec<RepeatedExcerpt>,
@@ -668,6 +671,24 @@ pub fn canonical_clip_identity(root: &str, rel_path: &str) -> String {
 
 pub(crate) fn overlap(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[1].min(b[1]) - a[0].max(b[0])).max(0.0)
+}
+
+/// Quais gravações trocar para tirar `excess` pontos de repetição: de preferência uma só, a menor
+/// que baste. Trocar todas jogava fora gravação que sozinha caberia no limite.
+fn culprits_of(shares: &HashMap<String, f64>, mut excess: f64) -> Vec<String> {
+    let mut left: Vec<_> = shares.iter().collect();
+    left.sort_by(|a, b| a.1.total_cmp(b.1).then_with(|| a.0.cmp(b.0)));
+    let mut out = Vec::new();
+    while excess > 0.0 {
+        if let Some((key, _)) = left.iter().find(|(_, share)| **share >= excess) {
+            out.push((*key).clone());
+            break;
+        }
+        let Some((key, share)) = left.pop() else { break };
+        out.push(key.clone());
+        excess -= share;
+    }
+    out
 }
 
 type Windows = HashMap<String, Vec<[f64; 2]>>;
@@ -947,15 +968,15 @@ pub fn audit_originality(
     }
 
     // % do áudio novo que cai nas janelas dadas, e quais gravações repetem.
-    let reuse = |clips: &Windows| -> (f64, HashSet<String>) {
-        let (mut reused, mut repeated) = (0.0, HashSet::new());
+    let reuse = |clips: &Windows| -> (f64, HashMap<String, f64>) {
+        let (mut reused, mut repeated) = (0.0, HashMap::new());
         for (key, wins) in &mine {
             let Some(previous) = clips.get(key) else { continue };
             for (w, weight) in wins {
                 let len = (w[1] - w[0]).max(1e-6);
                 let ov: f64 = previous.iter().map(|p| overlap(*w, *p)).sum::<f64>().min(len);
                 reused += weight * ov / len;
-                if ov > 0.0 { repeated.insert(key.clone()); }
+                if ov > 0.0 { *repeated.entry(key.clone()).or_default() += 100.0 * weight * ov / len / total_w; }
             }
         }
         (100.0 * reused / total_w, repeated)
@@ -967,7 +988,8 @@ pub fn audit_originality(
     videos.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     let (mut in_channel, mut everywhere) = (Windows::new(), Windows::new());
     let mut avoid: HashSet<String> = HashSet::new();
-    let mut closest: HashSet<String> = HashSet::new();
+    let mut culprits: HashSet<String> = HashSet::new();
+    let mut closest: HashMap<String, f64> = HashMap::new();
     let mut same_title = String::new();
     let mut draft = (0.0, String::new());
     let mut channel_videos = 0;
@@ -994,7 +1016,9 @@ pub fn audit_originality(
             }
         }
         if above(pct, rules.any_channel_limit_pct) || same && above(pct, rules.same_channel_limit_pct) {
-            avoid.extend(repeated.iter().cloned());
+            avoid.extend(repeated.keys().cloned());
+            let limit = if same { rules.same_channel_limit_pct.min(rules.any_channel_limit_pct) } else { rules.any_channel_limit_pct };
+            culprits.extend(culprits_of(&repeated, pct - limit));
         }
         if pct > rep.max_source_reuse_pct {
             rep.max_source_reuse_pct = pct;
@@ -1002,7 +1026,7 @@ pub fn audit_originality(
             closest = repeated;
         }
     }
-    avoid.extend(closest);
+    avoid.extend(closest.into_keys());
     merge_windows(&mut in_channel);
     merge_windows(&mut everywhere);
     let (channel_pct, channel_repeated) = reuse(&in_channel);
@@ -1028,7 +1052,8 @@ pub fn audit_originality(
     }
     if let Some(limit) = rules.cumulative_block_pct.filter(|limit| above(channel_pct, *limit)) {
         rep.approved = false;
-        avoid.extend(channel_repeated);
+        culprits.extend(channel_repeated.keys().cloned());
+        avoid.extend(channel_repeated.into_keys());
         rep.notes.push(format!("{channel_pct:.2}% do áudio já saiu em vídeos deste canal (limite {limit:.1}%, ajustável em Inteligência > Originalidade)."));
     } else if above(channel_pct, rules.cumulative_warn_pct) {
         warnings.push(format!("Aviso: {channel_pct:.1}% do áudio já saiu em vídeos deste canal."));
@@ -1057,9 +1082,13 @@ pub fn audit_originality(
         ));
     }
     rep.notes.extend(warnings);
-    rep.repeated_clips = edl.tracks.iter().flat_map(|t| &t.segments).map(|s| &s.source_clip_id)
-        .filter(|id| identities.get(*id).is_some_and(|key| avoid.contains(key)))
-        .collect::<HashSet<_>>().into_iter().cloned().collect();
+    let clips_in = |keys: &HashSet<String>| -> Vec<String> {
+        edl.tracks.iter().flat_map(|t| &t.segments).map(|s| &s.source_clip_id)
+            .filter(|id| identities.get(*id).is_some_and(|key| keys.contains(key)))
+            .collect::<HashSet<_>>().into_iter().cloned().collect()
+    };
+    rep.repeated_clips = clips_in(&avoid);
+    rep.culprits = clips_in(if culprits.is_empty() { &avoid } else { &culprits });
     if rep.blocks {
         for s in edl.tracks.iter().flat_map(|t| &t.segments) {
             let Some(key) = identities.get(&s.source_clip_id).filter(|key| avoid.contains(*key)) else { continue };
@@ -1282,6 +1311,12 @@ mod tests {
         let rep = audit(&db, &new, "chuva");
         assert!(!rep.approved && rep.notes[0].contains("46.00%"), "{:?}", rep.notes);
         assert_eq!(rep.repeated_clips, ["clip"]);
+        assert_eq!(rep.culprits, ["clip"]);
+        // 40,4% num limite de 25%: basta trocar a de 17,4%; a de 23% cabe sozinha.
+        let shares = HashMap::from([("gotas".to_owned(), 23.0), ("base".to_owned(), 17.4)]);
+        assert_eq!(culprits_of(&shares, 15.4), ["base"]);
+        assert_eq!(culprits_of(&shares, 20.0), ["gotas"]);
+        assert_eq!(culprits_of(&shares, 30.0), ["gotas", "base"]);
         assert_eq!(rep.repeated_excerpts.len(), 1);
         assert!(rep.repeated_excerpts[0].video_title == "Outro canal" && (rep.repeated_excerpts[0].pct - 20.0).abs() < 1e-6);
         let digest = review_channel_history(&db, "novo", 40, "chuva").unwrap();

@@ -1,4 +1,9 @@
-# Bruma Studio 3.17.0 • Creative Intelligence
+# Bruma Studio 3.18.0 • Creative Intelligence
+
+## Novidades da 3.18.0
+
+- **Base reprovada não volta.** Quando a gravação da base repete vídeos anteriores, o Bruma procura outra do mesmo tipo no acervo inteiro. Antes ele insistia nas primeiras da busca e recusava cenas de carro e de asfalto. Os limites de 18% e 25% são os mesmos.
+- **Vale também ao continuar.** As gravações reprovadas ficam de fora como base e como parceira da base, inclusive a cópia em mp3 ou wav.
 
 ## Novidades da 3.17.0
 

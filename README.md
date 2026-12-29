@@ -1,7 +1,12 @@
-# Bruma Studio 3.17.0
+# Bruma Studio 3.18.0
 
 Em Ajustes → Conectar e testar, confira as instalações e selecione a IA da imagem. O modo Individual mostra o título e os cinco atos quando a resposta chega. Para provedores diretos, o botão Planejar mapa solicita uma segunda análise. O Antigravity usa a importação da resposta do chat. Para o Qwen, inicie o Ollama local. A análise automática de provedores externos exige ativação e preserva textos já preenchidos.
 
+
+## Novidades da 3.18.0
+
+- **Base reprovada não volta.** Quando a gravação da base repete vídeos anteriores, o Bruma procura outra do mesmo tipo no acervo inteiro. Antes ele insistia nas primeiras da busca e recusava cenas de carro e de asfalto. Os limites de 18% e 25% são os mesmos.
+- **Vale também ao continuar.** As gravações reprovadas ficam de fora como base e como parceira da base, inclusive a cópia em mp3 ou wav.
 
 ## Novidades da 3.17.0
 
@@ -138,7 +143,7 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.17.0
+# Bruma Studio v3.18.0
 
 ## Diretor de som · v3.13.0
 
@@ -178,7 +183,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v3.17.0
+## Carregamento e controles da v3.18.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

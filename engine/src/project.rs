@@ -2566,12 +2566,16 @@ where
         base_pool.retain(|item| !narrative::brings_foreign_element(&scene_elements, item));
     }
     narrative::keep_fitting(&mut base_pool, &fits_strength);
-    if base_pool.iter().all(|clip| stale.contains(&clip.clip_id)) {
-        // A busca só trouxe a gravação das outras versões: procura mais fundo no acervo.
-        base_pool.extend(rain_pool.iter().filter(|clip| !stale.contains(&clip.clip_id) && fits_strength(clip)
+    // Reprovadas neste projeto, com as cópias em mp3 e wav: nem principal nem parceira da base.
+    let rejected = with_copies(&library, &avoid.iter().cloned().collect());
+    let spent = |clip: &CatalogEntry| stale.contains(&clip.clip_id) || rejected.contains(&clip.clip_id);
+    if !rejected.is_empty() || base_pool.iter().all(spent) {
+        // A busca só trouxe gravação de outra versão ou já reprovada: procura no acervo inteiro.
+        let known: HashSet<String> = base_pool.iter().map(|clip| clip.clip_id.clone()).collect();
+        base_pool.extend(rain_pool.iter().filter(|clip| !known.contains(&clip.clip_id) && !spent(clip) && fits_strength(clip)
             && (perspective.is_empty() || matches_perspective(clip)) && (!perspective.is_empty() || !surface_not_in_scene(clip, &norm_brief))).cloned());
     }
-    narrative::keep_fitting(&mut base_pool, |clip| !stale.contains(&clip.clip_id));
+    narrative::keep_fitting(&mut base_pool, |clip| !spent(clip));
     if asked_strength == Some(false) { narrative::keep_fitting(&mut base_pool, narrative::is_light); }
     let needed_sec = originality_rules.base_needed_sec(total_dur);
     let act_count = designer.as_ref().map_or(profile.act_fractions.len(), |plan| plan.act_count(total_dur));
@@ -2603,7 +2607,7 @@ where
         },
         &digest.clip_usage,
         |clip| {
-            (perspective.is_empty() || matches_perspective(clip)) && fits_strength(clip) && (from_past || !stale.contains(&clip.clip_id))
+            (perspective.is_empty() || matches_perspective(clip)) && fits_strength(clip) && !rejected.contains(&clip.clip_id) && (from_past || !stale.contains(&clip.clip_id))
                 && designer.as_ref().is_none_or(|plan| plan.allows_automatic_texture(clip))
                 && narrative::shares_subjects(primary, clip)
                 && !narrative::brings_foreign_element(&scene_elements, clip)
@@ -2630,7 +2634,7 @@ where
         // sorteio as que, com as parceiras, chegam à meta. As de takes reprovados ficam de fora.
         let reserved = with_copies(&library, &designer.iter().flat_map(|plan| plan.narrative_clip_ids().map(str::to_owned)).collect());
         narrative::keep_fitting(&mut base_pool, |clip| !reserved.contains(&clip.clip_id));
-        let reach: HashMap<String, f64> = base_pool.iter().filter(|clip| !avoid.contains(&clip.clip_id)).map(|clip| {
+        let reach: HashMap<String, f64> = base_pool.iter().filter(|clip| !rejected.contains(&clip.clip_id)).map(|clip| {
             let partners = partners_of(clip, &reserved);
             (clip.clip_id.clone(), usable_seconds(clip) + partners.iter().map(usable_seconds).sum::<f64>())
         }).collect();
@@ -6663,6 +6667,28 @@ mod tests {
         let swapped = run_team_avoiding(&paths, &roots, Path::new(&variant.bundle_path), &rejected.repeated_clips, || {}).unwrap().edl.unwrap();
         assert!(swapped.tracks.iter().flat_map(|t| &t.segments).all(|s| !rejected.repeated_clips.contains(&s.source_clip_id)));
         assert!(!crate::memory::originality_now(&paths, &swapped).unwrap().blocks);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejected_base_is_replaced_from_the_whole_library() {
+        let root = std::env::temp_dir().join(format!("audion_base_{}", std::process::id()));
+        let paths = AppPaths::resolve(Some(root.join("data"))).unwrap();
+        let vault = root.join("vault");
+        for i in 0..30 {
+            write_test_wav(&vault.join("chuva").join(format!("rain_inside_car_{i:02}.wav")), 20, 200.0 + i as f64, 0.22);
+        }
+        let roots = vec![vault.to_string_lossy().into_owned()];
+        catalog::scan_vault(&paths.catalog_db, &roots, |_| {}).unwrap();
+        // A busca da base traz 24: todas reprovadas, sobram as que ela nunca mostrou.
+        let all = catalog::all_entries(&paths.catalog_db, None).unwrap();
+        let found = catalog::search_library(&paths.catalog_db, "carro car windshield chuva", &[], Some(18.0), None, 24).unwrap();
+        let rejected: Vec<String> = found.iter().map(|clip| clip.clip_id.clone()).collect();
+        assert!(!rejected.is_empty() && rejected.len() < all.len());
+        let project = create_project(&paths, "Chuva no teto do carro", Some("Chuva constante dentro do carro, sem trovões"), Some("foco"), None, None, 60, None).unwrap();
+        let edl = run_team_avoiding(&paths, &roots, Path::new(&project.bundle_path), &rejected, || {}).unwrap().edl.unwrap();
+        let base = edl.tracks.iter().find(|t| t.role == TrackRole::BaseAmbience).unwrap();
+        assert!(base.segments.iter().all(|s| !rejected.contains(&s.source_clip_id)));
         let _ = std::fs::remove_dir_all(root);
     }
 

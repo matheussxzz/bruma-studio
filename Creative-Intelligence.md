@@ -1,4 +1,11 @@
-# Bruma Studio 3.18.0 • Creative Intelligence
+# Bruma Studio 3.19.0 • Creative Intelligence
+
+## Novidades da 3.19.0
+
+- **Volume:** misturas com gravações muito baixas, como as de dentro do carro, agora chegam ao volume alvo. O aumento máximo passou de 25 para 36 dB, com aviso quando passa de 25.
+- **Trovões por texto:** o número pedido é respeitado ("coloque mais 4 trovões"). Sem número, um vídeo de 10 minutos recebe de 3 a 4.
+- **Trovões discretos:** os pedidos por texto ficam abaixo da base da chuva, como na composição automática, e não encostam nos que já existem.
+- **"Diminuir trovões"** num áudio sem trovões avisa, em vez de criar um. Vale para as outras camadas.
 
 ## Novidades da 3.18.0
 

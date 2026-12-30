@@ -3436,6 +3436,11 @@ where
     {
         if let Ok(gain) = render::estimate_calibration_gain(&edl, &mut mixer) {
             edl.cached_calibration_gain = Some((gain * 10000.0).round() / 10000.0);
+            let gain_db = 20.0 * gain.log10();
+            if gain_db > render::NOISY_CALIBRATION_DB {
+                emit("auditor_qa", "qa", format!(
+                    "Atenção: as gravações desta mistura são muito baixas e o volume final subiu {gain_db:.0} dB. Ouça se aparece chiado; se aparecer, troque a base ou adicione gravações mais altas ao acervo."), 75.0);
+            }
         }
     }
 
@@ -3939,11 +3944,9 @@ pub fn add_requested_layer(
     let id = format!("trk_custom_{}", &short_id[..16]);
     let mut track = if kind.as_ref().is_some_and(|kind| kind.key == "trovao") {
         anyhow::ensure!(end - start >= 30.0, "Reserve ao menos 30 segundos para distribuir os trovões.");
-        let count = norm.split_whitespace().collect::<Vec<_>>().windows(2).find_map(|words| {
-            words[1].starts_with("trovo").then(|| words[0].parse::<usize>().ok()).flatten()
-        });
+        let count = thunder_count(&norm);
         let mut temporary = edl.clone();
-        temporary.tracks.clear();
+        temporary.tracks.retain(|track| track.role == TrackRole::BaseAmbience);
         let seed = edl.uniqueness_seed.wrapping_add(edl.tracks.len() as u64 * 31);
         studio::add_thunder_events(&paths.catalog_db, &mut temporary, start, end, count, seed)?;
         temporary.tracks.pop().filter(|track| !track.segments.is_empty())
@@ -4369,6 +4372,17 @@ fn split_compound_clauses(text: &str) -> Vec<String> {
     }
 }
 
+/// Quantidade pedida logo antes de "trovões": "mais 4 trovões", "dois novos trovões".
+fn thunder_count(norm: &str) -> Option<usize> {
+    let words: Vec<&str> = norm.split_whitespace().collect();
+    let at = words.iter().position(|word| word.starts_with("trov"))?;
+    words[at.saturating_sub(2)..at].iter().rev().find_map(|word| match *word {
+        "um" | "uma" => Some(1), "dois" | "duas" => Some(2), "tres" => Some(3), "quatro" => Some(4),
+        "cinco" => Some(5), "seis" => Some(6), "sete" => Some(7), "oito" => Some(8), "nove" => Some(9), "dez" => Some(10),
+        word => word.parse().ok().filter(|n| *n > 0),
+    })
+}
+
 fn apply_single_clause(
     clause_norm: &str,
     edl: &mut Edl,
@@ -4558,11 +4572,18 @@ fn apply_single_clause(
         .map(|tpl| edl.tracks.iter().any(|trk| track_matches_template(trk, tpl)))
         .unwrap_or(false);
 
+    // "diminuir trovões" ou "sem vento" num áudio que não tem a camada: não é pedido para criá-la.
+    let wants_less = clause_norm.split_whitespace().any(|word| matches!(word, "menos" | "sem")
+        || ["diminu", "reduz", "abaix", "baix", "atenu", "suaviz"].iter().any(|stem| word.starts_with(stem)));
+    if let Some(tpl) = req_tpl.as_ref().filter(|_| wants_less && !wants_add && !matched_existing) {
+        anyhow::bail!("Este áudio não tem a camada “{}”, então não há o que diminuir.", tpl.track_name);
+    }
+
     if wants_add || (req_tpl.is_some() && !matched_existing && !wants_delete && !wants_mute) {
         // v5: trovões viram eventos espalhados, nunca um clipe esticado por horas.
         if req_tpl.as_ref().map(|t| t.key == "trovao").unwrap_or(false) {
             let seed = edl.uniqueness_seed;
-            let note = studio::add_thunder_events(&paths.catalog_db, edl, tl_start, tl_end, None, seed)?;
+            let note = studio::add_thunder_events(&paths.catalog_db, edl, tl_start, tl_end, thunder_count(clause_norm), seed)?;
             applied_notes.push(note);
             if preview_jump_sec.is_none() {
                 *preview_jump_sec = Some(span_jump);
@@ -6792,6 +6813,57 @@ mod tests {
         assert_eq!(err.to_string(), NOT_UNDERSTOOD);
         assert_eq!(count_history(&bundle), v_before);
 
+        // Pedir menos de uma camada que não existe não pode criá-la.
+        for pedido in ["diminuir trovoes", "menos trovoes", "sem trovoes", "abaixar o trovao"] {
+            let mut none = edl0.clone();
+            none.tracks.retain(|t| t.role != TrackRole::EventDrama);
+            let before = none.tracks.len();
+            assert!(apply_single_clause(pedido, &mut none, &paths, &mut vec![], &mut None).is_err(), "{pedido}");
+            assert_eq!(none.tracks.len(), before, "{pedido}");
+        }
+        // Vídeo de 10 min: respeita o número pedido; sem número, de 3 a 4. Todos abaixo da chuva
+        // e sem encostar uns nos outros, mesmo com pedidos seguidos.
+        let mut short = edl0.clone();
+        short.tracks.retain(|t| t.role != TrackRole::EventDrama);
+        short.total_duration_sec = 600;
+        let ask = |edl: &mut Edl, text: &str| {
+            let count = |edl: &Edl| edl.tracks.iter().filter(|t| t.id == "trk_thunder").map(|t| t.segments.len()).sum::<usize>();
+            let before = count(edl);
+            apply_single_clause(text, edl, &paths, &mut vec![], &mut None).unwrap();
+            count(edl) - before
+        };
+        assert_eq!(ask(&mut short.clone(), "coloque mais 5 trovoes ao longe"), 5);
+        assert_eq!(ask(&mut short.clone(), "adicionar dois trovoes"), 2);
+        assert_eq!(ask(&mut short.clone(), "coloque um trovao"), 1);
+        assert!((3..=4).contains(&ask(&mut short, "coloque mais trovoes ao longe")));
+        assert!(ask(&mut short, "coloque mais 3 trovoes") >= 2);
+        let lufs = |id: &str| catalog::get_clip_by_id(&paths.catalog_db, id).unwrap().entry.integrated_lufs;
+        let beds = base_beds(&short);
+        let thunder = short.tracks.iter().find(|t| t.id == "trk_thunder").unwrap();
+        for pair in thunder.segments.windows(2) { assert!(pair[1].timeline_start_sec > pair[0].timeline_end_sec); }
+        for s in &thunder.segments {
+            let at = s.timeline_start_sec;
+            let rain = beds.iter().filter(|(_, b)| b.timeline_start_sec <= at && at < b.timeline_end_sec)
+                .map(|(gain, b)| gain + lufs(&b.source_clip_id) + crate::remix::evaluate_automation_db(b.automation_points.as_ref(), at))
+                .fold(f64::NEG_INFINITY, f64::max);
+            let peak = s.automation_points.iter().flatten().map(|p| p.gain_db).fold(f64::NEG_INFINITY, f64::max);
+            assert!(lufs(&s.source_clip_id) + thunder.gain_db + peak <= rain - 1.9, "trovão acima da chuva");
+        }
+
+        // Gravações muito baixas: a calibração passa dos antigos 25 dB e o projeto continua válido.
+        let mut quiet = edl0.clone();
+        quiet.tracks.retain(|t| t.role == TrackRole::BaseAmbience);
+        let gain_db = |edl: &Edl| {
+            let mut mixer = ChunkedMixer::new(edl, &paths.catalog_db, &roots, Some(&paths.cache_dir)).unwrap().for_offline_render();
+            20.0 * render::estimate_calibration_gain(edl, &mut mixer).unwrap().log10()
+        };
+        let cut = 30.0 - gain_db(&quiet);
+        for t in &mut quiet.tracks { t.gain_db -= cut; }
+        let gain = gain_db(&quiet);
+        assert!((gain - 30.0).abs() < 1.5, "ganho {gain}");
+        quiet.cached_calibration_gain = Some(10f64.powf(gain / 20.0));
+        edl::validate_edl(&mut quiet, Some(&paths.catalog_db)).unwrap();
+
         // "coloque trovoadas" pelo intérprete local também vira eventos.
         apply_chat_instruction(&paths, &roots, &bundle, "coloque trovoadas").unwrap();
         let edl2: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json")).unwrap()).unwrap();
@@ -6906,24 +6978,33 @@ mod rotation;
 /// Mantém cada evento ao menos 2 dB abaixo do que a base toca naquele instante. O ajuste é do
 /// evento, não da faixa: um trovão num trecho calmo não apaga os outros.
 fn limit_events(edl: &mut Edl, analyses: &HashMap<String, ClipDetailedAnalysis>, catalog_lufs: &HashMap<String, f64>) {
-    let level=|s:&Segment|analyses.get(&s.source_clip_id).map(|a|a.integrated_lufs)
-        .or_else(||catalog_lufs.get(&s.source_clip_id).copied()).unwrap_or(-23.);
-    let beds: Vec<(f64, Segment)> = edl.tracks.iter().filter(|t|t.role==TrackRole::BaseAmbience)
-        .flat_map(|t|t.segments.iter().map(|s|(t.gain_db,s.clone()))).collect();
+    let level=|id:&str|analyses.get(id).map(|a|a.integrated_lufs)
+        .or_else(||catalog_lufs.get(id).copied()).unwrap_or(-23.);
+    let beds=base_beds(edl);
     for t in edl.tracks.iter_mut().filter(|t|t.role==TrackRole::EventDrama) {
-        for s in &mut t.segments {
-            let start=s.timeline_start_sec;
-            // Na emenda de dois trechos quem manda é o mais alto.
-            let base=beds.iter().filter(|(_,b)|b.timeline_start_sec<=start && start<b.timeline_end_sec)
-                .map(|(gain,b)|gain+level(b)+crate::remix::evaluate_automation_db(b.automation_points.as_ref(),start))
-                .fold(f64::NEG_INFINITY,f64::max);
-            if !base.is_finite() {continue}
-            let peak=s.automation_points.iter().flatten().map(|p|p.gain_db).reduce(f64::max).unwrap_or(0.);
-            let excess=level(s)+t.gain_db+peak-(base-2.);
-            if excess<=0. {continue}
-            for p in s.automation_points.get_or_insert_with(||vec![AutomationPoint{time_sec:start,gain_db:0., linear: None }]) {
-                p.gain_db=(p.gain_db-excess).max(-60.);
-            }
+        keep_below_base(&beds,&level,t.gain_db,&mut t.segments);
+    }
+}
+
+/// Trechos da base, com o volume da faixa de cada um.
+pub(crate) fn base_beds(edl: &Edl) -> Vec<(f64, Segment)> {
+    edl.tracks.iter().filter(|t|t.role==TrackRole::BaseAmbience)
+        .flat_map(|t|t.segments.iter().map(|s|(t.gain_db,s.clone()))).collect()
+}
+
+pub(crate) fn keep_below_base(beds: &[(f64, Segment)], level: &dyn Fn(&str) -> f64, gain_db: f64, events: &mut [Segment]) {
+    for s in events {
+        let start=s.timeline_start_sec;
+        // Na emenda de dois trechos quem manda é o mais alto.
+        let base=beds.iter().filter(|(_,b)|b.timeline_start_sec<=start && start<b.timeline_end_sec)
+            .map(|(gain,b)|gain+level(&b.source_clip_id)+crate::remix::evaluate_automation_db(b.automation_points.as_ref(),start))
+            .fold(f64::NEG_INFINITY,f64::max);
+        if !base.is_finite() {continue}
+        let peak=s.automation_points.iter().flatten().map(|p|p.gain_db).reduce(f64::max).unwrap_or(0.);
+        let excess=level(&s.source_clip_id)+gain_db+peak-(base-2.);
+        if excess<=0. {continue}
+        for p in s.automation_points.get_or_insert_with(||vec![AutomationPoint{time_sec:start,gain_db:0., linear: None }]) {
+            p.gain_db=(p.gain_db-excess).max(-60.);
         }
     }
 }

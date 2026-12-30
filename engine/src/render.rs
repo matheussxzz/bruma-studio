@@ -313,6 +313,11 @@ fn measure_prepared(edl: &Edl, windows: &[Vec<[f64; 2]>], gain: f64) -> Result<O
     Ok(ebu.loudness_global().ok().filter(|value| value.is_finite()))
 }
 
+/// Gravações captadas muito baixas (chuva dentro do carro) pedem perto de 30 dB.
+const MAX_CALIBRATION_DB: f64 = 36.0;
+/// Acima disto o chiado da gravação pode aparecer: a composição avisa.
+pub const NOISY_CALIBRATION_DB: f64 = 25.0;
+
 /// Calibra o ganho global para atingir `target_lufs`: mixa uma vez 20 trechos de 2 s
 /// espalhados pela timeline e testa os ganhos sobre eles (só o limitador é refeito).
 pub fn estimate_calibration_gain(
@@ -325,14 +330,14 @@ pub fn estimate_calibration_gain(
     let Some(measured) = measure_prepared(edl, &windows, 1.0)?.filter(|value| *value >= -55.0) else {
         return Ok(1.0);
     };
-    let mut gain_db = (edl.target_lufs - measured).clamp(-24.0, 25.0);
+    let mut gain_db = (edl.target_lufs - measured).clamp(-24.0, MAX_CALIBRATION_DB);
     if gain_db.abs() > 9.0 {
         // Measures the real post-limiter response at the higher gain.
         for _ in 0..4 {
             let Some(actual) = measure_prepared(edl, &windows, util::db_to_lin(gain_db))? else { break };
             let error = edl.target_lufs - actual;
             if error.abs() < 0.25 { break; }
-            let next = (gain_db + error).clamp(-24.0, 25.0);
+            let next = (gain_db + error).clamp(-24.0, MAX_CALIBRATION_DB);
             if next == gain_db { break; }
             gain_db = next;
         }
@@ -373,7 +378,7 @@ pub fn resolve_calibration_gain(edl: &Edl, mixer: &mut ChunkedMixer) -> Result<f
         }
     }
     let gain = match edl.cached_calibration_gain {
-        Some(cached) if cached.is_finite() && (0.05..=20.0).contains(&cached) => {
+        Some(cached) if cached.is_finite() && crate::edl::CALIBRATION_GAIN.contains(&cached) => {
             match measure_calibration_points(edl, mixer, cached)? {
                 Some(actual) if (actual - edl.target_lufs).abs() > CALIBRATION_TOLERANCE_DB => {
                     estimate_calibration_gain(edl, mixer)?

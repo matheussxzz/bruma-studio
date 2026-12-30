@@ -383,10 +383,13 @@ pub fn add_thunder_events(
     let name = if pool.iter().all(gentle) { "Trovões Distantes" } else { "Trovões da Tempestade" };
     let mut rng = agent_rng(seed, "chat_trovoes", (edl.tracks.len() as u32) * 31 + start as u32);
     let span = end - start;
-    let n = count_hint
-        .unwrap_or(((span / 1500.0).round() as usize).max(1))
-        .clamp(1, 60);
+    // Um a cada 25 min nos vídeos longos; nos curtos, até quatro, com uns 3 min para cada.
+    let usual = (span / 1500.0).max((span / 170.0).min(4.0)).round() as usize;
+    let fits = ((span / 45.0) as usize).clamp(1, 60);
+    let n = count_hint.unwrap_or(usual).clamp(1, fits);
     let avg_gap = span / n as f64;
+    let taken: Vec<(f64, f64)> = edl.tracks.iter().filter(|t| t.id == "trk_thunder").flat_map(|t| &t.segments)
+        .map(|s| (s.timeline_start_sec, s.timeline_end_sec)).collect();
     let base_idx = edl
         .tracks
         .iter()
@@ -394,10 +397,16 @@ pub fn add_thunder_events(
         .map(|t| t.segments.len())
         .unwrap_or(0);
     let mut segs = Vec::new();
-    let mut t = start + rng.gen_range(0.05..0.5) * avg_gap.min(600.0);
-    while t < end - 20.0 && segs.len() < n {
+    let mut free_from = start;
+    for i in 0..n {
         let clip = &pool[rng.gen_range(0..pool.len())];
         let len = clip.duration_sec.min(40.0).max(1.0);
+        // Cada trovão tem a sua fatia do intervalo, em hora sorteada, e desvia dos que já tocam.
+        let mut t = (start + (i as f64 + rng.gen_range(0.1..0.6)) * avg_gap).max(free_from);
+        while let Some((_, busy_until)) = taken.iter().find(|(a, b)| t < b + 5.0 && t + len + 5.0 > *a) {
+            t = busy_until + 5.1;
+        }
+        if t >= end - 20.0 { break; }
         let e = (t + len).min(dur - 1.0);
         segs.push(Segment {
             edit: None, home_window_sec: None, stereo_width: None,
@@ -424,8 +433,14 @@ pub fn add_thunder_events(
                 AutomationPoint { time_sec: e, gain_db: rng.gen_range(-6.0..=0.0), linear: None },
             ]),
         });
-        t = e + (avg_gap * rng.gen_range(0.5..=1.5)).max(len + 60.0);
+        free_from = e + 5.0;
     }
+    anyhow::ensure!(!segs.is_empty(), "não há espaço livre para mais trovões nesse intervalo");
+    // O volume da faixa é fixo; quem segue a chuva daquele instante é cada trovão.
+    let gain_db = edl.tracks.iter().find(|t| t.id == "trk_thunder").map_or(-3.0, |t| t.gain_db);
+    let lufs = |id: &str| catalog::get_clip_by_id(db_path, id).ok().map(|c| c.entry.integrated_lufs)
+        .filter(|v| (-70.0..0.0).contains(v)).unwrap_or(-23.0);
+    crate::project::keep_below_base(&crate::project::base_beds(edl), &lufs, gain_db, &mut segs);
     let added = segs.len();
     if let Some(trk) = edl.tracks.iter_mut().find(|t| t.id == "trk_thunder") {
         trk.segments.extend(segs);
@@ -468,8 +483,8 @@ pub fn add_thunder_events(
     }
     soften_thunder(edl);
     Ok(format!(
-        "{} trovões espalhados entre {} e {}",
-        added,
+        "{} entre {} e {}",
+        if added == 1 { "1 trovão".to_string() } else { format!("{added} trovões espalhados") },
         util::fmt_hms(start),
         util::fmt_hms(end)
     ))

@@ -1,4 +1,11 @@
-# Bruma Studio 3.18.0 • Creative Intelligence
+# Bruma Studio 3.19.0 • Creative Intelligence
+
+## Novidades da 3.19.0
+
+- **Volume:** misturas com gravações muito baixas, como as de dentro do carro, agora chegam ao volume alvo. O aumento máximo passou de 25 para 36 dB, com aviso quando passa de 25.
+- **Trovões por texto:** o número pedido é respeitado ("coloque mais 4 trovões"). Sem número, um vídeo de 10 minutos recebe de 3 a 4.
+- **Trovões discretos:** os pedidos por texto ficam abaixo da base da chuva, como na composição automática, e não encostam nos que já existem.
+- **"Diminuir trovões"** num áudio sem trovões avisa, em vez de criar um. Vale para as outras camadas.
 
 ## Novidades da 3.18.0
 
@@ -116,9 +123,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.18.0
+# Bruma Studio v3.19.0
 
-## Bruma Encoder · v3.18.0
+## Bruma Encoder · v3.19.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 
@@ -136,7 +143,7 @@ Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace -
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v3.18.0
+## Carregamento e controles da v3.19.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

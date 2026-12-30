@@ -7,6 +7,8 @@ use std::collections::HashSet;
 use std::path::Path;
 
 /// Intervalo do fader de faixa. Não altera limites da composição ou da automação.
+/// Ganhos finais aceitos num projeto salvo. O teto acompanha os +36 dB de `estimate_calibration_gain`.
+pub const CALIBRATION_GAIN: std::ops::RangeInclusive<f64> = 0.05..=64.0;
 pub const TRACK_GAIN_MIN_DB: f64 = -48.0;
 pub const TRACK_GAIN_MAX_DB: f64 = 12.0;
 /// Teto da timeline. A composição automática continua em até 16 camadas.
@@ -464,8 +466,8 @@ pub fn validate_edl(edl: &mut Edl, db_path: Option<&Path>) -> Result<Vec<String>
         bail!("true_peak_max_dbtp deve estar entre -3.0 e -0.5");
     }
     if let Some(g) = edl.cached_calibration_gain {
-        if !g.is_finite() || !(0.05..=20.0).contains(&g) {
-            bail!("cached_calibration_gain fora de [0.05..20.0]");
+        if !g.is_finite() || !CALIBRATION_GAIN.contains(&g) {
+            bail!("cached_calibration_gain fora de [0.05..64.0]");
         }
     }
     if edl.acoustic_bed.is_some_and(|bed| !(-36.0..=-16.0).contains(&bed.level_db)) {

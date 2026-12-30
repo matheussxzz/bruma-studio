@@ -385,7 +385,7 @@ fn pick_device(preferred: Option<&str>) -> Option<cpal::Device> {
 /// de novo); sem ele, mede (e a medida fica memorizada para os próximos plays).
 fn quick_calibration_gain(edl: &Edl, mixer: &mut ChunkedMixer) -> Result<f64> {
     match edl.cached_calibration_gain {
-        Some(cached) if cached.is_finite() && (0.05..=20.0).contains(&cached) => Ok(cached),
+        Some(cached) if cached.is_finite() && crate::edl::CALIBRATION_GAIN.contains(&cached) => Ok(cached),
         _ => render::resolve_calibration_gain(edl, mixer),
     }
 }
@@ -985,7 +985,7 @@ impl NativePlayer {
                             next_edl.sample_rate = dev_sr;
                         }
                         if let Some(g) = next_edl.cached_calibration_gain {
-                            if g.is_finite() && (0.05..=20.0).contains(&g) {
+                            if g.is_finite() && crate::edl::CALIBRATION_GAIN.contains(&g) {
                                 cal_gain = g;
                             }
                         }

@@ -1,7 +1,14 @@
-# Bruma Studio 3.22.0
+# Bruma Studio 3.23.0
 
 Em Ajustes → Conectar e testar, confira as instalações e selecione a IA da imagem. O modo Individual mostra o título e os cinco atos quando a resposta chega. Para provedores diretos, o botão Planejar mapa solicita uma segunda análise. O Antigravity usa a importação da resposta do chat. Para o Qwen, inicie o Ollama local. A análise automática de provedores externos exige ativação e preserva textos já preenchidos.
 
+
+## Novidades da 3.23.0
+
+- **Sessão leve do Audition.** Em Arquivo > Sessão leve do Audition, o Bruma gera um `.sesx` com cada corte e emenda editável. Cada gravação é copiada uma vez, já em 48 kHz, para a subpasta `Audio`. Fica pronta em segundos e ocupa pouco espaço.
+- **O que a leve não leva.** Efeitos, reverberação, movimento de pan, largura do estéreo e a leve desafinação de cada pedaço. Para o som do Bruma, use Arquivo > Sessão do Audition (Ctrl+Shift+S), que continua igual: uma faixa por camada, com os efeitos gravados.
+- **Projetos longos.** Um projeto de 10 horas virou 30.849 clipes: o Bruma gerou a sessão em 18 segundos, mas o Audition levou cerca de 3 minutos e 4 GB de memória para abrir.
+- Trechos que se sobrepõem além da emenda vão para uma faixa extra com o mesmo nome e "(2)".
 
 ## Novidades da 3.22.0
 
@@ -170,7 +177,7 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.22.0
+# Bruma Studio v3.23.0
 
 ## Diretor de som · v3.13.0
 
@@ -210,7 +217,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v3.22.0
+## Carregamento e controles da v3.23.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

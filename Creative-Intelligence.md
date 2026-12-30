@@ -1,4 +1,11 @@
-# Bruma Studio 3.22.0 • Creative Intelligence
+# Bruma Studio 3.23.0 • Creative Intelligence
+
+## Novidades da 3.23.0
+
+- **Sessão leve do Audition.** Em Arquivo > Sessão leve do Audition, o Bruma gera um `.sesx` com cada corte e emenda editável. Cada gravação é copiada uma vez, já em 48 kHz, para a subpasta `Audio`. Fica pronta em segundos e ocupa pouco espaço.
+- **O que a leve não leva.** Efeitos, reverberação, movimento de pan, largura do estéreo e a leve desafinação de cada pedaço. Para o som do Bruma, use Arquivo > Sessão do Audition (Ctrl+Shift+S), que continua igual: uma faixa por camada, com os efeitos gravados.
+- **Projetos longos.** Um projeto de 10 horas virou 30.849 clipes: o Bruma gerou a sessão em 18 segundos, mas o Audition levou cerca de 3 minutos e 4 GB de memória para abrir.
+- Trechos que se sobrepõem além da emenda vão para uma faixa extra com o mesmo nome e "(2)".
 
 ## Novidades da 3.22.0
 

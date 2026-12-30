@@ -1,5 +1,5 @@
 //! Cópia das gravações usadas na mixagem, guardada junto do áudio exportado.
-use crate::edl::{Edl, RemixMode};
+use crate::edl::{Edl, RemixMode, Segment, Track};
 use anyhow::{bail, ensure, Result};
 use std::collections::HashSet;
 use std::io::{Read, Write};
@@ -16,19 +16,22 @@ pub fn used(edl: &Edl, db: &Path, roots: &[String]) -> Vec<(String, Result<PathB
         .filter(|t| t.mute != Some(true) && (!solo || t.solo == Some(true)))
         .flat_map(|t| t.segments.iter().map(move |s| (t, s)))
         .filter(|(_, s)| seen.insert(s.source_clip_id.clone()))
-        .map(|(track, s)| {
-            if s.remix_mode == RemixMode::Direct {
-                // O arquivo do projeto tem só um código no nome: o da camada diz o que é.
-                let name: String = track.name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(80).collect();
-                return (format!("{}.wav", name.trim()), crate::clip_bounce::open_project_audio(db, &edl.project_id, &s.source_clip_id)
-                    .map(|wave| wave.path));
-            }
-            match crate::catalog::get_clip_by_id(db, &s.source_clip_id) {
-                Ok(rec) => (rec.entry.filename.clone(), crate::security::resolve_vault_file(&rec.root_folder, &rec.rel_path, roots)),
-                Err(error) => (s.source_clip_id.clone(), Err(error)),
-            }
-        })
+        .map(|(track, s)| locate(edl, db, roots, track, s))
         .collect()
+}
+
+/// Nome e lugar da gravação de um trecho.
+pub(crate) fn locate(edl: &Edl, db: &Path, roots: &[String], track: &Track, s: &Segment) -> (String, Result<PathBuf>) {
+    if s.remix_mode == RemixMode::Direct {
+        // O arquivo do projeto tem só um código no nome: o da camada diz o que é.
+        let name: String = track.name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(80).collect();
+        return (format!("{}.wav", name.trim()), crate::clip_bounce::open_project_audio(db, &edl.project_id, &s.source_clip_id)
+            .map(|wave| wave.path));
+    }
+    match crate::catalog::get_clip_by_id(db, &s.source_clip_id) {
+        Ok(rec) => (rec.entry.filename.clone(), crate::security::resolve_vault_file(&rec.root_folder, &rec.rel_path, roots)),
+        Err(error) => (s.source_clip_id.clone(), Err(error)),
+    }
 }
 
 /// Quantidade e bytes das gravações encontradas. Só lê o tamanho: abrir um arquivo do Drive o baixaria.

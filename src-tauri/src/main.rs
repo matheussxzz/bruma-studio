@@ -949,7 +949,7 @@ async fn start_export(
 
 /// Salvar como → Sessão do Adobe Audition (.sesx), em segundo plano com o mesmo progresso da exportação.
 #[tauri::command]
-async fn export_audition_session(out_file: String, app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn export_audition_session(out_file: String, light: Option<bool>, app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let bundle = state.active_bundle.lock().unwrap().clone().ok_or_else(|| "nenhum projeto aberto".to_string())?;
     let st = project::load_project_state(&state.paths, &bundle).map_err(|e| e.to_string())?;
     let edl = st.edl.ok_or_else(|| "EDL ainda não gerada".to_string())?;
@@ -960,7 +960,10 @@ async fn export_audition_session(out_file: String, app: AppHandle, state: State<
     let title = st.info.title.clone();
     let out = PathBuf::from(out_file);
     std::thread::spawn(move || {
-        match audion_engine::sesx::export_sesx(&edl, &title, &db, &roots, &out, &cancel, |p| { let _ = app.emit("sesx-progress", p); }) {
+        let show = |p| { let _ = app.emit("sesx-progress", p); };
+        let saved = if light == Some(true) { audion_engine::sesx::export_light_sesx(&edl, &db, &roots, &out, &cancel, show) }
+            else { audion_engine::sesx::export_sesx(&edl, &title, &db, &roots, &out, &cancel, show) };
+        match saved {
             Ok(path) => { let _ = app.emit("sesx-done", path.to_string_lossy().into_owned()); }
             Err(err) => { let _ = app.emit("sesx-progress", render::ExportProgress { stage: "error".into(), percent: 0.0, speed_x: 0.0, eta_sec: 0.0, message: format!("Erro ao salvar a sessão: {err}") }); }
         }

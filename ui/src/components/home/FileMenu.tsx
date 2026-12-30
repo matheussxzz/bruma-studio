@@ -59,7 +59,7 @@ export function FileMenu() {
       if (state.settingsOpen || state.exportOpen || state.variationBusy || state.timelineComposition ||
           root.current?.closest("[inert]") || document.querySelector('.encoder,dialog[open],.compose-page,[aria-modal="true"]')) return;
       if (key === "s") {
-        if (!status?.busy) run(event.shiftKey ? saveAs : saveNow);
+        if (!status?.busy) run(event.shiftKey ? () => saveAs() : saveNow);
       } else if (key === "o") run(browse);
       else run(() => window.dispatchEvent(new Event(fileNewEvent)));
     };
@@ -83,12 +83,12 @@ export function FileMenu() {
     window.setTimeout(() => setStatus(old => old?.text === "Projeto salvo." ? null : old), 2500);
   }
 
-  async function saveAs() {
+  async function saveAs(light = false) {
     if (!edl || !project) return;
     const name = project.info.title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 80).trim() || "Sessão Bruma";
     const picked = await saveDialog({
-      title: "Salvar como sessão do Adobe Audition",
-      defaultPath: `${name}.sesx`,
+      title: light ? "Salvar sessão leve do Adobe Audition" : "Salvar como sessão do Adobe Audition",
+      defaultPath: `${name}${light ? " - leve" : ""}.sesx`,
       filters: [{ name: "Sessão do Adobe Audition (*.sesx)", extensions: ["sesx"] }],
     });
     if (!picked) return;
@@ -98,7 +98,7 @@ export function FileMenu() {
     const dir = file.slice(0, file.length - base.length - 5);
     const target = `${dir}${base}\\${base}.sesx`;
     setStatus({ text: "Preparando a sessão do Audition…", percent: 0, busy: true });
-    await invoke("export_audition_session", { outFile: target });
+    await invoke("export_audition_session", { outFile: target, light });
   }
 
   return <div className="file-menu" ref={root}>
@@ -121,8 +121,10 @@ export function FileMenu() {
         if(path)await invoke('session_snapshot',{path})
       })}>Salvar snapshot (.json)…</button>
       <button type="button" role="menuitem" disabled={!edl} onClick={() => run(saveNow)}><span>Salvar</span><kbd>Ctrl+S</kbd></button>
-      <button type="button" role="menuitem" disabled={!edl || status?.busy} onClick={() => run(saveAs)}
-        title="Salva a timeline como sessão editável do Adobe Audition (.sesx)"><span>Salvar como… (.sesx)</span><kbd>Ctrl+Shift+S</kbd></button>
+      <button type="button" role="menuitem" disabled={!edl || status?.busy} onClick={() => run(() => saveAs())}
+        title="Uma faixa por camada, com o som e os efeitos do Bruma já gravados. Ocupa cerca de 1 GB por hora em cada camada."><span>Sessão do Audition (.sesx)…</span><kbd>Ctrl+Shift+S</kbd></button>
+      <button type="button" role="menuitem" disabled={!edl || status?.busy} onClick={() => run(() => saveAs(true))}
+        title="Cada corte e emenda editável no Audition. Rápida e pequena, mas sem os efeitos do Bruma. Projetos de várias horas têm milhares de clipes e demoram a abrir no Audition."><span>Sessão leve do Audition (.sesx)…</span></button>
     </div>}
     {status && <div className={"file-menu-status" + (status.error ? " is-error" : "")} role="status">
       <span>{status.text}</span>

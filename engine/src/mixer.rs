@@ -354,6 +354,17 @@ impl TrackPlayback {
     }
 }
 
+/// Um pedaço de gravação como ele toca na camada, para a sessão leve do Audition.
+pub(crate) struct PlayedClip {
+    pub source_clip_id: String,
+    pub source_sec: f64,
+    pub start: f64,
+    pub end: f64,
+    pub gain: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+}
+
 fn slice_gain(slice: &ResolvedSlice, time: f64) -> f64 {
     let elapsed = time - slice.timeline_start_sec;
     let remaining = slice.timeline_end_sec - time;
@@ -621,6 +632,59 @@ impl ChunkedMixer {
 
     /// Renders the actual clip sum before the track fader, pan, DSP and master.
     /// The timeline player and bounce share this exact path.
+    /// Os pedaços da camada na ordem em que tocam. Um clipe tem um volume só: as rampas que
+    /// começam ou acabam nele viram fade; as mais longas viram degraus que as emendas suavizam.
+    pub(crate) fn played_clips(&self, edl: &Edl, track: &Track) -> Vec<PlayedClip> {
+        let plan = TrackPlayback::compile_checked(edl, track, &self.sections);
+        let mut out = Vec::new();
+        for (segment, playback) in plan.segments.iter().zip(&plan.playback) {
+            let envelope = |index: Option<usize>, entering: bool| index.map(|i| JoinEnvelope {
+                region: plan.joins[i].region, entering, correction_db: 0.0, guard: 0.0 });
+            let (incoming, outgoing) = (envelope(playback.incoming, true), envelope(playback.outgoing, false));
+            let outer = |time: f64| {
+                let mut gain = util::db_to_lin(remix::evaluate_automation_db(segment.automation_points.as_ref(), time)
+                    + remix::evaluate_automation_db(track.gain_automation.as_ref(), time));
+                for join in [incoming, outgoing].into_iter().flatten() { gain *= join.gain(time); }
+                for (entry, exit) in &playback.ducks {
+                    if time >= entry.start && time < exit.end {
+                        gain *= if time < entry.end { entry.gain(time, false) } else { exit.gain(time, true) } as f64;
+                    }
+                }
+                if playback.fade_in > 0.0 { gain *= ((time - playback.edge_start) / playback.fade_in).clamp(0.0, 1.0); }
+                if playback.fade_out > 0.0 { gain *= ((playback.edge_end - time) / playback.fade_out).clamp(0.0, 1.0); }
+                if segment.edit.is_some() && (outgoing.is_none() || time < segment.timeline_end_sec) { gain *= remix::edit_gain(segment, time); }
+                gain
+            };
+            for slice in &playback.slices {
+                let start = slice.timeline_start_sec.max(segment.timeline_start_sec).max(0.0);
+                let end = slice.timeline_end_sec.min(playback.end).min(edl.total_duration_sec as f64);
+                if end - start < 0.01 { continue; }
+                const STEPS: usize = 200;
+                let at = |i: usize| start + (end - start) * i as f64 / STEPS as f64;
+                let gains: Vec<f64> = (0..=STEPS).map(|i| outer(at(i))).collect();
+                let top = gains.iter().copied().fold(0.0, f64::max);
+                if top < 1e-4 { continue; }
+                let rises = gains[0] < top * 0.5;
+                let falls = gains[STEPS] < top * 0.5;
+                let full = |gain: &f64| *gain >= top * 0.99;
+                let mut rise = if rises { at(gains.iter().position(full).unwrap_or(0)) - start } else { 0.0 };
+                let mut fall = if falls { end - at(gains.iter().rposition(full).unwrap_or(STEPS)) } else { 0.0 };
+                // As bordas do vídeo têm o mesmo fade da mixagem.
+                if start <= 1e-6 { rise = rise.max(3.0); }
+                if end >= edl.total_duration_sec as f64 - 1e-6 { fall = fall.max(5.0); }
+                out.push(PlayedClip {
+                    source_clip_id: slice.source_clip_id.clone(),
+                    source_sec: slice.source_offset_sec + (start - slice.timeline_start_sec),
+                    start, end,
+                    gain: slice.gain_linear as f64 * if rises || falls { top } else { gains[STEPS / 2] },
+                    fade_in: rise.max(slice.fade_in_sec), fade_out: fall.max(slice.fade_out_sec),
+                });
+            }
+        }
+        out.sort_by(|a, b| a.start.total_cmp(&b.start));
+        out
+    }
+
     pub(crate) fn render_track_clips(
         &mut self,
         edl: &Edl,

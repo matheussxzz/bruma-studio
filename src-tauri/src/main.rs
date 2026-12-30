@@ -312,7 +312,7 @@ fn update_settings(
     Ok(to_settings_dto(&state.paths, &s))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_irs(state: State<AppState>) -> Vec<(String, String)> {
     audion_engine::convolution::list_irs(&state.paths.irs_dir())
 }
@@ -382,7 +382,7 @@ fn get_categories(state: State<AppState>) -> Result<Vec<CategoryStat>, String> {
     catalog::get_categories(&state.paths.catalog_db).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn create_project(
     director_session: Option<bool>,
     title: String,
@@ -544,7 +544,7 @@ async fn get_project_state(state: State<'_, AppState>) -> Result<Option<ProjectS
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_edl(mut edl: Edl, state: State<AppState>) -> Result<ProjectState, String> {
     let _write = state.edl_gate.lock().map_err(|_| "Timeline indisponível".to_string())?;
     let bundle = state
@@ -620,12 +620,12 @@ async fn library_preview(clip_id: String, start_sec: f64, state: State<'_, AppSt
     }).await.map_err(|error| error.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn undo_edl(state: State<AppState>) -> Result<ProjectState, String> {
     restore_timeline_history(state, project::undo_edl)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn redo_edl(state: State<AppState>) -> Result<ProjectState, String> {
     restore_timeline_history(state, project::redo_edl)
 }
@@ -852,11 +852,11 @@ fn native_span(start_sec: Option<f64>, end_sec: Option<f64>, repeat: bool, state
 }
 
 /// Prepara o mixer do projeto aberto em segundo plano, para o play sair na hora.
-#[tauri::command]
+#[tauri::command(async)]
 fn native_prepare(start_sec: f64, state: State<AppState>) -> Result<(), String> {
     let Some(bundle) = state.active_bundle.lock().unwrap().clone() else { return Ok(()) };
-    let st = project::load_project_state(&state.paths, &bundle).map_err(|e| e.to_string())?;
-    let Some(edl) = st.edl else { return Ok(()) };
+    // Só a mixagem: as formas de onda não entram no preparo do som.
+    let Some(edl) = std::fs::read(bundle.join("edl.json")).ok().and_then(|raw| serde_json::from_slice::<Edl>(&raw).ok()) else { return Ok(()) };
     let (roots, device) = {
         let s = state.settings.lock().unwrap();
         (s.vault_roots.clone(), s.audio_output_device.clone())
@@ -883,7 +883,7 @@ fn export_dir_for(opts: &ExportOptions, state: &State<AppState>) -> PathBuf {
     dir
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn estimate_export(opts: ExportOptions, state: State<AppState>) -> Result<ExportEstimate, String> {
     let bundle = state
         .active_bundle
@@ -1498,7 +1498,7 @@ fn local_title(plan: &ScenePlan) -> String {
 
 /// v5: devolve a imagem como data URL, para a prévia aparecer de qualquer pasta
 /// (Desktop, Downloads, D:...), sem depender do escopo do protocolo de arquivos.
-#[tauri::command]
+#[tauri::command(async)]
 fn load_image_preview(path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
     let ext = p
@@ -1846,7 +1846,7 @@ struct LibraryStatus {
     busy: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn library_status(state: State<AppState>) -> LibraryStatus {
     let s = state.settings.lock().unwrap().clone();
     let local = bundled_library_dir().unwrap_or_else(|| state.paths.data_dir.join("acervo"));
@@ -1994,7 +1994,7 @@ struct ApiKeysStatus {
     gemini: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn api_keys_status() -> ApiKeysStatus {
     ApiKeysStatus { claude: keys::has("claude"), codex: keys::has("codex"), gemini: keys::has("gemini") }
 }
@@ -2297,7 +2297,7 @@ fn main() {
             spawn_bundle_watcher(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![intelligence::creative_action,take_open_request,channel_peaks,label_session,session_snapshot,import_recording,
+        .invoke_handler(tauri::generate_handler![video::project_cover,intelligence::creative_action,take_open_request,channel_peaks,label_session,session_snapshot,import_recording,
             translate_clip_names,
             ambient_bridge::import_ambient_wav_to_layer,
             ambient_bridge::export_project_tracks_for_ambient,

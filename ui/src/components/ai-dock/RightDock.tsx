@@ -1238,7 +1238,7 @@ export function RightDock({ onJumpAndPlay, onAuditionJoin, header, editor, embed
                 <span className="agent-tag">{report.qa_badge.approved ? "aprovado" : "revisar"}</span>
               </div>
               <div className="mono" style={{ fontSize: 11, color: "var(--text-secondary)", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
-                <span>LUFS: {report.qa_badge.integrated_lufs.toFixed(1)}</span>
+                <span title={report.export_measurement?undefined:"Trecho curto do vídeo. O volume do vídeo inteiro é medido na exportação."}>{report.export_measurement?"LUFS":"LUFS em 6 s"}: {report.qa_badge.integrated_lufs.toFixed(1)}</span>
                 <span>True Peak: {report.qa_badge.true_peak_dbtp.toFixed(1)} dBTP</span>
                 <span>Fase L/R: {report.qa_badge.phase_correlation.toFixed(2)}</span>
                 <span>Piso: {report.qa_badge.noise_floor_dbfs.toFixed(1)} dBFS</span>

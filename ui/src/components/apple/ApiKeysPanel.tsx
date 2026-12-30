@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../../ipc/invoke";
 import { isTauri } from "../../ipc/api";
 import { useStudio } from "../../stores/studioStore";
 

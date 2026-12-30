@@ -598,7 +598,8 @@
  .home2 .hero-card{height:172px}
 }
 
-.home2 .cover img{transition:transform .42s var(--ease-spring)}
+.home2 .cover img{transition:transform .42s var(--ease-spring);animation:cover-in .18s ease-out}
+@keyframes cover-in{from{opacity:0}}
 .home2 .project-card:hover .cover img{transform:scale(1.045)}
 .home2 .project-thumb-wrap{overflow:hidden}
 .home2 .project-meta{min-width:0}
@@ -607,7 +608,7 @@
 .home2 .mood-filter [aria-pressed=true]{background:var(--accent);color:white}
 .home2 .project-thumb-wrap .take{position:absolute;left:10px;bottom:10px;border-radius:20px;background:#061223bb;color:white;padding:4px 9px;font-size:11px;pointer-events:none}
 .home2 .project-card:focus-within .thumb-play-btn{opacity:1}
-html.still .home2 .cover img{transform:none}
+html.still .home2 .cover img{transform:none;animation:none}
 
 /* Navegação e superfícies do Início */
 @keyframes brumaViewIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
@@ -641,3 +642,6 @@ html:not(.still) .home2 .main-scroll{animation:brumaViewIn .32s cubic-bezier(.2,
 
 .home2 .cta-primary{background-image:linear-gradient(#0f6fdd,#0a5fc4)}
 .home2 .version-caption{color:inherit;opacity:.85}
+/* Títulos parecidos só se distinguem inteiros, e a grade termina alinhada ao resto da tela. */
+.home2 .project-name{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-height:2.5em;line-height:1.25}
+.home2 .projects-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,216px),1fr))}

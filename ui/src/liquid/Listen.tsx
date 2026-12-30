@@ -1,4 +1,4 @@
-import {invoke} from '@tauri-apps/api/core'
+import {invoke} from '../ipc/invoke'
 import {useState,useRef,useEffect,useCallback,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {api} from '../ipc/api'

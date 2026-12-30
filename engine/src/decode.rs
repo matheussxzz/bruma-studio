@@ -3,6 +3,7 @@
 
 use crate::{dsp, paths};
 use anyhow::{anyhow, bail, Result};
+use rayon::prelude::*;
 use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -613,13 +614,17 @@ pub fn compute_peaks_lod(
 
     let sample_points = buckets.min(240);
     let mut peaks = vec![0.0f32; buckets];
-    for p in 0..sample_points {
-        crate::composition::poll()?;
+    // Em paralelo: num acervo na nuvem, cada ponto ainda não baixado custa cerca de um segundo.
+    let job = crate::composition::current();
+    let sampled = (0..sample_points).into_par_iter().map(|p| crate::composition::scoped(job.clone(), || {
+        crate::composition::check()?;
         let t = start_sec + (p as f64 / sample_points as f64) * span;
-        let peak = match decode_window_stereo(path, t, 0.12, 8000) {
+        Ok(match decode_window_stereo(path, t, 0.12, 8000) {
             Ok(w) => w.iter().fold(0.0f32, |m, s| m.max(s[0].abs().max(s[1].abs()))),
             Err(_) => 0.2,
-        };
+        })
+    })).collect::<Result<Vec<f32>>>()?;
+    for (p, peak) in sampled.into_iter().enumerate() {
         let b0 = p * buckets / sample_points;
         let b1 = ((p + 1) * buckets / sample_points).max(b0 + 1).min(buckets);
         for slot in &mut peaks[b0..b1] {
@@ -687,6 +692,29 @@ mod tests {
         assert!(peaks_json_path(&cache_dir, clip_id).exists());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parallel_peaks_keep_time_order() {
+        let path = std::env::temp_dir().join(format!("audion_peaks_order_{}.wav", std::process::id()));
+        let frames = 8000u32 * 48;
+        let mut raw = Vec::from(*b"RIFF");
+        raw.extend((36 + frames * 2).to_le_bytes());
+        raw.extend(b"WAVEfmt ");
+        raw.extend(16u32.to_le_bytes());
+        for v in [1u16, 1] { raw.extend(v.to_le_bytes()); }
+        raw.extend(8000u32.to_le_bytes());
+        raw.extend(16000u32.to_le_bytes());
+        for v in [2u16, 16] { raw.extend(v.to_le_bytes()); }
+        raw.extend(b"data");
+        raw.extend((frames * 2).to_le_bytes());
+        // Onda quadrada que sobe um degrau a cada 0,2 s, o espaço entre dois pontos.
+        for i in 0..frames { raw.extend(((i / 1600 + 1) as i16 * if i % 2 == 0 { 120 } else { -120 }).to_le_bytes()); }
+        std::fs::write(&path, raw).unwrap();
+        let peaks = compute_peaks_lod(&path, 240, 0.0, 48.0).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(peaks.len(), 240);
+        assert!(peaks.windows(2).all(|w| w[0] <= w[1] + 0.002) && peaks[239] > peaks[0] + 0.8, "{peaks:?}");
     }
 
     #[test]

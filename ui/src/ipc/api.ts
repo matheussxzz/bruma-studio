@@ -1,4 +1,5 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { invoke } from "./invoke";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { mockApi } from "./mock";
 import type {
@@ -281,6 +282,9 @@ export const api = {
   /** Vídeo de até 15 s: um quadro para a capa e a grade de quadros que a IA lê. */
   prepareVideo: (path: string): Promise<{ cover: string; sheet: string; seconds: number; note: string }> =>
     native ? invoke("prepare_video", { path }) : Promise.reject(new Error("A análise de vídeo só funciona no app.")),
+  projectCover: (path: string): Promise<string> =>
+    native ? invoke<string>("project_cover", { path }).catch(() => api.loadImagePreview(path)) : Promise.resolve(path),
+
   loadImagePreview: (path: string): Promise<string> =>
     native ? invoke("load_image_preview", { path }) : Promise.resolve(path),
 

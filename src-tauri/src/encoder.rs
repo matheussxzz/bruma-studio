@@ -158,7 +158,7 @@ fn launch(paths: &AppPaths, quiet: bool) -> anyhow::Result<()> {
 pub fn open_encoder(state: State<AppState>) -> Result<(), String> {
     launch(&state.paths, false).map_err(|e| e.to_string())
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn queue_summary(state: State<AppState>) -> String {
     let dir = directory(&state.paths);
     if let Ok(lock) = fs::File::open(dir.join("instance.lock")) {

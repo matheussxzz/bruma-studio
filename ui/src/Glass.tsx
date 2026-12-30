@@ -1,5 +1,5 @@
 import {useState,useEffect,useRef} from 'react'
-import {invoke} from '@tauri-apps/api/core'
+import {invoke} from './ipc/invoke'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {open} from '@tauri-apps/plugin-dialog'
 import {useStudio} from './stores/studioStore'

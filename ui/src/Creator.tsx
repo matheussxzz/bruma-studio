@@ -1,6 +1,6 @@
 import {useState,useMemo,useEffect,useRef} from 'react'
 import {ci} from './Creative'
-import {invoke} from '@tauri-apps/api/core'
+import {invoke} from './ipc/invoke'
 import {useStudio} from './stores/studioStore'
 import {NewProjectDialog} from './components/home/NewProjectDialog'
 import {RainDirector} from './components/intake/RainDirector'

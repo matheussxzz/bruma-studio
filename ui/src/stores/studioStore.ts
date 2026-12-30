@@ -273,16 +273,15 @@ export const useStudio = create<StudioStore>((set, get) => ({
   setExportError: (exportError) => set({ exportError }),
 
   bootstrap: async () => {
-    const [settings, categories, recentProjects, aiStatus, cacheStats, audioDevices, aiModels] = await Promise.all([
-      api.getSettings(),
-      api.getCategories(),
-      api.listProjects(),
-      api.getAiStatus(),
-      api.getCacheStats().catch(() => null),
-      api.listAudioDevices().catch(() => []),
-      api.listAiModels().catch(e => {set({aiError:String(e)});return get().aiModels}),
+    // Cada parte aparece quando chega: a busca de dispositivos de áudio leva quase um segundo.
+    void api.listAudioDevices().then(audioDevices => set({ audioDevices })).catch(() => {});
+    void api.getAiStatus().then(aiStatus => set({ aiStatus })).catch(() => {});
+    void api.getCacheStats().then(cacheStats => set({ cacheStats })).catch(() => {});
+    void api.listAiModels().then(aiModels => set({ aiModels })).catch(e => set({ aiError: String(e) }));
+    const [settings, categories, recentProjects] = await Promise.all([
+      api.getSettings(), api.getCategories(), api.listProjects(),
     ]);
-    set({ settings, categories, recentProjects, aiStatus, cacheStats, audioDevices, aiModels });
+    set({ settings, categories, recentProjects });
   },
 
   refreshVault: async () => {
@@ -617,26 +616,27 @@ export const useStudio = create<StudioStore>((set, get) => ({
 }));
 
 
-let restoringTimeline = false;
 async function restoreTimelineHistory(action: () => Promise<ProjectState>) {
-  if (restoringTimeline) return;
   const projectId = useStudio.getState().project?.info.project_id;
-  restoringTimeline = true;
   const edit = ++edlEditSeq;
-  try {
-    await finishAudioPreview();
-    const project = await action();
-    const overviews = project.edl ? await api.getTrackOverviews(900) : [];
-    if (edit === edlEditSeq && projectId === useStudio.getState().project?.info.project_id) {
-      useStudio.setState(s => {
-        const clips = project.edl?.tracks.find(track => track.id === s.selectedTrackId)?.segments;
-        const has = (id: string | null | undefined) => !!id && !!clips?.some(clip => clip.segment_id === id);
-        const origin = copyOf.get(s.selectedSegmentId ?? "");
-        return { project, overviews, historyRevision: s.historyRevision + 1,
-          selectedSegmentId: has(s.selectedSegmentId) ? s.selectedSegmentId : has(origin) ? origin! : null };
-      });
-    }
-  } finally {
-    restoringTimeline = false;
+  await finishAudioPreview();
+  let failure: unknown;
+  const project = await action().catch(async error => {
+    // Cliques além da primeira versão falham, mas os anteriores já mudaram o projeto: mostra o que está salvo.
+    const saved = edit === edlEditSeq ? await api.getProjectState().catch(() => null) : null;
+    if (!saved) throw error;
+    failure = error;
+    return saved;
+  });
+  const overviews = project.edl ? await api.getTrackOverviews(900) : [];
+  if (edit === edlEditSeq && projectId === useStudio.getState().project?.info.project_id) {
+    useStudio.setState(s => {
+      const clips = project.edl?.tracks.find(track => track.id === s.selectedTrackId)?.segments;
+      const has = (id: string | null | undefined) => !!id && !!clips?.some(clip => clip.segment_id === id);
+      const origin = copyOf.get(s.selectedSegmentId ?? "");
+      return { project, overviews, historyRevision: s.historyRevision + 1,
+        selectedSegmentId: has(s.selectedSegmentId) ? s.selectedSegmentId : has(origin) ? origin! : null };
+    });
   }
+  if (failure) throw failure;
 }

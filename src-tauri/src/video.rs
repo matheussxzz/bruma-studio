@@ -3,6 +3,7 @@
 
 use audion_engine::util;
 use serde::Serialize;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -25,6 +26,48 @@ pub async fn prepare_video(path: String) -> Result<SceneVideo, String> {
     tauri::async_runtime::spawn_blocking(move || prepare(Path::new(&path)))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Miniatura da capa (até 640 px), guardada em cache. A capa original chega a 29 MB.
+#[tauri::command]
+pub async fn project_cover(path: String, state: tauri::State<'_, crate::AppState>) -> Result<String, String> {
+    static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let dir = state.paths.cache_dir.join("covers");
+    let source = PathBuf::from(path);
+    let target = cover_path(&source, &dir)?;
+    if !target.is_file() {
+        let _permit = WORKERS.acquire().await.map_err(|e| e.to_string())?;
+        let output = target.clone();
+        tauri::async_runtime::spawn_blocking(move || make_cover(&source, &output)).await.map_err(|e| e.to_string())??;
+    }
+    crate::load_image_preview(target.to_string_lossy().into_owned())
+}
+
+/// O nome muda quando a imagem muda.
+fn cover_path(source: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let extension = source.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif") {
+        return Err("formato de imagem não suportado".into());
+    }
+    let meta = std::fs::metadata(source).map_err(|_| "imagem não encontrada".to_string())?;
+    let mut hash = std::hash::DefaultHasher::new();
+    (source, meta.len(), meta.modified().ok()).hash(&mut hash);
+    Ok(dir.join(format!("{:016x}.jpg", hash.finish())))
+}
+
+fn make_cover(source: &Path, target: &Path) -> Result<(), String> {
+    if target.is_file() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(target.parent().ok_or("Cache inválido.")?).map_err(|e| e.to_string())?;
+    let part = target.with_extension(format!("{:?}.part", std::thread::current().id()).replace(['(', ')'], ""));
+    let (ok, _, error) = ffmpeg(&["-v", "error", "-y", "-threads", "1", "-i", &source.to_string_lossy(), "-frames:v", "1",
+        "-vf", "scale='min(640,iw)':-2", "-q:v", "3", "-f", "mjpeg", &part.to_string_lossy()])?;
+    if !ok {
+        let _ = std::fs::remove_file(&part);
+        return Err(error);
+    }
+    std::fs::rename(&part, target).map_err(|e| e.to_string())
 }
 
 fn pt(seconds: f64) -> String {
@@ -246,6 +289,29 @@ mod tests {
         let broken = dir.join("quebrado.mp4");
         std::fs::write(&broken, b"nada").unwrap();
         assert!(prepare(&broken).is_err() && prepare(&dir.join("x.txt")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cover_is_small_cached_and_follows_the_image() {
+        let dir = std::env::temp_dir().join(format!("bruma-capa-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("frame à noite.png");
+        let paint = |size: &str| assert!(ffmpeg(&["-v", "error", "-y", "-f", "lavfi", "-i", &format!("testsrc=s={size}"), "-frames:v", "1", &source.to_string_lossy()]).unwrap().0);
+        paint("2944x1648");
+        let first = cover_path(&source, &dir.join("covers")).unwrap();
+        make_cover(&source, &first).unwrap();
+        assert!(ffmpeg(&["-hide_banner", "-i", &first.to_string_lossy()]).unwrap().2.contains("640x358"));
+        assert_eq!(cover_path(&source, &dir.join("covers")).unwrap(), first);
+        paint("300x200");
+        let second = cover_path(&source, &dir.join("covers")).unwrap();
+        assert_ne!(second, first);
+        make_cover(&source, &second).unwrap();
+        assert!(ffmpeg(&["-hide_banner", "-i", &second.to_string_lossy()]).unwrap().2.contains("300x200"));
+        std::fs::write(&source, b"nada").unwrap();
+        let broken = cover_path(&source, &dir.join("covers")).unwrap();
+        assert!(make_cover(&source, &broken).is_err() && !broken.exists());
+        assert!(cover_path(&dir.join("x.exe"), &dir).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

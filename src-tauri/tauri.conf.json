@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Bruma Studio",
-  "version": "3.19.0",
+  "version": "3.20.0",
   "identifier": "com.bruma.studio.v1",
   "build": {
     "beforeBuildCommand": "npm.cmd --prefix ui run build",
@@ -11,14 +11,15 @@
     "withGlobalTauri": false,
     "windows": [
       {
-        "title": "Bruma Studio v3.19.0",
+        "title": "Bruma Studio v3.20.0",
         "create": false,
         "width": 1440,
         "height": 900,
         "minWidth": 640,
         "minHeight": 480,
         "resizable": true,
-        "center": true
+        "center": true,
+        "backgroundColor": "#071525"
       }
     ],
     "security": {

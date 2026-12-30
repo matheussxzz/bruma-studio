@@ -1,4 +1,14 @@
-# Bruma Studio 3.19.0 • Creative Intelligence
+# Bruma Studio 3.20.0 • Creative Intelligence
+
+## Novidades da 3.20.0
+
+- **Abre mais rápido.** Os projetos aparecem sem esperar a busca dos dispositivos de áudio, e a janela já nasce escura.
+- **Capas leves.** A tela inicial usa miniaturas guardadas no cache, em vez das imagens originais. A aba Projetos rola sem travar e usa muito menos memória.
+- **Editor sem pausas.** Salvar, desfazer, refazer e preparar o som não param mais a janela. O editor carrega logo após a abertura, e o primeiro projeto abre mais rápido.
+- **Desfazer rápido.** Vários "desfazer" ou "refazer" seguidos são todos aplicados. Antes, os que chegavam durante o anterior se perdiam.
+- **Telas.** O título do projeto ocupa até duas linhas, a grade alinha com o resto da tela, e o projeto sem mixagem mostra um aviso com botão.
+- **Gravações na nuvem.** A forma de onda de uma gravação longa é lida em paralelo, e a tela avisa enquanto as gravações são baixadas.
+- **Volume da amostra.** Antes da exportação, o relatório diz que o volume mostrado é de um trecho de 6 segundos.
 
 ## Novidades da 3.19.0
 

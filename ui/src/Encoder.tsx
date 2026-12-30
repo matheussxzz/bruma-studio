@@ -1,6 +1,6 @@
 import './encoder.css'
 import {useEffect,useRef,useState} from 'react'
-import {invoke} from '@tauri-apps/api/core'
+import {invoke} from './ipc/invoke'
 import {listen} from '@tauri-apps/api/event'
 import {api} from './ipc/api'
 type Job={speed:number;eta:number;id:string;title:string;folder:string;formats:string;percent:number;status:string;message:string;chapters?:string;retry:boolean}

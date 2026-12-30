@@ -279,8 +279,8 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
             <div className="dock-vu-track"><div className="dock-vu-fill" id="dock-vu-r" style={peak(s.liveMeter.peakR)}></div></div>
           </div>
         </div>
-      </div></footer></>:<article><h2>{s.composing?'Compondo a paisagem sonora…':'Projeto sem mixagem'}</h2><p>{s.timelineCompositionError||s.project?.chat.at(-1)?.message}</p>
- {!s.composing&&<button onClick={()=>job(s.composeWithInternalEngine)}>Compor localmente</button>}{note}</article>}
+      </div></footer></>:<article className="no-mix"><h2>{s.composing?'Compondo a paisagem sonora…':'Projeto sem mixagem'}</h2><p>{s.timelineCompositionError||s.project?.chat.at(-1)?.message}</p>
+ {!s.composing&&<button className="glass-pill-btn" disabled={busy} onClick={()=>job(s.composeWithInternalEngine)}>Compor localmente</button>}{note}</article>}
  </div><dialog ref={layer} className="layer29" onClose={()=>setAdding(false)} onCancel={e=>{if(busy)e.preventDefault()}}><form onSubmit={e=>{
     e.preventDefault()
     const form=e.currentTarget, f=new FormData(form)

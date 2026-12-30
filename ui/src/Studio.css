@@ -251,3 +251,8 @@ html[data-mode=light] #studio19 .tl-tools option,html[data-mode=light] .popup19 
 #studio19 .keys14-list button{padding:4px 9px;border-radius:7px;white-space:nowrap}
 #studio19 .keys14-list button[aria-pressed=true]{background:#0a66d6;color:#fff}
 .popup19 .pv-ctx-form :is(select,input[type=range]){height:26px;border:0;border-radius:7px;background:var(--pv-well);color:var(--pv-text);font:inherit}
+/* Projeto ainda sem áudio: aviso no centro, com o botão em destaque. */
+.no-mix{align-self:center;justify-self:center;margin:12vh auto;max-width:560px;padding:30px 34px;display:grid;justify-items:center;gap:12px;text-align:center;border-radius:20px;background:var(--pill-bg);border:1px solid rgba(255,255,255,.14)}
+.no-mix h2{margin:0;font-size:20px}
+.no-mix p{margin:0;line-height:1.5;opacity:.85;overflow-wrap:anywhere}
+.no-mix .glass-pill-btn{margin-top:6px;color:#fff;background:#0a5fc4}

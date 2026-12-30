@@ -3411,6 +3411,7 @@ where
     );
 
     crate::composition::check()?;
+    emit("nivelador", "leveling", "Preparando as gravações escolhidas. As que estão só na nuvem são baixadas agora, e isso pode levar alguns minutos.".into(), 61.0);
     prewarm_edl_cache(paths, roots, &edl);
 
     // v5.1 — Nivelador: mede o vídeo a cada 15 min e alisa o que fugir do volume típico.
@@ -3489,7 +3490,7 @@ where
         "auditor_qa",
         "qa",
         format!(
-            "Auditoria QA concluída: {:.1} LUFS, True Peak {:.1} dBTP, Fase {:.2}, Anti-Chiado {:.1} dB.",
+            "Amostra de 6 s conferida: {:.1} LUFS, True Peak {:.1} dBTP, Fase {:.2}, Anti-Chiado {:.1} dB. O volume do vídeo inteiro é medido na exportação.",
             qa.integrated_lufs, qa.true_peak_dbtp, qa.phase_correlation, qa.hiss_ratio_db
         ),
         94.0,

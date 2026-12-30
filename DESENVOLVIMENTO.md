@@ -1,4 +1,14 @@
-# Bruma Studio 3.19.0 • Creative Intelligence
+# Bruma Studio 3.20.0 • Creative Intelligence
+
+## Novidades da 3.20.0
+
+- **Abre mais rápido.** Os projetos aparecem sem esperar a busca dos dispositivos de áudio, e a janela já nasce escura.
+- **Capas leves.** A tela inicial usa miniaturas guardadas no cache, em vez das imagens originais. A aba Projetos rola sem travar e usa muito menos memória.
+- **Editor sem pausas.** Salvar, desfazer, refazer e preparar o som não param mais a janela. O editor carrega logo após a abertura, e o primeiro projeto abre mais rápido.
+- **Desfazer rápido.** Vários "desfazer" ou "refazer" seguidos são todos aplicados. Antes, os que chegavam durante o anterior se perdiam.
+- **Telas.** O título do projeto ocupa até duas linhas, a grade alinha com o resto da tela, e o projeto sem mixagem mostra um aviso com botão.
+- **Gravações na nuvem.** A forma de onda de uma gravação longa é lida em paralelo, e a tela avisa enquanto as gravações são baixadas.
+- **Volume da amostra.** Antes da exportação, o relatório diz que o volume mostrado é de um trecho de 6 segundos.
 
 ## Novidades da 3.19.0
 
@@ -123,9 +133,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.19.0
+# Bruma Studio v3.20.0
 
-## Bruma Encoder · v3.19.0
+## Bruma Encoder · v3.20.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 
@@ -143,7 +153,7 @@ Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace -
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v3.19.0
+## Carregamento e controles da v3.20.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

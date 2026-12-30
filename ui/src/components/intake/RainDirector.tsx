@@ -5,7 +5,7 @@ import { retimeLayers } from './retimeLayers'
 import { createPortal } from "react-dom";
 import {useDirector} from "../../DirectorStage"
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../../ipc/invoke";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, isTauri } from "../../ipc/api";

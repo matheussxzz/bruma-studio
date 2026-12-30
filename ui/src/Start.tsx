@@ -30,7 +30,7 @@ const Cover=memo(function Cover({path}:{path:string|null}){
    const observer=new IntersectionObserver(([entry])=>{
      if(!entry.isIntersecting)return
      observer.disconnect()
-     api.loadImagePreview(path).then(data=>{if(active)set(data)}).catch(()=>{})
+     api.projectCover(path).then(data=>{if(active)set(data)}).catch(()=>{})
    })
    observer.observe(ref.current)
    return ()=>{active=false;observer.disconnect()}
@@ -60,7 +60,7 @@ export function Start(){
  const h=new Date().getHours()
  // Abre na hora: a prévia para enquanto o diálogo já aparece.
  function create(){show([]);void player.stop()}
- useEffect(()=>{const id=window.setTimeout(()=>void loadCreator(),400);return()=>window.clearTimeout(id)},[])
+ useEffect(()=>{const id=window.setTimeout(()=>{void loadCreator();void import('./Desk')},400);return()=>window.clearTimeout(id)},[])
  useEffect(()=>{const fn=()=>create();window.addEventListener(fileNewEvent,fn);return()=>window.removeEventListener(fileNewEvent,fn)},[])
  async function run(job:()=>Promise<unknown>){B(true);E('');try{await job()}catch(e){E(String(e))}finally{B(false)}}
  const launch=useCallback((slug:string)=>{void run(async()=>{await player.stop(false);await useStudio.getState().openProjectBySlug(slug)})},[player.stop])

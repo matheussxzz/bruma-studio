@@ -1,6 +1,6 @@
 import {verdictLabel} from './originality'
 import {createContext,useContext,useLayoutEffect,useRef,useState,type Dispatch,type SetStateAction,type ReactNode} from 'react'
-import {invoke} from "@tauri-apps/api/core"
+import {invoke} from "./ipc/invoke"
 import {useStudio} from './stores/studioStore'
 import {createPortal} from 'react-dom'
 import {mountDirector,type DirectorFrame} from './liquid/director.js'
@@ -49,6 +49,7 @@ const stages:Record<string,[number,string]>={
 function phase(m:ChatMsg):[number,string]|undefined{
   if(m.stage==='originality'&&(m.progress_pct??0)>=60)return [6,'Nivelando as camadas']
   if(m.stage==='originality'&&(m.progress_pct??0)===58)return [5,'Ajustando a composição']
+  if(m.stage==='leveling'&&m.progress_pct===61)return [6,'Preparando as gravações']
   if(m.stage==='curation'&&(m.progress_pct??0)>40)return [4,'Refinando as camadas']
   return stages[m.stage]
 }

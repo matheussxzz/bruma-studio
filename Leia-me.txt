@@ -1,4 +1,8 @@
-# Bruma Studio 3.20.0 • Creative Intelligence
+# Bruma Studio 3.21.0 • Creative Intelligence
+
+## Novidades da 3.21.0
+
+- **Ícone novo.** Uma gota de chuva entra na bruma, que tem a forma de uma onda sonora. Ele aparece no programa, no instalador, nos atalhos e nas telas. Nos tamanhos pequenos, um desenho mais simples mantém a gota legível.
 
 ## Novidades da 3.20.0
 

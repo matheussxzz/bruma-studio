@@ -325,18 +325,6 @@
       flex-shrink: 0;
     }
 
-    .brand-icon {
-      width: 28px;
-      height: 28px;
-      border-radius: 9px;
-      background: linear-gradient(155deg, rgba(90, 200, 250, 0.85), rgba(10, 132, 255, 0.92));
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 12px rgba(10, 132, 255, 0.36);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: #FFFFFF;
-    }
-
     .brand-name {
       font-size: 13.5px;
       font-weight: 600;

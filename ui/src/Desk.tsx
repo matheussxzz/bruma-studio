@@ -131,12 +131,7 @@ export default function Desk({home,toggle,stop,seek,scrub}:Props){
     <header className="top-header glass-panel">
       <div className="header-left">
         <WindowDots/><div className="brand-mark">
-          <div className="brand-icon" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2.7C8.4 7.3 6 10.6 6 14a6 6 0 0 0 12 0c0-3.4-2.4-6.7-6-11.3Z"/>
-              <path d="M9.5 14.8c.4 1.3 1.5 2.2 2.9 2.2"/>
-            </svg>
-          </div>
+          <img width="28" height="28" src="/bruma.png" alt=""/>
           <span className="brand-name">Bruma Studio</span>
           <span className="brand-ver">{version.split(".").slice(0,2).join(".")}</span>
         </div>

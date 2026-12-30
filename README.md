@@ -1,7 +1,11 @@
-# Bruma Studio 3.20.0
+# Bruma Studio 3.21.0
 
 Em Ajustes → Conectar e testar, confira as instalações e selecione a IA da imagem. O modo Individual mostra o título e os cinco atos quando a resposta chega. Para provedores diretos, o botão Planejar mapa solicita uma segunda análise. O Antigravity usa a importação da resposta do chat. Para o Qwen, inicie o Ollama local. A análise automática de provedores externos exige ativação e preserva textos já preenchidos.
 
+
+## Novidades da 3.21.0
+
+- **Ícone novo.** Uma gota de chuva entra na bruma, que tem a forma de uma onda sonora. Ele aparece no programa, no instalador, nos atalhos e nas telas. Nos tamanhos pequenos, um desenho mais simples mantém a gota legível.
 
 ## Novidades da 3.20.0
 
@@ -160,7 +164,7 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.20.0
+# Bruma Studio v3.21.0
 
 ## Diretor de som · v3.13.0
 
@@ -200,7 +204,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v3.20.0
+## Carregamento e controles da v3.21.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

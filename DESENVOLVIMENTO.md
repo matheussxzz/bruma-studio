@@ -1,4 +1,10 @@
-# Bruma Studio 3.21.0 • Creative Intelligence
+# Bruma Studio 3.22.0 • Creative Intelligence
+
+## Novidades da 3.22.0
+
+- **Pasta do áudio no Diretor.** Ao criar o projeto, escolha onde ficam o áudio final e os áudios usados. As variações do projeto usam a mesma pasta. Sem escolha, vale a pasta dos Ajustes.
+- **Áudios usados.** Na exportação, o Encoder guarda uma cópia de cada gravação que toca no vídeo em `Áudios usados`, ao lado do áudio final. O acervo não é alterado. Em qualquer projeto, a janela de exportação liga ou desliga a cópia e mostra o espaço necessário.
+- **Botão da fila.** O andamento da exportação aparece inteiro no topo do editor, sem texto espremido.
 
 ## Novidades da 3.21.0
 
@@ -137,9 +143,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.21.0
+# Bruma Studio v3.22.0
 
-## Bruma Encoder · v3.21.0
+## Bruma Encoder · v3.22.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 
@@ -157,7 +163,7 @@ Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace -
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v3.21.0
+## Carregamento e controles da v3.22.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

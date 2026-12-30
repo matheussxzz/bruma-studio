@@ -167,6 +167,7 @@ interface StudioStore {
     loopTailSeconds?: number | null;
     designerPlan?: import("../components/intake/rainScoreModel").DesignerPlan;
     location?: string | null;
+    exportDir?: string | null;
   }, options?: { openWhenReady: boolean; signal?:AbortSignal }) => Promise<void>;
   cancelComposition: (projectId:string) => Promise<string|null>;
   composeWithInternalEngine: () => Promise<void>;

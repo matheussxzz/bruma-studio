@@ -39,6 +39,9 @@ pub struct ExportOptions {
     pub output_dir: Option<String>,
     #[serde(default)]
     pub loop_tail_seconds: Option<u32>,
+    /// Guarda uma cópia das gravações usadas ao lado do áudio exportado.
+    #[serde(default)]
+    pub copy_sources: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -47,6 +50,11 @@ pub struct ExportEstimate {
     pub mp3_bytes: u64,
     pub m4a_bytes: u64,
     pub free_bytes: u64,
+    /// Gravações usadas que serão copiadas junto (zero quando a cópia está desligada).
+    #[serde(default)]
+    pub sources_count: usize,
+    #[serde(default)]
+    pub sources_bytes: u64,
     pub required_bytes: u64,
     pub ok: bool,
     pub output_dir: String,
@@ -679,6 +687,8 @@ pub fn estimate_export(
         mp3_bytes,
         m4a_bytes,
         free_bytes,
+        sources_count: 0,
+        sources_bytes: 0,
         required_bytes,
         ok: free_bytes >= required_bytes && (opts.wav || opts.mp3 || opts.m4a),
         output_dir: output_dir.to_string_lossy().into_owned(),
@@ -1035,7 +1045,7 @@ mod tests {
         let mut edl = crate::uniqueness::tests::make_edl(name, &clip, 0.0, 60.0);
         edl.total_duration_sec = 60;
         edl.target_lufs = target_lufs;
-        let opts = ExportOptions { wav: true, mp3: true, m4a: true, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None };
+        let opts = ExportOptions { wav: true, mp3: true, m4a: true, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None, copy_sources: false };
         let done = export_project(&edl, "Título", name, None, &db, &roots, &dir.join("saida"), &opts, &AtomicBool::new(false), |_| {}).unwrap();
         println!("{name}: {:?} {:?}", done.readings, done.warnings);
         assert_eq!(done.readings.len(), 3);
@@ -1068,7 +1078,7 @@ mod tests {
             .query_row("SELECT clip_id FROM vfx_files", [], |row| row.get(0)).unwrap();
         let mut edl = crate::uniqueness::tests::make_edl("custo", &clip, 0.0, 60.0);
         edl.total_duration_sec = 1200;
-        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None };
+        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None, copy_sources: false };
         let done = export_project(&edl, "Custo", "custo", None, &db, &roots, &dir.join("saida"), &opts, &AtomicBool::new(false), |_| {}).unwrap();
         assert_eq!(done.fingerprint.len(), 40 * 36);
         let clock = std::time::Instant::now();
@@ -1187,7 +1197,7 @@ mod tests {
         for id in ["trk_b", "trk_c"] {
             edl.tracks.push(crate::uniqueness::tests::make_track(id, TrackRole::SecondaryTexture, &clip, 0.0, 60.0));
         }
-        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: Some(180) };
+        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: Some(180), copy_sources: false };
         let done = export_project(&edl, "Loop", "loop", None, &db, &roots, &dir.join("saida"), &opts, &AtomicBool::new(false), |_| {}).unwrap();
         println!("loop: {} s", done.elapsed_sec);
         assert_eq!(crate::mixer::PIPELINED.get(), 1, "o início do vídeo precisa sair pelo processamento paralelo");
@@ -1223,7 +1233,7 @@ mod tests {
             .query_row("SELECT clip_id FROM vfx_files", [], |row| row.get(0)).unwrap();
         let mut edl = crate::uniqueness::tests::make_edl("cancelado", &clip, 0.0, 30.0);
         edl.total_duration_sec = 1800;
-        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None };
+        let opts = ExportOptions { wav: true, mp3: false, m4a: false, bit_depth: 24, sample_rate: 48000, output_dir: None, loop_tail_seconds: None, copy_sources: false };
         let out = dir.join("saida");
         let cancel = AtomicBool::new(false);
         let during = std::cell::RefCell::new(Vec::new());

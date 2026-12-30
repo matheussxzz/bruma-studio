@@ -15,7 +15,7 @@ import './liquid/create.css'
 export default function Creator({preset,close}:{preset:string[],close:()=>void}){
  useEffect(()=>{if(!useStudio.getState().timelineComposition)useStudio.setState({timelineCompositionError:null})},[])
  const [autoName,setAutoName]=useState('')
- const [name,N]=useState<string>(),[location,L]=useState(''),[files,F]=useState<LibraryFile[]>([])
+ const [name,N]=useState<string>(),[location,L]=useState(''),[exportDir,setExportDir]=useState(''),[files,F]=useState<LibraryFile[]>([])
  const scan=useStudio(s=>s.scanning)
  const [store]=useState(()=>{
  const id=(preset[1]||'dormir_profundo') as SensationId
@@ -39,7 +39,7 @@ export default function Creator({preset,close}:{preset:string[],close:()=>void})
  useEffect(()=>{let valid=true;if(!scan)void invoke<LibraryFile[]>('rain_library_files').then(v=>{if(valid)F(v)}).catch(()=>F([]));return()=>{valid=false}},[scan])
  return <NewProjectDialog mode="director" name={name??autoName} onName={N} durationSeconds={scene.duration_seconds}
  onDuration={v=>store.editScene(resizeScene(scene,Math.max(60,Math.min(39600,Math.round(v)))),'user')}
- location={location} onLocation={L} sensation={project.meta.sensation} notes={project.meta.extraNotes||''}
+ location={location} onLocation={L} exportDir={exportDir} onExportDir={setExportDir} sensation={project.meta.sensation} notes={project.meta.extraNotes||''}
  preferred={liked} onSensation={id=>{picked.current=true;store.editScene(withSensation(scene,id,files.find(f=>/trovoadas/i.test(f.category))?.file),'user',{sensation:id})}}
  onNotes={extraNotes=>store.editScene(scene,'user',{extraNotes})}
  loopSeconds={project.meta.loopTailSeconds??0} onLoop={seconds=>store.dispatch([seconds?{op:'set',path:['meta','loopTailSeconds'],value:seconds}:{op:'remove',path:['meta','loopTailSeconds']}],'user')}
@@ -48,6 +48,6 @@ export default function Creator({preset,close}:{preset:string[],close:()=>void})
  const result=store.editScene(next,'ai',extras)
  const p=store.getSnapshot().project
  return {...result,project:p,scene:sceneFromProject(p)}
- }} onUndo={()=>store.undo()} canUndo={canUndo} onCompose={()=>{}} onBrief={()=>{}} onCancel={cancel} projectName={name?.trim()||undefined} location={location}/>}
+ }} onUndo={()=>store.undo()} canUndo={canUndo} onCompose={()=>{}} onBrief={()=>{}} onCancel={cancel} projectName={name?.trim()||undefined} location={location} exportDir={exportDir}/>}
  </NewProjectDialog>
 }

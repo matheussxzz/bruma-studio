@@ -87,6 +87,8 @@ export interface ProjectInfo {
   variation_group?: string;
   variation_number?: number;
   loop_tail_seconds?: number;
+  /** Pasta escolhida no Diretor para o áudio exportado e as gravações usadas. */
+  export_dir?: string;
   style_preset: string;
   uniqueness_seed: number;
   created_at: string;             // ISO
@@ -374,6 +376,7 @@ export interface ExportOptions {
   bit_depth: 16 | 24;
   sample_rate: 44100 | 48000;
   output_dir?: string | null;
+  copy_sources?: boolean;
 }
 
 export interface ExportEstimate {
@@ -381,6 +384,8 @@ export interface ExportEstimate {
   mp3_bytes: number;
   m4a_bytes: number;
   free_bytes: number;
+  sources_count?: number;
+  sources_bytes?: number;
   required_bytes: number;          // max(total*1.15, total+5GB)
   ok: boolean;
   output_dir: string;

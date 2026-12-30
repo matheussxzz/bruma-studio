@@ -1,4 +1,10 @@
-# Bruma Studio 3.21.0 • Creative Intelligence
+# Bruma Studio 3.22.0 • Creative Intelligence
+
+## Novidades da 3.22.0
+
+- **Pasta do áudio no Diretor.** Ao criar o projeto, escolha onde ficam o áudio final e os áudios usados. As variações do projeto usam a mesma pasta. Sem escolha, vale a pasta dos Ajustes.
+- **Áudios usados.** Na exportação, o Encoder guarda uma cópia de cada gravação que toca no vídeo em `Áudios usados`, ao lado do áudio final. O acervo não é alterado. Em qualquer projeto, a janela de exportação liga ou desliga a cópia e mostra o espaço necessário.
+- **Botão da fila.** O andamento da exportação aparece inteiro no topo do editor, sem texto espremido.
 
 ## Novidades da 3.21.0
 

@@ -368,6 +368,17 @@ impl Queue {
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> anyhow::Result<_> {
                     let req = read_request(&file)
                         .ok_or_else(|| anyhow::anyhow!("Dados da tarefa indisponíveis"))?;
+                    // Antes do áudio: depois dele, uma cópia longa atrasaria o registro da obra no histórico.
+                    let missing = if req.opts.copy_sources {
+                        let dir = req.out_dir.join(&req.slug).join(audion_engine::sources::FOLDER);
+                        match audion_engine::sources::copy(&req.edl, db, &req.roots, &dir, &flag, |message| self.update(&id, |job| {
+                            if job.status == "Exportando" { job.message = message; }
+                        })) {
+                            Ok(missing) => missing,
+                            Err(error) if flag.load(Ordering::Relaxed) => return Err(error),
+                            Err(error) => vec![error.to_string()],
+                        }
+                    } else { Vec::new() };
                     let mut done = render::export_project(
                         &req.edl,
                         &req.title,
@@ -398,6 +409,10 @@ impl Queue {
                             })
                         },
                     )?;
+                    if !missing.is_empty() {
+                        self.log(&format!("{id}: áudios usados não copiados: {}", missing.join("; ")));
+                        done.warnings.push(format!("Áudios usados não copiados: {}", missing.join("; ")));
+                    }
                     match project::record_export_measurement(&req.bundle, &req.edl, &done, db, &req.roots) {
                         Ok(true) => {}
                         Ok(false) => done.warnings.push("Medição não gravada no relatório: o projeto mudou depois do envio ou está sem relatório".into()),

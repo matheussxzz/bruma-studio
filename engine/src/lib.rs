@@ -38,6 +38,7 @@ pub mod render;
 pub mod security;
 pub mod sesx;
 pub mod smart_gain;
+pub mod sources;
 pub mod smart_gain_training;
 pub mod studio;
 pub mod uniqueness;

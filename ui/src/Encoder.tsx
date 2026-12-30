@@ -12,11 +12,12 @@ export function openEncoder(){
 export function EncoderButton({glass=false}={}){
  const [summary,setSummary]=useState('')
  useEffect(()=>{
-   const receive=(e:Event)=>setSummary((e as CustomEvent<string>).detail)
+   // Chega como ' · 1 · 15%': o ponto inicial só serve ao lado de um texto.
+   const receive=(e:Event)=>setSummary((e as CustomEvent<string>).detail.replace(/^[\s·]+/,''))
    window.addEventListener('bruma-summary',receive)
    return ()=>window.removeEventListener('bruma-summary',receive)
  },[])
- if(glass)return <button onClick={openEncoder} className="glass-icon-btn" id="btn-queue" title="Fila de renderização" aria-label="Fila">
+ if(glass)return <button onClick={openEncoder} className={"glass-icon-btn"+(summary?" has-queue":"")} id="btn-queue" title={"Fila de renderização"+(summary&&": "+summary)} aria-label={"Fila"+(summary&&": "+summary)}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
           {summary&&<b className="q18">{summary}</b>}
         </button>

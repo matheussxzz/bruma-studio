@@ -79,6 +79,9 @@ pub struct ProjectInfo {
     pub variation_number: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loop_tail_seconds: Option<u32>,
+    /// Pasta escolhida no Diretor para o áudio exportado e as gravações usadas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_dir: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1119,6 +1122,7 @@ pub fn create_project_bundle(
         variation_group: None,
         variation_number: None,
         loop_tail_seconds: None,
+        export_dir: None,
     };
 
     util::atomic_write(
@@ -1202,6 +1206,13 @@ pub fn save_loop_preference(bundle: &Path, seconds: Option<u32>) -> Result<Proje
     let mut info = project_info_at(bundle)?;
     info.loop_tail_seconds = seconds;
     util::atomic_write(&path, &serde_json::to_vec_pretty(&info)?)?;
+    Ok(info)
+}
+
+pub fn save_export_dir(bundle: &Path, folder: &str) -> Result<ProjectInfo> {
+    let mut info = project_info_at(bundle)?;
+    info.export_dir = Some(folder.into());
+    util::atomic_write(&bundle.join("manifest.json"), &serde_json::to_vec_pretty(&info)?)?;
     Ok(info)
 }
 
@@ -6473,10 +6484,12 @@ mod tests {
         assert_eq!(clip.timeline_end_sec, 36_000.0);
         let original = std::fs::read(bundle.join("edl.json")).unwrap();
         save_loop_preference(&bundle, Some(180)).unwrap();
+        save_export_dir(&bundle, "D:\\Vídeos").unwrap();
         let variant = create_variation_bundle(&paths, &bundle, true).unwrap();
         assert_eq!(variant.variation_number, Some(2));
         assert_eq!(variant.variation_group.as_deref(), Some(info.project_id.as_str()));
         assert_eq!(variant.loop_tail_seconds, Some(180));
+        assert_eq!(variant.export_dir.as_deref(), Some("D:\\Vídeos"));
         let mut alternate = latest;
         alternate.project_id.clone_from(&variant.project_id);
         save_edl_versioned(Path::new(&variant.bundle_path), &alternate).unwrap();

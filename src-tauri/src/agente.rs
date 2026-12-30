@@ -360,7 +360,7 @@ fn exportar(paths: &AppPaths, settings: &Settings, projeto: &Path, pasta: &Path)
         Err(e) => emitir(json!({"tipo":"aviso","texto":format!("Não consegui conferir a originalidade: {e}")})),
     }
     let opts = ExportOptions { wav: false, mp3: true, m4a: false, bit_depth: 24, sample_rate: 48000,
-        output_dir: Some(pasta.to_string_lossy().into_owned()), loop_tail_seconds: None };
+        output_dir: Some(pasta.to_string_lossy().into_owned()), loop_tail_seconds: None, copy_sources: false };
     let tarefa = encoder::enqueue(paths, bundle.clone(), opts, settings.vault_roots.clone(), pasta.to_owned(), true).map_err(anyhow::Error::msg)?;
     emitir(json!({"tipo":"tarefa","tarefa":tarefa}));
     acompanhar(paths, &bundle, &tarefa)

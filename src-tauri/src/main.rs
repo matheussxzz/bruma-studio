@@ -395,8 +395,18 @@ fn create_project(
     loop_tail_seconds: Option<u32>,
     designer_plan: Option<project::designer::DesignerPlan>,
     location: Option<String>,
+    export_dir: Option<String>,
     state: State<AppState>,
 ) -> Result<ProjectInfo, String> {
+    let export_dir = export_dir.filter(|folder| !folder.trim().is_empty());
+    // Antes de criar: uma pasta recusada não pode deixar um projeto vazio para trás.
+    if let Some(folder) = &export_dir {
+        let folder = Path::new(folder);
+        if !folder.is_absolute() || !folder.is_dir() {
+            return Err("A pasta do áudio final não existe mais. Escolha outra.".into());
+        }
+        security::check_output_dir(folder, &state.settings.lock().unwrap().vault_roots).map_err(|e| e.to_string())?;
+    }
     if !matches!(loop_tail_seconds, None | Some(180 | 300)) {
         return Err("Escolha 3 ou 5 minutos para o loop.".into());
     }
@@ -422,6 +432,9 @@ fn create_project(
     }
     if let Some(plan) = designer_plan {
         plan.save(Path::new(&info.bundle_path)).map_err(|e| e.to_string())?;
+    }
+    if let Some(folder) = export_dir {
+        info = project::save_export_dir(Path::new(&info.bundle_path), &folder).map_err(|e| e.to_string())?;
     }
     if loop_tail_seconds.is_some() {
         info = project::save_loop_preference(Path::new(&info.bundle_path), loop_tail_seconds)
@@ -870,14 +883,15 @@ fn native_position(state: State<AppState>) -> NativePlaybackState {
     state.player.position()
 }
 
-/// Pasta de saída: a escolhida na janela de exportação ou a padrão dos Ajustes.
-fn export_dir_for(opts: &ExportOptions, state: &State<AppState>) -> PathBuf {
+/// Pasta de saída: a escolhida na janela de exportação, a do projeto ou a padrão dos Ajustes.
+fn export_dir_for(opts: &ExportOptions, bundle: &Path, state: &State<AppState>) -> PathBuf {
     let chosen = opts
         .output_dir
         .as_deref()
         .map(str::trim)
         .filter(|d| !d.is_empty())
-        .map(PathBuf::from);
+        .map(PathBuf::from)
+        .or_else(|| project::project_info_at(bundle).ok()?.export_dir.map(PathBuf::from));
     let dir = chosen.unwrap_or_else(|| PathBuf::from(&state.settings.lock().unwrap().exports_dir));
     let _ = std::fs::create_dir_all(&dir);
     dir
@@ -893,8 +907,15 @@ fn estimate_export(opts: ExportOptions, state: State<AppState>) -> Result<Export
         .ok_or_else(|| "nenhum projeto aberto".to_string())?;
     let edl: Edl = serde_json::from_slice(&std::fs::read(bundle.join("edl.json")).map_err(|e|e.to_string())?)
         .map_err(|e|e.to_string())?;
-    let out_dir = export_dir_for(&opts, &state);
-    render::estimate_export(&edl, &opts, &out_dir).map_err(|e| e.to_string())
+    let out_dir = export_dir_for(&opts, &bundle, &state);
+    let mut estimate = render::estimate_export(&edl, &opts, &out_dir).map_err(|e| e.to_string())?;
+    if opts.copy_sources {
+        let roots = state.settings.lock().unwrap().vault_roots.clone();
+        (estimate.sources_count, estimate.sources_bytes) = audion_engine::sources::size(&edl, &state.paths.catalog_db, &roots);
+        estimate.required_bytes += estimate.sources_bytes;
+        estimate.ok &= estimate.free_bytes >= estimate.required_bytes;
+    }
+    Ok(estimate)
 }
 
 #[tauri::command]
@@ -916,7 +937,7 @@ async fn start_export(
         .clone()
         .ok_or_else(|| "nenhum projeto aberto".to_string())?;
     let roots = state.settings.lock().unwrap().vault_roots.clone();
-    let out_dir = export_dir_for(&opts, &state);
+    let out_dir = export_dir_for(&opts, &bundle, &state);
     if confirm_repeats != Some(true) {
         let report = encoder::originality(&state.paths, &bundle)?;
         if report.blocks {

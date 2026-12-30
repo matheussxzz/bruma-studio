@@ -802,6 +802,7 @@ export const mockApi = {
     durationSec: number;
     stylePreset?: string | null;
     loopTailSeconds?: number | null;
+    exportDir?: string | null;
   }): Promise<ProjectInfo> => {
     const plan = buildMockScenePlan({
       imagePath: args.imagePath,
@@ -846,6 +847,7 @@ export const mockApi = {
         image_path: args.imagePath,
         duration_sec: args.durationSec,
         loop_tail_seconds: args.loopTailSeconds ?? undefined,
+        export_dir: args.exportDir ?? undefined,
         style_preset: args.stylePreset ?? sensation,
         uniqueness_seed: Math.floor(Math.random() * 900_000_000) + 1000,
       },
@@ -956,9 +958,11 @@ export const mockApi = {
       mp3_bytes: mp3,
       m4a_bytes: m4a,
       free_bytes: 380e9,
+      sources_count: opts.copy_sources ? 14 : 0,
+      sources_bytes: opts.copy_sources ? 3.2e9 : 0,
       required_bytes: Math.max(total * 1.15, total + 5e9),
       ok: true,
-      output_dir: mockSettings.exports_dir,
+      output_dir: opts.output_dir ?? mockProject.info.export_dir ?? mockSettings.exports_dir,
     };
   },
   check_export_originality: async (): Promise<OriginalityReport> => mockProject.report!.originality!,

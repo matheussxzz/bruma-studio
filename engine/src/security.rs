@@ -63,12 +63,10 @@ pub fn resolve_vault_file(root: &str, rel: &str, allowed_roots: &[String]) -> Re
 
 /// Impede que a pasta de saída fique dentro do cofre VFX (Zona A) — o cofre nunca recebe escrita.
 pub fn check_output_dir(out: &Path, vault_roots: &[String]) -> Result<()> {
-    let out_l = lower(out);
     for r in vault_roots {
         let rp = std::fs::canonicalize(r).unwrap_or_else(|_| PathBuf::from(r));
-        let rl = lower(&rp).replace("\\\\?\\", "");
-        let ol = out_l.replace("\\\\?\\", "");
-        if ol.starts_with(rl.trim_end_matches('\\')) {
+        let plain = |p: &Path| PathBuf::from(lower(p).replace("\\\\?\\", ""));
+        if starts_with_ci(&plain(out), &plain(&rp)) {
             bail!("a pasta de exportação não pode ficar dentro do acervo VFX (somente leitura)");
         }
     }

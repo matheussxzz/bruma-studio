@@ -265,6 +265,7 @@ html.reduced-transparency #create2>.glass-modal{background:var(--bg-base)}
 #create2 .np-ai-pair{width:100%}
 #create2 .choice2{height:40px;min-width:0;background:var(--surface-inset);box-shadow:var(--border-card-lite);color:var(--text-1)}
 #create2 .np-local{height:41px;padding-right:6px}
+#create2 .np-hint{display:block;margin-top:5px;font-weight:400;font-size:12px;line-height:1.4}
 #create2 .library-options .rain-home-card{min-width:0;width:100%;margin:0;box-shadow:none}
 #create2 .rain-home-card p{margin:6px 0 9px}
 #create2 .rain-panel-head h3{margin:0;font-size:15px}

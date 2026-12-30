@@ -16,7 +16,7 @@ const PEAK_BUCKETS: usize = 1200;
 
 #[derive(Clone, Debug)]
 pub struct ProjectWave {
-    path: PathBuf,
+    pub path: PathBuf,
     pub sample_rate: u32,
     pub frames: u64,
 }

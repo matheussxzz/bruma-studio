@@ -133,12 +133,12 @@ const SAMPLE_SCENES = [
         }
       ] as const;
 
-export function RainDirector({ onVideoTitle, footer, scene, project, revision, index, files, onChange, onUndo, canUndo, onBrief, onCompose, onCancel, projectName, location }: {
+export function RainDirector({ onVideoTitle, footer, scene, project, revision, index, files, onChange, onUndo, canUndo, onBrief, onCompose, onCancel, projectName, location, exportDir }: {
   scene: Scene; project: ProjectState; revision: number; index: number; files: LibraryFile[];
   onChange: (scene: Scene, extras?: Partial<ProjectState["meta"]>) => { changed: boolean; blocked: string[]; scene: Scene; project: ProjectState };
   onUndo: () => void; canUndo: boolean; onBrief: () => void; onCompose: () => void;
   /** Pop-up Novo projeto: botão Cancelar ao lado de Gerar áudio e nome escolhido para o projeto. */
-  onVideoTitle?: (value:string)=>void; footer?: HTMLDivElement | null; onCancel?: () => void; projectName?: string; location?: string;
+  onVideoTitle?: (value:string)=>void; footer?: HTMLDivElement | null; onCancel?: () => void; projectName?: string; location?: string; exportDir?: string;
 }) {
   const [sample,setSample]=useState<typeof SAMPLE_SCENES[number]>()
   const sampleFolders=useRef<string[]>([])
@@ -544,6 +544,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
         durationSec: Math.round(compositionScene.duration_seconds),
         loopTailSeconds: compositionProject.meta.loopTailSeconds ?? null,
         location: location || null,
+        exportDir: exportDir || null,
         designerPlan: !planned&&!hasPriorities ? undefined : {
           scene: { ...compositionScene, project_title: title.trim() },
           act_names: compositionProject.timeline.enabled ? compositionProject.timeline.acts.map((act, i) => sceneActName(act.name, i)) : [],

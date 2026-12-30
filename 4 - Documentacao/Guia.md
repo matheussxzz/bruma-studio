@@ -1,4 +1,4 @@
-# Bruma Studio v3.21.0
+# Bruma Studio v3.22.0
 
 ## Atalhos do editor
 

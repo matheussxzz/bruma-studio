@@ -315,7 +315,7 @@ html[data-mode=light] #viewMulti.liquid{--timeline-lane:#dce5ee;--timeline-lane-
 #viewMulti.liquid .zoom18 option{background:var(--bg-fallback)}
 .home18{position:relative}.home18>div{position:absolute;top:40px;left:0;width:290px;padding:8px;display:grid;gap:4px;border-radius:16px;background:var(--glass-popover);box-shadow:var(--glass-border),var(--glass-shadow);max-height:65vh;overflow:auto}
 #viewMulti.liquid .home18>div button{display:block;overflow:hidden;text-overflow:ellipsis;text-align:left;max-width:270px}
-.home18 small{padding:6px 12px}.q18{background:#0783ff;border-radius:999px;padding:1px 6px;color:white}
+.home18 small{padding:6px 12px}.q18{background:#0068d6;border-radius:999px;padding:2px 8px;color:white;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap;font-variant-numeric:tabular-nums}.home2 .q18{margin-left:7px}
 #viewMulti.liquid .inspect{animation:slide18 .2s var(--ease-apple);overflow:hidden}
 @keyframes slide18{from{opacity:0;transform:translateX(14px)}}
 #viewMulti.liquid .channels{padding:2px;align-items:stretch}

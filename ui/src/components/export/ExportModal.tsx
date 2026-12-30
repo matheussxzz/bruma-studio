@@ -55,7 +55,9 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
 
   // v5: pasta escolhida só para esta exportação (vazio = pasta padrão dos Ajustes)
   const [outputDir, setOutputDir] = useState<string | null>(null);
-  const opts: ExportOptions = { wav, mp3, m4a, bit_depth: bitDepth, sample_rate: sampleRate, output_dir: outputDir };
+  const projectDir = project?.info.export_dir;
+  const [copySources, setCopySources] = useState(!!projectDir);
+  const opts: ExportOptions = { wav, mp3, m4a, bit_depth: bitDepth, sample_rate: sampleRate, output_dir: outputDir, copy_sources: copySources };
 
   const pickOutputDir = async () => {
     if (!isTauri()) return;
@@ -66,6 +68,9 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
       setExportError(String(cause));
     }
   };
+
+  // Pasta escolhida no Diretor: as gravações usadas vão junto, a menos que a pessoa desligue aqui.
+  useEffect(() => { setCopySources(!!projectDir); }, [exportOpen, projectDir, project?.info.project_id]);
 
   useEffect(() => {
     return () => {
@@ -86,7 +91,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
     if (!wav && !mp3 && !m4a) return
     api.estimateExport(opts).then(v=>{if(active)setEstimate(v)}).catch(e=>{if(active)setExportError(String(e))})
     return ()=>{active=false}
-  }, [exportOpen, wav, mp3, m4a, bitDepth, sampleRate, outputDir, project?.info.project_id, project?.edl?.total_duration_sec, setExportError]);
+  }, [exportOpen, wav, mp3, m4a, bitDepth, sampleRate, outputDir, copySources, project?.info.project_id, project?.edl?.total_duration_sec, setExportError]);
 
   // Mede de novo ao abrir: outro vídeo pode ter sido publicado depois do relatório.
   useEffect(() => {
@@ -273,9 +278,16 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
             </div>
           </div>
 
+          <div className="chat-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 12 }}>
+            <AppleSwitch compact label="Guardar os áudios usados" checked={copySources} onChange={setCopySources} />
+            <span className="field-hint" style={{ textAlign: "right" }}>
+              {copySources && estimate ? `${estimate.sources_count ?? 0} gravações · ${fmtBytes(estimate.sources_bytes ?? 0)}` : "Cópia das gravações na pasta do áudio"}
+            </span>
+          </div>
+
           <div className="export-dir-row" style={{ color: !estimate || estimate.ok ? "var(--text-secondary)" : "var(--status-danger)" }}>
             <div style={{ minWidth: 0 }}>
-              <div className="field-hint">Salvar em {outputDir ? "" : "(pasta padrão)"}</div>
+              <div className="field-hint">Salvar em {outputDir ? "" : projectDir ? "(pasta do projeto)" : "(pasta padrão)"}</div>
               <div className="mono export-dir-path" title={estimate?.output_dir ?? outputDir ?? undefined}>
                 {estimate?.output_dir ?? outputDir}
               </div>
@@ -289,7 +301,7 @@ export function ExportModal({ onJumpAndPlay,stop }: Props) {
             <div className="btn-row">
               {outputDir && (
                 <button type="button" className="btn btn-quiet" onClick={() => setOutputDir(null)}>
-                  Usar a padrão
+                  {projectDir ? "Usar a do projeto" : "Usar a padrão"}
                 </button>
               )}
               <button type="button" className="btn" disabled={rendering} onClick={pickOutputDir}>

@@ -56,12 +56,32 @@ function RoleModel({ role, label }: { role: string; label: string }) {
   </label>;
 }
 
+function FolderField({ label, value, fallback, hint, title, onChange }: {
+  label: string; value: string; fallback: string; hint?: string; title: string; onChange: (folder: string) => void;
+}) {
+  async function browse() {
+    const folder = await openDialog({ directory: true, multiple: false, defaultPath: value || undefined, title }).catch(() => null);
+    if (typeof folder === "string") onChange(folder);
+  }
+  return <div className="np-field">{label}
+    <button type="button" className="np-input np-local" aria-label={label + ": " + (value || fallback) + ". Procurar pasta"} onClick={() => void browse()} title={value || fallback}>
+      <Icon name="folder" size={16} /><span>{value || fallback}</span>
+      {value && <i role="button" tabIndex={0} aria-label={"Voltar para " + fallback} className="np-clear"
+        onClick={event => { event.stopPropagation(); onChange(""); }}
+        onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onChange(""); } }}>×</i>}
+      <span className="np-small-btn">Procurar…</span>
+    </button>
+    {hint && <small className="np-hint">{hint}</small>}
+  </div>;
+}
+
 /** Pop-up "Novo projeto": dados do projeto em cima e, no modo diretor, o Diretor de som embaixo. */
-export function NewProjectDialog({ mode, name, onName, durationSeconds, onDuration, location, onLocation,
+export function NewProjectDialog({ mode, name, onName, durationSeconds, onDuration, location, onLocation, exportDir, onExportDir,
   sensation, preferred = [], onSensation, notes, onNotes, loopSeconds, onLoop, onCancel, onCreate, children }: {
   mode: "director" | "manual"; name: string; onName: (name: string) => void;
   durationSeconds: number; onDuration: (seconds: number) => void;
   location: string; onLocation: (folder: string) => void;
+  exportDir: string; onExportDir: (folder: string) => void;
   sensation?: string; preferred?: SensationId[]; onSensation: (id: SensationId) => void; notes: string; onNotes: (text: string) => void;
   loopSeconds: number; onLoop: (seconds: number) => void;
   onCancel: () => void; onCreate: () => void; children?: (cancel: () => void, footer: HTMLDivElement | null) => ReactNode;
@@ -76,11 +96,6 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
   const minutes = Math.floor(durationSeconds / 60) % 60;
 
   function close(after:()=>void){after()}
-  async function browse() {
-    const folder = await openDialog({ directory: true, multiple: false, defaultPath: location || undefined, title: "Onde salvar o projeto" }).catch(() => null);
-    if (typeof folder === "string") onLocation(folder);
-  }
-
   const active=SENSATIONS.find(item=>item.id===sensation)
   const ref=useSheen()
   return <div id="create2" className="compose-page lg2" ref={ref} onKeyDown={e=>{
@@ -175,14 +190,11 @@ export function NewProjectDialog({ mode, name, onName, durationSeconds, onDurati
         </label>
       </div>
 
-    </div><div className="library-options"><h3>Local e acervo</h3>        {mode === "director" && <div className="np-field">Local
-          <button type="button" className="np-input np-local" onClick={() => void browse()} title={location || "Pasta padrão do Bruma"}>
-            <Icon name="folder" size={16} /><span>{location || "Dados-v1"}</span>
-            {location && <i role="button" tabIndex={0} aria-label="Voltar para Dados-v1" className="np-clear"
-              onClick={event => { event.stopPropagation(); onLocation(""); }}
-              onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onLocation(""); } }}>×</i>}
-            <span className="np-small-btn">Procurar…</span>
-          </button>
+    </div><div className="library-options"><h3>Local e acervo</h3>
+        {mode === "director" && <div className="np-fields">
+          <FolderField label="Áudio final e áudios usados" value={exportDir} fallback="Pasta de exportação dos Ajustes" title="Onde guardar o áudio final e os áudios usados" onChange={onExportDir}
+            hint={exportDir ? "Ao exportar, o áudio final e uma cópia das gravações usadas vão para esta pasta." : "Escolha uma pasta para guardar também uma cópia das gravações usadas."} />
+          <FolderField label="Projeto" value={location} fallback="Dados-v1" title="Onde salvar o projeto" onChange={onLocation} />
         </div>}
 <StudioVaultPanel searchable/></div>
     {mode==="manual"&&<button onClick={()=>close(onCreate)}>{spark}Criar</button>}

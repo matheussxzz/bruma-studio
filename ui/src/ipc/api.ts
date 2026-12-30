@@ -113,6 +113,8 @@ export const api = {
     designerPlan?: import("../components/intake/rainScoreModel").DesignerPlan;
     /** Pasta escolhida no pop-up; vazio = Dados-v1. */
     location?: string | null;
+    /** Onde ficam o áudio exportado e as gravações usadas; vazio = pasta dos Ajustes. */
+    exportDir?: string | null;
   }): Promise<ProjectInfo> =>
     native
       ? invoke("create_project", {
@@ -126,6 +128,7 @@ export const api = {
           stylePreset: args.stylePreset ?? args.sensation ?? null,
           loopTailSeconds: args.loopTailSeconds ?? null,
           location: args.location ?? null,
+          exportDir: args.exportDir ?? null,
           designerPlan: args.designerPlan ?? null,
         })
       : mockApi.create_project(args),

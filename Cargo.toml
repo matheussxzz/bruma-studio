@@ -3,7 +3,7 @@ resolver = "2"
 members = ["engine", "mcp-bridge", "src-tauri"]
 
 [workspace.package]
-version = "3.23.0"
+version = "3.24.0"
 edition = "2021"
 
 [profile.release]

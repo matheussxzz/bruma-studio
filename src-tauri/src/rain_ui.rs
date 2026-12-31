@@ -192,7 +192,7 @@ fn collect(root: &Path, dir: &Path, depth: usize, result: &mut Vec<LibraryFile>)
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
-            if kind.is_dir() && depth < 3 {
+            if kind.is_dir() && depth < 16 {
                 collect(root, &path, depth + 1, result);
             } else if kind.is_file() && decode::is_supported_audio(&path) {
                 if let Ok(relative) = path.strip_prefix(root) {

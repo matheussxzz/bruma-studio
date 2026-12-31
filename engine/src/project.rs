@@ -1569,7 +1569,8 @@ pub(crate) fn pick_ranked_clips(
         .filter(|c| !used.contains(&c.clip_id) && !entry_matches_exclusion(c, excluded))
         .cloned()
         .collect();
-    if eligible.is_empty() {
+    // Com áudios escolhidos o acervo é pequeno: repetir aqui poria o mesmo som em duas faixas.
+    if eligible.is_empty() && !catalog::is_limited() {
         eligible = pool
             .iter()
             .filter(|c| !entry_matches_exclusion(c, excluded))
@@ -2226,8 +2227,7 @@ pub fn run_builtin_sound_design_team<F>(
 where
     F: Fn(),
 {
-    let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &load_rejected(bundle))))
+    compose(paths, roots, bundle, &on_update, &load_rejected(bundle))
 }
 
 /// Máximo de "takes" que o Auditor de Originalidade pode pedir ao Diretor.
@@ -2261,11 +2261,23 @@ pub fn run_team_avoiding<F>(paths: &AppPaths, roots: &[String], bundle: &Path, a
 where
     F: Fn(),
 {
-    let job = crate::composition::Worker::enter(bundle)?;
     // Uma recusa anterior deste projeto continua valendo: não recomeça pelas mesmas gravações.
     let mut avoid = avoid.to_vec();
     avoid.extend(load_rejected(bundle));
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &avoid)))
+    compose(paths, roots, bundle, &on_update, &avoid)
+}
+
+/// Os áudios que a pessoa escolheu para este projeto (`None`: o acervo inteiro).
+fn chosen_ids(paths: &AppPaths, roots: &[String], bundle: &Path) -> Result<Option<HashSet<String>>> {
+    designer::load(bundle)?.map_or(Ok(None), |plan| plan.priorities.chosen_ids(paths, roots))
+}
+
+fn compose<F: Fn()>(paths: &AppPaths, roots: &[String], bundle: &Path, on_update: &F, avoid: &[String]) -> Result<ProjectState> {
+    let job = crate::composition::Worker::enter(bundle)?;
+    let chosen = chosen_ids(paths, roots, bundle)?;
+    // Quem escolheu os áudios quer todos eles, mesmo os já reprovados por repetição.
+    let avoid = if chosen.is_some() { &[] } else { avoid };
+    job.run(|| crate::director_cache::during(&paths.cache_dir, || catalog::limited(chosen, || run_team_attempt(paths, roots, bundle, on_update, 0, avoid))))
 }
 
 /// Gravações que reprovaram todas as tentativas deste projeto. Sai quando ele é composto.
@@ -2273,6 +2285,14 @@ const REJECTED_FILE: &str = "rejected-clips.json";
 
 fn load_rejected(bundle: &Path) -> Vec<String> {
     std::fs::read(bundle.join(REJECTED_FILE)).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
+}
+
+/// Áudios escolhidos que ainda não tocam: sem as cópias dos que já tocam e sem o que a cena recusa.
+fn unused_chosen(paths: &AppPaths, edl: &Edl, excluded: &[String]) -> Result<Vec<CatalogEntry>> {
+    let playing: HashSet<&str> = edl.tracks.iter().flat_map(|track| &track.segments).map(|segment| segment.source_clip_id.as_str()).collect();
+    let all = catalog::all_entries(&paths.catalog_db, None)?;
+    let mut sounds: HashSet<String> = all.iter().filter(|clip| playing.contains(clip.clip_id.as_str())).map(|clip| util::sound_key(&clip.filename)).collect();
+    Ok(all.into_iter().filter(|clip| !entry_matches_exclusion(clip, excluded) && sounds.insert(util::sound_key(&clip.filename))).collect())
 }
 
 /// Os IDs dados e as outras cópias dos mesmos sons (mp3 e wav, ou em duas pastas).
@@ -2292,8 +2312,7 @@ where
         variation::prepare(bundle, &mut info, bundle, &[bundle.to_path_buf()], true)?;
         util::atomic_write(&bundle.join("manifest.json"), &serde_json::to_vec_pretty(&info)?)?;
     }
-    let job = crate::composition::Worker::enter(bundle)?;
-    job.run(|| crate::director_cache::during(&paths.cache_dir, || run_team_attempt(paths, roots, bundle, &on_update, 0, &load_rejected(bundle))))
+    compose(paths, roots, bundle, &on_update, &load_rejected(bundle))
 }
 
 fn run_team_attempt<F>(
@@ -2540,6 +2559,12 @@ where
     if base_pool.iter().all(|c| entry_matches_exclusion(c, excluded)) {
         base_pool = catalog::search_library(&paths.catalog_db, "", &[], Some(10.0), None, 24)?;
     }
+    // Entre os escolhidos, um trovão curto não vira a base contínua; uma tempestade longa, só sem outra opção.
+    if catalog::is_limited() {
+        let rain = |c: &CatalogEntry| narrative::names_rain(c) || !creative::matches_keywords(&narrative::clip_words(c), &["trovao", "trovoada", "thunder", "thunderstorm"]);
+        base_pool.retain(|c| rain(c) || c.duration_sec >= 60.0);
+        narrative::keep_fitting(&mut base_pool, rain);
+    }
     // Reserve material para o corpo e o preenchimento antes de distribuir a variedade entre atos.
     // O acervo inteiro, e não os primeiros da busca: esses se esgotam com o canal cheio de vídeos.
     let library = catalog::all_entries(&paths.catalog_db, None)?;
@@ -2652,6 +2677,12 @@ where
         keep_reaching(&mut base_pool, &reach, needed_sec);
         pick_ranked_clips(&base_pool, &used_ids, excluded, 1, &mut rng, &digest.clip_usage)
     };
+    if base_clips.is_empty() && catalog::is_limited() {
+        anyhow::bail!("Os áudios escolhidos não têm um som contínuo de 10 segundos ou mais para a base. Marque também uma gravação de chuva em \"Áudios do projeto\".");
+    }
+    if let Some(plan) = designer.as_ref().filter(|_| catalog::is_limited()) {
+        used_ids.extend(plan.slot_clip_ids().map(str::to_owned));
+    }
     if base_clips.is_empty() {
         return Err(anyhow!(
             "Nenhum áudio compatível encontrado no acervo: falta pelo menos 1 gravação de chuva{} com 10 segundos ou mais. Adicione à pasta do acervo e clique em Reindexar.",
@@ -2708,6 +2739,9 @@ where
             used_ids.insert(clip.clip_id.clone());
         }
         base_clips.extend(partners);
+    }
+    if let Some(plan) = designer.as_mut().filter(|_| catalog::is_limited()) {
+        plan.take_as_base(&base_clips[0]);
     }
 
     used_ids = with_copies(&library, &used_ids);
@@ -2840,7 +2874,7 @@ where
         raw_t.sort_by_key(|c| digest.clip_usage.get(&c.clip_id).copied().unwrap_or(0));
         // Fora da tempestade, o trovão que ronca longe vem primeiro.
         if profile.id != "tempestade" { raw_t.sort_by_key(|c| !narrative::is_far(c)); }
-        raw_t.retain(|c| !entry_matches_exclusion(c, excluded));
+        raw_t.retain(|c| !entry_matches_exclusion(c, excluded) && !(catalog::is_limited() && used_ids.contains(&c.clip_id)));
         let found = raw_t.len();
         if sleep { raw_t.retain(|c| !narrative::is_close_crack(c)); }
         else if profile.id != "tempestade" { narrative::keep_fitting(&mut raw_t, |c| !narrative::is_close_crack(c)); }
@@ -3256,7 +3290,7 @@ where
         chapter_markers: markers.clone(),
         headphone_binaural: None, headphone_bs2b: None, user_markers: None, binaural_sleep: None,
         // Sono profundo ganha uma cama marrom quase inaudível, que cobre as pequenas variações.
-        acoustic_bed: (sensation == "dormir_profundo").then_some(edl::AcousticBed { kind: edl::BedKind::Brown, level_db: -28.0 }),
+        acoustic_bed: (sensation == "dormir_profundo" && !catalog::is_limited()).then_some(edl::AcousticBed { kind: edl::BedKind::Brown, level_db: -28.0 }),
         creative_brief: Some(brief.clone()),
         master_automation: None,
         bass_mono_hz: None,
@@ -3319,6 +3353,13 @@ where
     studio::upsert_micro_track(&mut edl, micro.map(|(t, _)| t));
     let fixed = designer.as_ref().map(|d| d.fixed_tracks()).unwrap_or_default();
     let changes = rotation::arrange(&mut edl, &fixed);
+    if catalog::is_limited() {
+        let rest = unused_chosen(paths, &edl, excluded)?;
+        analyses.extend(analyze_clips(paths, roots, &rest.iter().map(|clip| clip.clip_id.clone()).collect())?);
+        let mut rest = rest;
+        rest.iter_mut().for_each(|clip| use_measured_loudness(clip, &analyses));
+        narrative::play_rest(&mut edl, rest, &analyses, &mut rng);
+    }
     variation::individual_curves(&mut edl);
     let event_lufs: HashMap<String, f64> = edl.tracks.iter().filter(|t| t.role == TrackRole::EventDrama)
         .flat_map(|t| &t.segments).map(|s| s.source_clip_id.clone()).collect::<HashSet<_>>().into_iter()
@@ -3361,10 +3402,22 @@ where
         .context("O modelo de som do canal está inválido. Salve o canal de novo em Inteligência > Canais.")?;
 
     edl::validate_edl(&mut edl, Some(&paths.catalog_db))?;
+    if catalog::is_limited() {
+        let playing: HashSet<&str> = edl.tracks.iter().flat_map(|t| &t.segments).map(|s| s.source_clip_id.as_str()).collect();
+        let (used, out): (Vec<_>, Vec<_>) = catalog::all_entries(&paths.catalog_db, None)?.into_iter().partition(|c| playing.contains(c.clip_id.as_str()));
+        let mut note = format!("Áudios escolhidos: {} de {} estão no áudio.", used.len(), used.len() + out.len());
+        if !out.is_empty() {
+            note.push_str(&format!(" Ficaram de fora, por serem cópia de outro escolhido, por a cena pedir sem esse som ou por falta de espaço: {}.",
+                out.iter().map(|c| c.filename.as_str()).collect::<Vec<_>>().join(", ")));
+        }
+        emit("curador", "curation", note, 57.0);
+    }
 
     // v4 — Auditor de Originalidade: se repetir demais um vídeo anterior, devolve ao Diretor.
     let originality = creative::audit_originality(&paths.catalog_db, &edl, &digest, &originality_rules)?;
-    if originality.blocks && variation < MAX_ORIGINALITY_RETAKES {
+    // Com áudios escolhidos não há outros para tentar: o áudio sai, o relatório continua
+    // reprovado e a exportação pede confirmação.
+    if originality.blocks && !catalog::is_limited() && variation < MAX_ORIGINALITY_RETAKES {
         crate::composition::check()?;
         emit(
             "auditor_originalidade",
@@ -3379,7 +3432,7 @@ where
         let avoid: Vec<String> = avoid.iter().cloned().chain(originality.culprits).collect();
         return run_team_attempt(paths, roots, bundle, on_update, variation + 1, &avoid);
     }
-    if originality.blocks {
+    if originality.blocks && !catalog::is_limited() {
         let mut rejected: Vec<String> = avoid.iter().cloned().chain(originality.culprits.iter().cloned()).collect();
         rejected.sort();
         rejected.dedup();
@@ -5494,6 +5547,10 @@ pub fn run_studio_agent(paths: &AppPaths, roots: &[String], bundle: &Path, role:
 
 /// `run_studio_agent` avisando o andamento (feito, total) quando o agente mede o vídeo.
 pub fn run_studio_agent_reporting(paths: &AppPaths, roots: &[String], bundle: &Path, role: &str, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<String> {
+    catalog::limited(chosen_ids(paths, roots, bundle)?, || studio_agent(paths, roots, bundle, role, progress))
+}
+
+fn studio_agent(paths: &AppPaths, roots: &[String], bundle: &Path, role: &str, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<String> {
     let st = load_project_state(paths, bundle)?;
     let info = st.info.clone();
     let digest = crate::memory::channel_history(paths, &info.project_id)?;
@@ -6679,6 +6736,106 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// Projeto com o acervo de teste e os áudios escolhidos. `slots` vai em `selected_assets`.
+    fn chosen_project(paths: &AppPaths, title: &str, text: &str, sensation: &str, seconds: u64, only: &[&str], map: Option<serde_json::Value>, slots: serde_json::Value) -> PathBuf {
+        let info = create_project(paths, title, Some(text), Some(sensation), Some("suave"), None, seconds, None).unwrap();
+        let plan: designer::DesignerPlan = serde_json::from_value(serde_json::json!({
+            "scene": { "project_title": title, "duration_seconds": seconds as f64, "target_lufs": -20.0, "selected_assets": slots,
+                "automation_keyframes": [{ "time_sec": 0.0, "rainfall": { "density": 0.4, "intensity": 0.4, "wetness": 0.4, "distance": 0.5 },
+                    "spectral": { "mass": [0.5, 0.7], "strength": [0.5, 0.7], "presence": [0.5, 0.7] }, "environment": { "blend": 0.3, "drops": 0.2 } }] },
+            "act_names": [], "locked_paths": [], "layer_map": map, "priorities": { "folders": [], "pinned": [], "only": only },
+        })).unwrap();
+        plan.save(Path::new(&info.bundle_path)).unwrap();
+        PathBuf::from(info.bundle_path)
+    }
+
+    #[test]
+    fn chosen_recordings_are_the_only_ones_and_all_of_them_play() {
+        let root = uniqueness::tests::tempfile_dir("escolhidos");
+        let paths = AppPaths::resolve(Some(root.join("data"))).unwrap();
+        let vault = root.join("vault");
+        let mut all = vec!["chuva/rain_light_garden.wav".to_owned(), "chuva/rain_leaves_soft.wav".into(), "chuva/rain_window_close.wav".into(), "chuva/rain_roof_metal.wav".into(),
+            "vento/wind_breeze.wav".into(), "natureza/forest_crickets_night.wav".into(), "trovao/thunder_far_rumble.wav".into(), "trovao/thunder_roll_low.wav".into(),
+            "agua/stream_creek.wav".into(), "madeira/wood_creak.wav".into()];
+        all.extend((0..18).map(|n| format!("muitas/rain_take_{}{}.wav", (b'a' + n) as char, (b'z' - n) as char)));
+        for (n, file) in all.iter().enumerate() {
+            write_test_wav(&vault.join(file), if file.contains("thunder") || file.contains("creak") { 8 } else { 24 + n % 5 }, 180.0 + 31.0 * n as f64, 0.2);
+        }
+        let roots = vec![vault.to_string_lossy().into_owned()];
+        catalog::scan_vault(&paths.catalog_db, &roots, |_| {}).unwrap();
+        let names: HashMap<String, String> = catalog::indexed_files(&paths.catalog_db).unwrap().into_iter().collect();
+        let playing = |edl: &Edl| -> HashSet<String> { edl.tracks.iter().flat_map(|t| &t.segments).map(|s| names[&s.source_clip_id].clone()).collect() };
+        // O mesmo som nunca toca em duas faixas ao mesmo tempo.
+        let no_echo = |edl: &Edl| for (i, a) in edl.tracks.iter().enumerate() { for b in &edl.tracks[i + 1..] {
+            for x in &a.segments { for y in b.segments.iter().filter(|y| y.source_clip_id == x.source_clip_id) {
+                let both = x.timeline_end_sec.min(y.timeline_end_sec) - x.timeline_start_sec.max(y.timeline_start_sec);
+                assert!(both <= 0.0, "{} em {} e {}", names[&x.source_clip_id], a.name, b.name);
+            } }
+        } };
+        let set = |files: &[&str]| files.iter().map(|f| f.to_string()).collect::<HashSet<_>>();
+        let text = "Chuva leve no jardim, com vento e trovões distantes ao fundo.";
+
+        // Mapa e cena citam gravações de fora: elas não entram, e as cinco escolhidas tocam.
+        let five = ["chuva/rain_light_garden.wav", "chuva/rain_leaves_soft.wav", "vento/wind_breeze.wav", "trovao/thunder_far_rumble.wav", "madeira/wood_creak.wav"];
+        let map = serde_json::json!({ "posicao_ouvinte": "jardim", "camadas": [
+            { "tipo": "cama", "som": "chuva no telhado de metal", "arquivo": "chuva/rain_roof_metal.wav", "inicio": "00:00:00", "fim": "00:10:00", "volume_db": -12.0 },
+            { "tipo": "cama", "som": "chuva nas folhas", "arquivo": "chuva/rain_leaves_soft.wav", "inicio": "00:00:00", "fim": "00:10:00", "volume_db": -14.0 },
+            { "tipo": "evento", "som": "trovão baixo", "arquivo": "trovao/thunder_roll_low.wav", "inicio": "00:01:00", "fim": "00:09:00", "volume_db": -10.0 }] });
+        let slots = serde_json::json!({ "close_surface": { "file": "chuva/rain_window_close.wav", "mode": "hybrid_ir_plus_granular", "granular_mix": 0.3 },
+            "distant_bed": { "spectral_dna_source": "natureza/forest_crickets_night.wav" },
+            "rare_events": [{ "file": "trovao/thunder_roll_low.wav", "window_seconds": [10.0, 500.0], "max_occurrences": 2, "lowpass_hz": 4000.0, "gain_db": -12.0 }] });
+        let bundle = chosen_project(&paths, "Escolhidos", text, "relaxar", 600, &five, Some(map), slots);
+        let state = run_team(&paths, &roots, &bundle, || {}).unwrap();
+        let edl = state.edl.unwrap();
+        assert_eq!(playing(&edl), set(&five));
+        no_echo(&edl);
+        assert!(std::fs::read_to_string(bundle.join("chat_transcript.jsonl")).unwrap().contains("Áudios escolhidos: 5 de 5"));
+        // A variação e o agente avulso continuam dentro da escolha.
+        let next = new_variation(&paths, &roots, &bundle, || {}).unwrap().edl.unwrap();
+        assert_eq!(playing(&next), set(&five));
+        no_echo(&next);
+        run_studio_agent(&paths, &roots, &bundle, "microeventos").unwrap();
+        assert!(playing(&load_project_state(&paths, &bundle).unwrap().edl.unwrap()).is_subset(&set(&five)));
+
+        // Já publicados noutro vídeo: compõe do mesmo jeito, e o relatório continua reprovado.
+        let mut twin = next.clone();
+        twin.project_id = "publicado".into();
+        uniqueness::record_publication(&paths.catalog_db, "Publicado", &twin, "main").unwrap();
+        let again = chosen_project(&paths, "De novo", text, "relaxar", 600, &five, None, serde_json::json!({}));
+        let state = run_team(&paths, &roots, &again, || {}).unwrap();
+        assert_eq!(playing(state.edl.as_ref().unwrap()), set(&five));
+        let report = state.report.unwrap().originality.unwrap();
+        assert!(report.blocks && !report.approved, "{report:?}");
+
+        // Só um áudio, para dormir: nem ruído de fundo nem outra gravação entram.
+        let one = chosen_project(&paths, "Um só", "Chuva leve.", "dormir_profundo", 600, &five[..1], None, serde_json::json!({}));
+        let edl = run_team(&paths, &roots, &one, || {}).unwrap().edl.unwrap();
+        assert_eq!(playing(&edl), set(&five[..1]));
+        assert!(edl.acoustic_bed.is_none());
+        no_echo(&edl);
+
+        // Sem chuva nenhuma, o que há de contínuo vira a base; só trovão não dá.
+        let dry = ["vento/wind_breeze.wav", "natureza/forest_crickets_night.wav"];
+        let bundle = chosen_project(&paths, "Sem chuva", "Noite calma na mata.", "relaxar", 600, &dry, None, serde_json::json!({}));
+        assert_eq!(playing(&run_team(&paths, &roots, &bundle, || {}).unwrap().edl.unwrap()), set(&dry));
+        let bundle = chosen_project(&paths, "Só trovão", "Trovões.", "tempestade", 600, &["trovao/thunder_far_rumble.wav"], None, serde_json::json!({}));
+        let error = run_team(&paths, &roots, &bundle, || {}).unwrap_err().to_string();
+        assert!(error.contains("som contínuo"), "{error}");
+
+        // Muitos áudios em dez minutos: todos têm a sua vez.
+        let many: Vec<&str> = all.iter().map(String::as_str).filter(|f| f.starts_with("muitas/") || f.starts_with("trovao/")).collect();
+        let bundle = chosen_project(&paths, "Muitos", text, "relaxar", 600, &many, None, serde_json::json!({}));
+        let edl = run_team(&paths, &roots, &bundle, || {}).unwrap().edl.unwrap();
+        assert_eq!(playing(&edl), set(&many));
+        no_echo(&edl);
+
+        // Um escolhido que saiu do acervo aparece pelo nome no erro.
+        let bundle = chosen_project(&paths, "Sumiu", text, "relaxar", 600, &["chuva/rain_light_garden.wav", "chuva/apagada.wav"], None, serde_json::json!({}));
+        let error = run_team(&paths, &roots, &bundle, || {}).unwrap_err().to_string();
+        assert!(error.contains("chuva/apagada.wav") && !error.contains("garden"), "{error}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn swapping_repeats_leaves_the_published_recording_out() {
         let root = std::env::temp_dir().join(format!("audion_swap_{}", std::process::id()));
@@ -6927,6 +7084,7 @@ mod tests {
                 designer::Pin { file: "metal/rain_metal_bucket.wav".into(), role: designer::PinRole::Cama },
                 designer::Pin { file: "trovao/thunder_crack_near.wav".into(), role: designer::PinRole::Evento },
             ],
+            ..Default::default()
         };
         let pins = priorities.pinned.iter()
             .map(|pin| (pin.role, catalog::find_by_relative_path(&paths.catalog_db, &roots, &pin.file).unwrap())).collect();
@@ -6960,7 +7118,7 @@ mod tests {
         let mut searched = map.clone();
         searched["camadas"][0]["arquivo"] = serde_json::Value::Null;
         searched["camadas"][1]["arquivo"] = serde_json::Value::Null;
-        let folders = designer::Priorities { folders: vec!["Calha Boa".into()], pinned: Vec::new() };
+        let folders = designer::Priorities { folders: vec!["Calha Boa".into()], ..Default::default() };
         let rotated = narrative::Wishes { retry: 0, priorities: &folders, pins: Vec::new(), recent_weight: &recent, sleep: false, car: false };
         let result = narrative::resolve(&paths, &roots, &scene, 3600.0, Some(&searched), &HashSet::new(), &rotated);
         assert_eq!(result.layers[0].clip.filename, "gutter_rain_flow_a.wav");

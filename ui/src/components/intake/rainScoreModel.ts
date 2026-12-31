@@ -37,8 +37,8 @@ export type Scene = {
 };
 /** Onde um som obrigatório entra: a IA decide, superfície principal, camada contínua ou evento. */
 export type PinRole = "auto" | "base" | "cama" | "evento";
-/** Prioridades opcionais de um projeto: sons obrigatórios e pastas preferidas (vazias por padrão). */
-export type Priorities = { folders: string[]; pinned: { file: string; role: PinRole }[] };
+/** Prioridades opcionais de um projeto: sons obrigatórios, pastas preferidas e, em `only`, os áudios escolhidos: com algum ali, só eles tocam. */
+export type Priorities = { folders: string[]; pinned: { file: string; role: PinRole }[]; only?: string[] };
 export const noPriorities: Priorities = { folders: [], pinned: [] };
 export type DesignerPlan = { scene: Scene; act_names: string[]; locked_paths: string[]; layer_map?: unknown; priorities?: Priorities };
 

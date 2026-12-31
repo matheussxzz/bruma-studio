@@ -19,10 +19,10 @@
 .surface-picker legend{padding:0;margin-bottom:8px;font-weight:600}
 .surface-picker small{color:var(--text-2);font-size:12px}
 .surface-options{display:flex;flex-wrap:wrap;gap:6px}
-.surface-picker button,#studio19 .layer29 .layer-ideas .sound-list button{min-height:32px;padding:5px 12px;border:1px solid var(--divider);border-radius:16px;background:transparent;color:inherit;font:inherit;font-size:12.5px;white-space:nowrap;cursor:pointer}
+.surface-picker button,#create2 .project-sounds fieldset button,#studio19 .layer29 .layer-ideas .sound-list button{min-height:32px;padding:5px 12px;border:1px solid var(--divider);border-radius:16px;background:transparent;color:inherit;font:inherit;font-size:12.5px;white-space:nowrap;cursor:pointer}
 .surface-picker button:hover:not(:disabled){background:var(--accent-soft)}
-.surface-picker button[aria-pressed=true]{background:var(--accent);border-color:transparent;color:#fff}
-.surface-picker button:focus-visible,.layer-ideas button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.surface-picker button[aria-pressed=true],#create2 .project-sounds [aria-pressed=true]{background:var(--accent);border-color:transparent;color:#fff}
+.surface-picker button:focus-visible,.project-sounds :focus-visible,.layer-ideas button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .surface-file{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .surface-file span{flex:1 1 180px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sound-list{list-style:none;margin:0;padding:0;display:grid;max-height:250px;overflow:auto;border-block:1px solid var(--divider)}
@@ -30,7 +30,13 @@
 .sound-list li+li{border-top:1px solid var(--divider)}
 .sound-list span{min-width:0;overflow-wrap:anywhere}
 .sound-list span :is(b,small){display:block}
-.surface-picker .sound-play,#studio19 .layer29 .layer-ideas .sound-play{text-overflow:clip;width:34px;min-height:34px;padding:0;border-radius:50%}
+.surface-picker .sound-play,#create2 .project-sounds .sound-play,#studio19 .layer29 .layer-ideas .sound-play{text-overflow:clip;width:34px;min-height:34px;padding:0;border-radius:50%}
 .layer-ideas{display:grid;gap:10px;margin-bottom:18px;font-size:13px;line-height:1.4}
 .layer-ideas header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .layer-ideas p{margin:0}
+.project-sounds-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.project-sounds-actions small,.project-sounds .sound-list small{color:var(--text-2);font-size:12px}
+.project-sounds button:disabled{opacity:.45}
+.project-sounds .sound-list{max-height:320px}
+.project-sounds .sound-list label{cursor:pointer;min-width:0}
+.project-sounds .sound-list input{width:18px;height:18px;margin-right:6px}

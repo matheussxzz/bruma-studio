@@ -6,6 +6,7 @@ use anyhow::{anyhow, Result};
 use rayon::prelude::*;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -757,6 +758,35 @@ pub fn all_entries(db_path: &Path, min_dur_s: Option<f64>) -> Result<Vec<Catalog
     search_ranked(db_path, "", &[], min_dur_s, None, usize::MAX)
 }
 
+thread_local! {
+    /// Os áudios que a pessoa escolheu para o projeto: enquanto valem, as buscas só veem estes.
+    static CHOSEN: RefCell<Option<HashSet<String>>> = const { RefCell::new(None) };
+}
+
+/// Roda `work` com o acervo reduzido a `ids` (`None`: o acervo inteiro).
+pub(crate) fn limited<T>(ids: Option<HashSet<String>>, work: impl FnOnce() -> T) -> T {
+    struct Restore(Option<HashSet<String>>);
+    impl Drop for Restore {
+        fn drop(&mut self) { CHOSEN.replace(self.0.take()); }
+    }
+    let _restore = Restore(CHOSEN.replace(ids));
+    work()
+}
+
+pub(crate) fn is_limited() -> bool { CHOSEN.with_borrow(Option::is_some) }
+
+pub(crate) fn allows(clip_id: &str) -> bool {
+    CHOSEN.with_borrow(|ids| ids.as_ref().is_none_or(|ids| ids.contains(clip_id)))
+}
+
+/// Gravações indexadas: ID e caminho relativo com barras normais.
+pub fn indexed_files(db_path: &Path) -> Result<Vec<(String, String)>> {
+    let conn = init_db(db_path)?;
+    let mut stmt = conn.prepare("SELECT clip_id, replace(rel_path, char(92), '/') FROM current_vfx_files")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
 fn search_ranked(
     db_path: &Path,
     query: &str,
@@ -826,6 +856,9 @@ fn search_ranked(
 
     for item in rows.flatten() {
         let (tags_str, entry) = item;
+        if !allows(&entry.clip_id) {
+            continue;
+        }
         let cat_norm = util::normalize_text(&entry.category);
         let name_norm = util::normalize_text(&entry.filename);
         if q_terms.is_empty() {

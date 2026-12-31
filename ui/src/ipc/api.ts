@@ -337,7 +337,7 @@ export const api = {
   onExportDone: (cb: (d: ExportDone) => void): Promise<UnlistenFn> =>
     native ? listen<ExportDone>("export-done", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 
-  listLibrary: (): Promise<{ clip_id: string; filename: string; category: string; duration_sec: number }[]> =>
+  listLibrary: (): Promise<{ clip_id: string; /** Caminho dentro do acervo, com barras normais. */ file: string; filename: string; category: string; duration_sec: number }[]> =>
     native ? invoke("list_library") : Promise.resolve([]),
   /** Até 30 s da gravação a partir de `startSec`, como WAV em base64. */
   libraryPreview: (clipId: string, startSec = 0): Promise<string> => invoke("library_preview", { clipId, startSec }),

@@ -1,4 +1,12 @@
-# Bruma Studio 3.23.0 • Creative Intelligence
+# Bruma Studio 3.24.0 • Creative Intelligence
+
+## Novidades da 3.24.0
+
+- **Áudios do projeto.** No Diretor, abra Áudios do projeto e marque as gravações, uma a uma ou a pasta inteira. O áudio usa só as marcadas, do começo ao fim, e a IA escreve títulos, atos e mapa de camadas a partir delas. Sem nenhuma marcada, o Bruma escolhe no acervo inteiro, como antes.
+- O chat do projeto informa quantas marcadas entraram e quais ficaram de fora. É preciso ao menos um som contínuo; só trovões não formam a base. Com poucas gravações, os sons se repetem mais, e a exportação pede confirmação se elas já foram usadas em outros vídeos.
+- **Títulos sem abertura repetida.** A IA recebe os títulos dos seus vídeos recentes e o Bruma confere a resposta. Se um título começar como um recente, ou se dois dos três começarem igual, ele pede outros uma vez, sem refazer a narrativa. O título do mapa de camadas passa pela mesma conferência.
+- **Histórias diferentes.** A IA também recebe os acontecimentos sonoros recentes, para escolher outro detalhe da foto e outra sequência nos cinco atos.
+- A troca de títulos usa uma chamada a mais da sua conta de IA, só quando há repetição. A visão local (Qwen) ainda não recebe o histórico.
 
 ## Novidades da 3.23.0
 
@@ -150,9 +158,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.23.0
+# Bruma Studio v3.24.0
 
-## Bruma Encoder · v3.23.0
+## Bruma Encoder · v3.24.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 
@@ -170,7 +178,7 @@ Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace -
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v3.23.0
+## Carregamento e controles da v3.24.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

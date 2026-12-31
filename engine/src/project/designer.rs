@@ -96,10 +96,29 @@ pub struct Priorities {
     pub folders: Vec<String>,
     #[serde(default)]
     pub pinned: Vec<Pin>,
+    /// Áudios do projeto: com algum aqui, a composição usa só estes (e os obrigatórios).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<String>,
 }
 
 impl Priorities {
-    pub fn is_empty(&self) -> bool { self.folders.is_empty() && self.pinned.is_empty() }
+    pub fn is_empty(&self) -> bool { self.folders.is_empty() && self.pinned.is_empty() && self.only.is_empty() }
+
+    /// Os IDs dos áudios escolhidos. `None` sem escolha: vale o acervo inteiro.
+    pub(super) fn chosen_ids(&self, paths: &AppPaths, roots: &[String]) -> Result<Option<HashSet<String>>> {
+        if self.only.is_empty() { return Ok(None); }
+        let indexed: HashMap<String, String> = catalog::indexed_files(&paths.catalog_db)?.into_iter().map(|(id, file)| (file, id)).collect();
+        let (mut ids, mut missing) = (HashSet::new(), Vec::new());
+        for file in self.only.iter().chain(self.pinned.iter().map(|pin| &pin.file)) {
+            let file = file.replace('\\', "/");
+            match (indexed.get(&file), catalog::find_by_relative_path(&paths.catalog_db, roots, &file)) {
+                (Some(id), Ok(clip)) => { ids.insert(id.clone()); ids.insert(clip.clip_id); }
+                _ => missing.push(file),
+            }
+        }
+        ensure!(missing.is_empty(), "Áudios escolhidos que não estão mais no acervo: {}. Tire-os da lista \"Áudios do projeto\" ou confira a pasta e reindexe.", missing.join(", "));
+        Ok(Some(ids))
+    }
 
     /// A gravação está numa pasta preferida (comparação sem acento nem caixa).
     pub fn prefers(&self, category: &str) -> bool {
@@ -123,6 +142,8 @@ impl DesignerPlan {
         ensure!(self.priorities.folders.len() <= 64 && self.priorities.folders.iter().all(|folder| folder.chars().count() <= 160)
             && self.priorities.pinned.len() <= 12 && self.priorities.pinned.iter().all(|pin| pin.file.len() <= 512),
             "Use até 12 sons obrigatórios e 64 pastas preferidas.");
+        ensure!(self.priorities.only.len() <= 1200 && self.priorities.only.iter().all(|file| file.len() <= 512),
+            "Escolha até 1200 áudios para o projeto.");
         ensure!(self.priorities.pinned.iter().filter(|pin| pin.role == PinRole::Base).count() <= 1,
             "Só um som obrigatório pode ser a superfície principal.");
         if let Some(map)=&self.layer_map{super::narrative::validate_direction(map,duration as f64)?;}
@@ -156,6 +177,8 @@ impl DesignerPlan {
         let off = |clip: &catalog::CatalogEntry| match strength {
             Some(false) => super::narrative::is_heavy(clip), Some(true) => super::narrative::is_light(clip), None => false };
         let mut resolve_slot = |slot: &str, path: &str| -> Result<Option<catalog::CatalogEntry>> {
+            // Plano feito antes da escolha dos áudios: o que ficou fora dela não entra.
+            if catalog::find_by_relative_path(&paths.catalog_db, roots, path).is_ok_and(|clip| !catalog::allows(&clip.clip_id)) { return Ok(None); }
             let locked = format!("assets.{slot}");
             let keep = self.locked_paths.iter().any(|item| item == "assets" || item == &locked || item.starts_with(&format!("{locked}.")));
             if !keep && catalog::find_by_relative_path(&paths.catalog_db, roots, path).is_ok_and(|clip| entry_matches_exclusion(&clip, &brief.excluded_elements)
@@ -196,6 +219,7 @@ impl DesignerPlan {
             (pick(close, "close_surface")?, pick(space, "space_acoustics")?, pick(distant, "distant_bed")?)
         } else { (close, space, distant) };
         let events = assets.rare_events.iter().filter(|event| event.max_occurrences > 0)
+            .filter(|event| !catalog::find_by_relative_path(&paths.catalog_db, roots, &event.file).is_ok_and(|clip| !catalog::allows(&clip.clip_id)))
             .map(|event| Ok((event.window_seconds, event.max_occurrences, event.lowpass_hz, event.gain_db, resolve(&event.file)?)))
             .collect::<Result<Vec<_>>>()?;
         let duration_sec = score.duration_seconds;
@@ -203,7 +227,7 @@ impl DesignerPlan {
         let reserved: HashSet<String> = close.iter().map(|clip| clip.clip_id.clone()).collect();
         let wishes = super::narrative::Wishes {
             priorities: &self.priorities,
-            retry: if self.locked_paths.iter().any(|p| p.starts_with("layer_map")) { 0 } else { take },
+            retry: if catalog::is_limited() || self.locked_paths.iter().any(|p| p.starts_with("layer_map")) { 0 } else { take },
             pins: pins.iter().filter(|(role, _)| *role != PinRole::Base).cloned().collect(),
             recent_weight: &history.clip_weight,
             sleep: matches!(brief.suggested_sensation.as_str(), "dormir_profundo" | "acalmar" | "meditar"),
@@ -318,6 +342,21 @@ impl Prepared {
     pub(super) fn close(&self) -> Option<&catalog::CatalogEntry> { self.close.as_ref() }
 
     pub(super) fn base_pinned(&self) -> bool { self.base_pinned }
+
+    /// Com poucos áudios escolhidos, a base pode ser a gravação de uma camada: a camada passa a
+    /// ser a própria base, para o mesmo som não tocar duas vezes ao mesmo tempo.
+    pub(super) fn take_as_base(&mut self, clip: &catalog::CatalogEntry) {
+        let same = |other: &catalog::CatalogEntry| other.clip_id == clip.clip_id;
+        self.space.take_if(|other| same(other));
+        self.distant.take_if(|other| same(other));
+        for layer in &mut self.narrative.layers { layer.partners.retain(|other| !same(other)); }
+        if self.close.is_none() && self.narrative.layers.iter().any(|layer| same(&layer.clip)) { self.close = Some(clip.clone()); }
+    }
+
+    /// Gravações de Espaço, Fundo e eventos do plano.
+    pub(super) fn slot_clip_ids(&self) -> impl Iterator<Item = &str> {
+        self.space.iter().chain(&self.distant).chain(self.events.iter().map(|event| &event.4)).map(|clip| clip.clip_id.as_str())
+    }
     /// A narrativa já descreve a cena (duas camadas contínuas ou mais e eventos próprios):
     /// os microeventos genéricos (respingos, madeira, pássaros, carros) ficam de fora, para
     /// não tocar o que a cena não tem. Sem evento na narrativa, eles continuam.
@@ -538,7 +577,8 @@ impl Prepared {
             }
         }
         // Aproveite as vagas da timeline antes de alternar as texturas.
-        let room = 16usize.saturating_sub(edl.tracks.len());
+        // Com áudios escolhidos, sobram três vagas para os que nenhuma camada usou.
+        let room = (if catalog::is_limited() { 13usize } else { 16 }).saturating_sub(edl.tracks.len());
         for index in super::narrative::select(&layers, room) {
             if let Some(track) = super::narrative::track(indices[index], &layers[index], reference, offset, analyses, rng) {
                 edl.tracks.push(track);
@@ -656,7 +696,7 @@ impl Prepared {
 }
 
 /// Nível médio de uma faixa antes do ganho dela: gravação + automação, ponderado pelo tempo.
-fn delivered_level(track: &edl::Track, analyses: &HashMap<String, crate::analysis::ClipDetailedAnalysis>) -> Option<f64> {
+pub(super) fn delivered_level(track: &edl::Track, analyses: &HashMap<String, crate::analysis::ClipDetailedAnalysis>) -> Option<f64> {
     const POINTS: usize = 8;
     let (power, time) = track.segments.iter().filter_map(|segment| Some((segment, analyses.get(&segment.source_clip_id)?.integrated_lufs)))
         .filter(|(_, lufs)| lufs.is_finite() && *lufs > -70.0)

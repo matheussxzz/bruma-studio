@@ -592,15 +592,16 @@ fn place_library_clip(clip_id: String, track_id: Option<String>, start_sec: f64,
 }
 
 #[derive(serde::Serialize)]
-struct LibraryItem { clip_id: String, filename: String, category: String, duration_sec: f64 }
+struct LibraryItem { clip_id: String, file: String, filename: String, category: String, duration_sec: f64 }
 
 /// Todas as gravações indexadas do acervo, para a lista da coluna Acervo.
 #[tauri::command]
 async fn list_library(state: State<'_, AppState>) -> Result<Vec<LibraryItem>, String> {
     let db = state.paths.catalog_db.clone();
     tokio::task::spawn_blocking(move || {
+        let mut files: std::collections::HashMap<String, String> = catalog::indexed_files(&db).map_err(|error| error.to_string())?.into_iter().collect();
         catalog::all_entries(&db, None).map_err(|error| error.to_string()).map(|entries| entries.into_iter()
-            .map(|e| LibraryItem { clip_id: e.clip_id, filename: e.filename, category: e.category, duration_sec: e.duration_sec })
+            .map(|e| LibraryItem { file: files.remove(&e.clip_id).unwrap_or_default(), clip_id: e.clip_id, filename: e.filename, category: e.category, duration_sec: e.duration_sec })
             .collect())
     }).await.map_err(|error| error.to_string())?
 }

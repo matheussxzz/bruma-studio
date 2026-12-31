@@ -703,7 +703,8 @@ pub(super) fn resolve(
             continue;
         }
         let ai_clip = layer.arquivo.as_deref()
-            .and_then(|path| catalog::find_by_relative_path(&paths.catalog_db, roots, path).ok());
+            .and_then(|path| catalog::find_by_relative_path(&paths.catalog_db, roots, path).ok())
+            .filter(|clip| catalog::allows(&clip.clip_id));
         // Som obrigatório indicado pela IA: entra como está (o usuário já o escolheu).
         let pinned_ai = ai_clip.clone().filter(|clip| pinned_ids.contains(clip.clip_id.as_str()) && !busy(clip));
         let from_ai = ai_clip
@@ -812,6 +813,11 @@ pub(super) fn resolve(
             pinned,
         });
     }
+    // Com áudios escolhidos, a lacuna não é falta no acervo: é um som que a pessoa não marcou.
+    if catalog::is_limited() && !narrative.gaps.is_empty() {
+        let gaps = std::mem::take(&mut narrative.gaps).join("; ");
+        narrative.priority_notes.push(format!("Sem som correspondente entre os áudios escolhidos: {gaps}."));
+    }
     honor_pins(&mut narrative, wishes, duration);
     schedule(&mut narrative);
     if !wishes.priorities.folders.is_empty() {
@@ -901,6 +907,65 @@ fn honor_pins(narrative: &mut Narrative, wishes: &Wishes, duration: f64) {
         });
         narrative.priority_notes.push(format!("Som obrigatório {name} → nova {} no vídeo inteiro.",
             if event { "camada de eventos" } else { "camada contínua" }));
+    }
+}
+
+/// Dá lugar aos áudios escolhidos que nenhuma camada usou: os contínuos se revezam em até duas
+/// faixas abaixo da base; os curtos e os trovões viram eventos, cada um na sua parte do vídeo.
+pub(super) fn play_rest(edl: &mut edl::Edl, rest: Vec<catalog::CatalogEntry>,
+    analyses: &HashMap<String, crate::analysis::ClipDetailedAnalysis>, rng: &mut ChaCha8Rng) {
+    const TURN_SEC: f64 = 60.0;
+    let duration = edl.total_duration_sec as f64;
+    let Some(base) = edl.tracks.iter().find(|track| track.role == edl::TrackRole::BaseAmbience) else { return };
+    let (reference, offset) = (super::designer::delivered_level(base, analyses), base.gain_db);
+    let is_thunder = |clip: &catalog::CatalogEntry| matches_keywords(&clip_words(clip), &["thunder", "thunderstorm", "trovao", "trovoada", "trovoadas"]);
+    let (events, beds): (Vec<_>, Vec<_>) = rest.into_iter().partition(|clip| is_thunder(clip) && !(names_rain(clip) && clip.duration_sec >= EVENT_MAX_SEC)
+        || clip.duration_sec < if names_rain(clip) { 10.0 } else { EVENT_MAX_SEC });
+    let (thunders, details): (Vec<_>, Vec<_>) = events.into_iter().partition(is_thunder);
+    let layer = |som: &str, event: bool, start: f64, end: f64, volume_db: f64, clips: &[catalog::CatalogEntry]| Layer {
+        direction: Default::default(), som: som.to_owned(), event, start, end,
+        opens_video: start <= 1.0, closes_video: end >= duration - 1.0, volume_db, pan: 0.0, distance: 0.5,
+        automation: Vec::new(), per_hour: (2.0, 5.0), at: Vec::new(), clip: clips[0].clone(), partners: clips[1..].to_vec(),
+        from_ai: false, subject_match: (1, 1), missed: Vec::new(), pinned: true,
+    };
+    let mut made = Vec::new();
+    let per_track = ((duration / TURN_SEC) as usize).max(1);
+    for (n, clips) in beds.chunks(per_track).take(2).enumerate() {
+        let Some(mut track) = track(900 + n, &layer("Áudios escolhidos", false, 0.0, duration, -8.0, clips), reference, offset, analyses, rng) else { continue };
+        // Cada um tem a própria vez: a passagem não pode ocupar o trecho inteiro.
+        let turn = duration / track.segments.len() as f64;
+        for segment in &mut track.segments {
+            let fade = segment.transition_in_crossfade_ms.unwrap_or(4000).min((turn * 250.0) as u32);
+            segment.transition_in_crossfade_ms = Some(fade);
+        }
+        track.pan = [0.12, -0.12][n];
+        made.push(track);
+    }
+    for (n, (name, clips)) in [("Trovões escolhidos", thunders), ("Sons pontuais escolhidos", details)].into_iter().enumerate() {
+        let room = 16usize.saturating_sub(edl.tracks.len() + made.len());
+        // Uma faixa para todos: o volume de cada gravação vai nos próprios trechos.
+        let slot = duration / clips.len().max(1) as f64;
+        let mut joined: Option<edl::Track> = None;
+        for (i, clip) in clips.iter().enumerate().take_while(|_| room > 0) {
+            let part = layer(name, true, slot * i as f64, slot * (i + 1) as f64, -6.0, std::slice::from_ref(clip));
+            let Some(part) = track(910 + n * 2000 + i, &part, reference, offset, analyses, rng) else { continue };
+            match &mut joined {
+                None => joined = Some(part),
+                Some(whole) => {
+                    let gain = part.gain_db - whole.gain_db;
+                    whole.segments.extend(part.segments.into_iter().map(|mut segment| {
+                        for point in segment.automation_points.iter_mut().flatten() { point.gain_db = (point.gain_db + gain).clamp(-48.0, 12.0); }
+                        segment
+                    }));
+                }
+            }
+        }
+        made.extend(joined);
+    }
+    for (n, mut track) in made.into_iter().enumerate() {
+        if edl.tracks.len() >= 16 { break; }
+        track.id = format!("trk_chosen_{n}");
+        edl.tracks.push(track);
     }
 }
 
@@ -1333,7 +1398,7 @@ pub(super) fn track(
         }).collect()
     } else {
         let periods=&layer.direction.trechos;
-        let chunks = if periods.is_empty(){(((layer.end - layer.start) / 1800.0).ceil() as usize).clamp(1, 8)}else{periods.len()};
+        let chunks = if periods.is_empty(){(((layer.end - layer.start) / 1800.0).ceil() as usize).clamp(1, 8).max(if layer.pinned { 1 + layer.partners.len() } else { 1 })}else{periods.len()};
         let step = (layer.end - layer.start) / chunks as f64;
         // Energia de cada bloco pela curva que a narrativa desenhou para a camada; o brilho
         // vem da distância pedida (perto = trechos mais brilhantes, longe = mais abafados).

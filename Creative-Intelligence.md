@@ -1,4 +1,12 @@
-# Bruma Studio 3.23.0 • Creative Intelligence
+# Bruma Studio 3.24.0 • Creative Intelligence
+
+## Novidades da 3.24.0
+
+- **Áudios do projeto.** No Diretor, abra Áudios do projeto e marque as gravações, uma a uma ou a pasta inteira. O áudio usa só as marcadas, do começo ao fim, e a IA escreve títulos, atos e mapa de camadas a partir delas. Sem nenhuma marcada, o Bruma escolhe no acervo inteiro, como antes.
+- O chat do projeto informa quantas marcadas entraram e quais ficaram de fora. É preciso ao menos um som contínuo; só trovões não formam a base. Com poucas gravações, os sons se repetem mais, e a exportação pede confirmação se elas já foram usadas em outros vídeos.
+- **Títulos sem abertura repetida.** A IA recebe os títulos dos seus vídeos recentes e o Bruma confere a resposta. Se um título começar como um recente, ou se dois dos três começarem igual, ele pede outros uma vez, sem refazer a narrativa. O título do mapa de camadas passa pela mesma conferência.
+- **Histórias diferentes.** A IA também recebe os acontecimentos sonoros recentes, para escolher outro detalhe da foto e outra sequência nos cinco atos.
+- A troca de títulos usa uma chamada a mais da sua conta de IA, só quando há repetição. A visão local (Qwen) ainda não recebe o histórico.
 
 ## Novidades da 3.23.0
 

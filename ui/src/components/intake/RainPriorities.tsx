@@ -40,7 +40,9 @@ export function RainPriorities({ files, value, onChange, disabled, stale }: {
   const matches = words.length && query.trim().length >= 2
     ? files.filter(item => !pinnedFiles.has(item.file) && words.every(word => plain(item.file).includes(word))).slice(0, 8)
     : [];
-  const count = value.folders.length + value.pinned.length;
+  // Com áudios escolhidos para o projeto, preferir pastas não muda nada.
+  const chosen = !!value.only?.length;
+  const count = (chosen ? 0 : value.folders.length) + value.pinned.length;
 
   function pin(file: string) {
     if (value.pinned.length >= MAX_PINS) return;
@@ -56,7 +58,7 @@ export function RainPriorities({ files, value, onChange, disabled, stale }: {
   }
 
   return <div className="rain-priorities"><Fold label={<>Prioridades (opcional){count ? ` · ${count}` : ""}</>}>
-    <p className="rain-priorities-hint">Valem só neste projeto. Sem nada marcado, a IA escolhe livremente no acervo inteiro.</p>
+    <p className="rain-priorities-hint">{chosen ? "Só entram os áudios do projeto. Aqui você diz onde um deles toca." : "Valem só neste projeto. Sem nada marcado, a IA escolhe livremente no acervo inteiro."}</p>
     {stale && <p className="rain-priorities-hint" role="status">Mudou depois da análise: o áudio já respeita as prioridades, mas reanalise a imagem para a narrativa ser montada em volta delas.</p>}
 
     <fieldset disabled={disabled}>
@@ -90,7 +92,7 @@ export function RainPriorities({ files, value, onChange, disabled, stale }: {
       </>}
     </fieldset>
 
-    <fieldset disabled={disabled}>
+    {!chosen && <fieldset disabled={disabled}>
       <legend>Pastas preferidas</legend>
       <div className="rain-priority-folders">
         {folders.map(([folder, total]) => <label key={folder}>
@@ -98,7 +100,7 @@ export function RainPriorities({ files, value, onChange, disabled, stale }: {
           {folder} <small>{total}</small>
         </label>)}
       </div>
-    </fieldset>
-    {count > 0 && <button type="button" className="rain-priority-clear" disabled={disabled} onClick={() => onChange({ folders: [], pinned: [] })}>Limpar prioridades</button>}
+    </fieldset>}
+    {count > 0 && <button type="button" className="rain-priority-clear" disabled={disabled} onClick={() => onChange({ ...value, folders: [], pinned: [] })}>Limpar prioridades</button>}
   </Fold></div>;
 }

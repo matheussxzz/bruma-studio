@@ -6,7 +6,7 @@ import './team.css'
 export type Draft={titulo:string;titulos:string[];narrativa:string;model:string;starts:number[];names:string[];raw?:unknown}
 export const initialTeam={enabled:false,preview:true,writer:'claude-sonnet-5-5',planner:'gpt-6.3-astra',response:''}
 type Team=typeof initialTeam
-export type Request={path:string;notes:string;previous:string;seconds:number}
+export type Request={path:string;notes:string;previous:string;seconds:number;chosen?:string[]}
 export function TeamPanel({team,update,locked,host,sheet,prompt,drafts,choose,active,title,error}:{
  team:Team;update:(t:Team)=>void;locked:boolean;host:string;/** A cena veio de um vídeo: o assistente recebe a grade de quadros. */sheet:boolean;prompt:()=>Promise<string>
  drafts:Draft[];choose:(value:string)=>void;active:boolean;title:string;error:(message:string)=>void

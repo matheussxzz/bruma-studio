@@ -138,7 +138,7 @@ pub async fn creative_action(
 let p=&paths;let v=&data;let id=strv(v,"project");
 match op.as_str(){
 "mode"=>memory::prefs(p),
-"direction_prompt"=>Ok(json!(direction::prompt(v)?)),
+"direction_prompt"=>Ok(json!(direction::prompt(&direction::with_history(p,v))?)),
 "direction_draft"=>direction::draft(p,v),
 "read"=>{let mut a=memory::control(p,"read",Value::Null)?;if !id.is_empty(){a["assigned"]=json!(memory::channel(p,id)?);let c=audion_engine::catalog::init_db(&p.catalog_db)?;audion_engine::uniqueness::init_tables(&c)?;a["published"]=json!(audion_engine::uniqueness::is_published(&c,id)?)}Ok(a)},
 "publish"=>{let c=audion_engine::catalog::init_db(&p.catalog_db)?;audion_engine::uniqueness::init_tables(&c)?;

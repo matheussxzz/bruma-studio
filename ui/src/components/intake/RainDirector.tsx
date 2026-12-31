@@ -11,6 +11,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, isTauri } from "../../ipc/api";
 import type { SoundDescription } from "../../ipc/types";
 import { actNames, clamp, libraryScene, noPriorities, setSlot, type Key, type Priorities, type Scene } from "./rainScoreModel";
+import { ProjectSounds } from "./ProjectSounds";
 import { RainPriorities } from "./RainPriorities";
 import { SurfacePicker } from "./SurfacePicker";
 import { SURFACES, surfaceLine, titleIntensity } from "./surfaces";
@@ -163,7 +164,9 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   const priorities: Priorities = project.meta.priorities ?? noPriorities;
   const setPriorities = (next: Priorities) => { onChange(scene, { priorities: next }); };
   const analyzedPriorities = useRef("");
-  const hasPriorities = priorities.folders.length > 0 || priorities.pinned.length > 0;
+  const hasPriorities = priorities.folders.length > 0 || priorities.pinned.length > 0 || !!priorities.only?.length;
+  // Áudios escolhidos para o projeto: só eles (e os obrigatórios) tocam, e a narrativa parte deles.
+  const chosenSounds = priorities.only?.length ? [...new Set([...priorities.only, ...priorities.pinned.map(pin => pin.file)])] : undefined;
   const basePin = priorities.pinned.find(pin => pin.role === "base")?.file;
   const chosen = project.meta.rainSurface;
   // Um mapa da IA descreve sons da superfície com que foi pedido.
@@ -241,8 +244,8 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   async function requestFor(shot:Shot|undefined,creative:Awaited<ReturnType<typeof ci>>){
     const lang=creative.channels.find((x:{id:string})=>x.id===creative.selected)?.language||'Português'
     const style=personality(creative)
-    const notes=[shot?.video?.note,sensation?'Sensação selecionada: '+sensation.label+'.':'',project.meta.extraNotes?.trim(),chosen&&'O usuário escolheu a base: a chuva principal bate em '+surfaceName+'. Título, lugar e narrativa partem dessa superfície, mesmo que a cena mostre outra.',style&&'Preferências gerais do canal, só para o clima e a escolha dos sons: '+style+'. Elas não descrevem esta cena: a superfície onde a chuva bate, o título e o lugar vêm da cena mostrada e do pedido.','Idioma do título: '+lang+'.',hasPriorities&&'Prioridades sonoras: '+JSON.stringify(priorities.folders.concat(priorities.pinned.map(p=>p.file))).slice(0,400)].filter(Boolean).join(' ')
-    return {path:shot?.video?.sheet??shot?.path??'',notes,seconds:Math.round(scene.duration_seconds),previous:previousSuggestion.current}
+    const notes=[shot?.video?.note,sensation?'Sensação selecionada: '+sensation.label+'.':'',project.meta.extraNotes?.trim(),chosen&&'O usuário escolheu a base: a chuva principal bate em '+surfaceName+'. Título, lugar e narrativa partem dessa superfície, mesmo que a cena mostre outra.',style&&'Preferências gerais do canal, só para o clima e a escolha dos sons: '+style+'. Elas não descrevem esta cena: a superfície onde a chuva bate, o título e o lugar vêm da cena mostrada e do pedido.','Idioma do título: '+lang+'.',hasPriorities&&'Prioridades sonoras: '+JSON.stringify(priorities.folders.concat(priorities.pinned.map(p=>p.file))).slice(0,400),ciMode.vision&&chosenSounds&&'Só estes sons vão tocar, e o texto cita apenas eles: '+chosenSounds.reduce((text,file)=>text.length+file.length>700?text:text+file.split('/').pop()+'; ','')].filter(Boolean).join(' ')
+    return {path:shot?.video?.sheet??shot?.path??'',notes,seconds:Math.round(scene.duration_seconds),previous:previousSuggestion.current,chosen:chosenSounds}
   }
   const localImage=ciMode.vision|| modelId==='studio-builtin'
   const autoKey=ciMode.vision?'bruma.autoImage.Qwen':localImage?'bruma.autoImage':'bruma.autoImage.'+modelId
@@ -468,6 +471,8 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
   }, [tab, locked]);
 
   async function eligibleRecordings(title: string, description: string, imagePath?: string) {
+    // A escolha do usuário vale mais do que os filtros da cena.
+    if (chosenSounds) return new Set(chosenSounds);
     if (!isTauri() || !hasCatalog) return undefined;
     return new Set(await invoke<string[]>("designer_eligible_recordings", { title, description, imagePath: imagePath ?? null }));
   }
@@ -706,6 +711,7 @@ export function RainDirector({ onVideoTitle, footer, scene, project, revision, i
           <button type="button" disabled={!hasCatalog || !(title.trim() || projectName?.trim())} onClick={()=>void generateAudio(true)}>Gerar sem o mapa da IA</button></>}
       </div>}
       <div className="scene-options">
+      <ProjectSounds value={priorities} disabled={locked} onChange={setPriorities} />
       <RainPriorities files={files} value={priorities} disabled={locked} onChange={setPriorities}
         stale={!!actPlan && analyzedPriorities.current !== "" && analyzedPriorities.current !== signature} />
       {!manual&&<label title="Analisa imagens e vídeos quando o título e a narrativa estão vazios.">

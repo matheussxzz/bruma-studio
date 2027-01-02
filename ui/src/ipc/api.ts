@@ -59,6 +59,9 @@ export function base64ToArrayBuffer(b64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+/** A pessoa pediu para esperar a IA da direção do som antes de montar. */
+const waitAi = () => localStorage.getItem("bruma.waitAi") === "true";
+
 export const api = {
   getSettings: (): Promise<Settings> =>
     native ? invoke("get_settings") : mockApi.get_settings(),
@@ -226,7 +229,7 @@ export const api = {
 
   cancelComposition: (projectId:string):Promise<string|null> => invoke("cancel_composition",{projectId}),
   startAiSession: (): Promise<AiSessionStart> =>
-    native ? invoke("start_ai_session") : mockApi.start_ai_session(),
+    native ? invoke("start_ai_session", { waitAi: waitAi() }) : mockApi.start_ai_session(),
 
   /** v5: compõe já com o motor interno (quando o cérebro escolhido é um host MCP). */
   composeInternal: (): Promise<void> =>
@@ -261,7 +264,7 @@ export const api = {
     native ? invoke("run_studio_agent", { role }) : mockApi.run_studio_agent(role),
 
   newVariation: (avoidRepeats: boolean, keepManual: boolean): Promise<ProjectInfo> =>
-    native ? invoke("new_variation", { avoidRepeats, keepManual }) : mockApi.new_variation(),
+    native ? invoke("new_variation", { avoidRepeats, keepManual, waitAi: waitAi() }) : mockApi.new_variation(),
 
   setProjectLoop: (seconds: number | null): Promise<ProjectInfo> =>
     native ? invoke("set_project_loop", { seconds }) : mockApi.set_project_loop(seconds),

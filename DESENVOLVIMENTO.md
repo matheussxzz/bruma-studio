@@ -1,4 +1,10 @@
-# Bruma Studio 3.24.0 • Creative Intelligence
+# Bruma Studio 3.25.0 • Creative Intelligence
+
+## Novidades da 3.25.0
+
+- **Tela branca corrigida.** Ao gerar o áudio, a tela de andamento volta a aparecer. Desde a 3.20.0 ela abria sem estilo, branca e com barras de rolagem, enquanto a composição seguia por trás.
+- **A montagem começa na hora.** O motor monta o áudio assim que você clica em Gerar áudio, Nova variação ou Refazer, com o título, a narrativa, os atos e o mapa de camadas já prontos. Antes, com uma IA em "IA da direção do som", ele esperava de 1 a 2 minutos por ajustes de volume e posição.
+- **Esperar a IA virou opção.** Para manter esses ajustes, marque "Esperar a IA ajustar volumes e posições" no Diretor, abaixo de IA da direção do som. Com um chat externo (MCP), nada muda.
 
 ## Novidades da 3.24.0
 
@@ -158,9 +164,9 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.24.0
+# Bruma Studio v3.25.0
 
-## Bruma Encoder · v3.24.0
+## Bruma Encoder · v3.25.0
 
 Em Exportar, selecione os formatos e clique em Enviar ao Encoder. Para gerar só MP3, escolha MP3 + AAC e desligue AAC. O Bruma Encoder abre em uma janela própria. Acompanhe o tempo estimado, cancele tarefas ou abra a pasta do resultado. O botão Fila no Studio traz a janela de volta.
 
@@ -178,7 +184,7 @@ Execute node --test ui/tests/*.mjs scripts/*.test.mjs e cargo test --workspace -
 
 Em Ajustes, escolha o tema, a atmosfera e o nome exibido na saudação. Use Todos os ajustes para dispositivos, modelos e armazenamento. No Acervo, pesquise categorias e ordene por quantidade ou nome.
 
-## Carregamento e controles da v3.24.0
+## Carregamento e controles da v3.25.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

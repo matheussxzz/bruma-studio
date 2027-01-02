@@ -406,3 +406,5 @@ html[data-theme=dark]:not(.reduced-transparency)[data-atmosphere=tahoe] #create2
 }
 @media(max-width:375px){#create2 .rain-generate .try-scene{margin:0}}
 #create2 .np-liked{font-style:normal;font-size:10px;color:#f5b82e}
+.np-wait{display:flex;align-items:flex-start;gap:7px;margin-top:7px;color:var(--text-2);font:500 12px/1.35 var(--font-ui);cursor:pointer}
+#create2 .np-wait input{appearance:auto;accent-color:var(--accent);flex:none;width:15px;height:15px;margin:0}

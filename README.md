@@ -1,7 +1,13 @@
-# Bruma Studio 3.24.0
+# Bruma Studio 3.25.0
 
 Em Ajustes → Conectar e testar, confira as instalações e selecione a IA da imagem. O modo Individual mostra o título e os cinco atos quando a resposta chega. Para provedores diretos, o botão Planejar mapa solicita uma segunda análise. O Antigravity usa a importação da resposta do chat. Para o Qwen, inicie o Ollama local. A análise automática de provedores externos exige ativação e preserva textos já preenchidos.
 
+
+## Novidades da 3.25.0
+
+- **Tela branca corrigida.** Ao gerar o áudio, a tela de andamento volta a aparecer. Desde a 3.20.0 ela abria sem estilo, branca e com barras de rolagem, enquanto a composição seguia por trás.
+- **A montagem começa na hora.** O motor monta o áudio assim que você clica em Gerar áudio, Nova variação ou Refazer, com o título, a narrativa, os atos e o mapa de camadas já prontos. Antes, com uma IA em "IA da direção do som", ele esperava de 1 a 2 minutos por ajustes de volume e posição.
+- **Esperar a IA virou opção.** Para manter esses ajustes, marque "Esperar a IA ajustar volumes e posições" no Diretor, abaixo de IA da direção do som. Com um chat externo (MCP), nada muda.
 
 ## Novidades da 3.24.0
 
@@ -185,7 +191,7 @@ O banco fica em Dados-v1/CreativeMemory, isolado por instalação. O catálogo r
 
 
 
-# Bruma Studio v3.24.0
+# Bruma Studio v3.25.0
 
 ## Diretor de som · v3.13.0
 
@@ -225,7 +231,7 @@ Pacotes locais em `out/` após a compilação. [Versões publicadas](https://git
 
 [Guia de uso](4%20-%20Documentacao/Guia.md) · [Novidades](4%20-%20Documentacao/Novidades.md) · [Validação](4%20-%20Documentacao/Validacao.md) · [Revisão da interface e do áudio](4%20-%20Documentacao/Revisao.md)
 
-## Carregamento e controles da v3.24.0
+## Carregamento e controles da v3.25.0
 
 O Diretor de som usa o cartão e as animações do modelo Liquid Glass enviado. Ver progresso abre a lista de etapas e o log. Para interromper a montagem, clique em Cancelar e confirme em Cancelar geração. Continuar fecha a confirmação.
 

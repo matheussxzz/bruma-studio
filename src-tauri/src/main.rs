@@ -1169,7 +1169,7 @@ fn mcp_brain_prompt(info: &ProjectInfo, host: &str) -> String {
 }
 
 #[tauri::command]
-fn start_ai_session(app: AppHandle, state: State<AppState>) -> Result<AiSessionStart, String> {
+fn start_ai_session(app: AppHandle, state: State<AppState>, wait_ai: bool) -> Result<AiSessionStart, String> {
     let bundle = state
         .active_bundle
         .lock()
@@ -1204,7 +1204,8 @@ fn start_ai_session(app: AppHandle, state: State<AppState>) -> Result<AiSessionS
         return Ok(AiSessionStart { mode: "manual".into(), prompt: mcp_brain_prompt(&info, host) });
     }
 
-    spawn_composition(app, &state, bundle, brain, false)?;
+    // A direção pela IA leva de 1 a 2 minutos: sem o pedido da pessoa, o motor começa na hora.
+    spawn_composition(app, &state, bundle, brain.filter(|_| wait_ai), false)?;
     Ok(AiSessionStart { mode: "spawned".into(), prompt: String::new() })
 }
 
@@ -1708,7 +1709,7 @@ async fn cancel_variation(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn new_variation(avoid_repeats: Option<bool>, keep_manual: Option<bool>, app: AppHandle, state: State<'_, AppState>) -> Result<ProjectInfo, String> {
+async fn new_variation(avoid_repeats: Option<bool>, keep_manual: Option<bool>, app: AppHandle, state: State<'_, AppState>, wait_ai: bool) -> Result<ProjectInfo, String> {
     let bundle = state
         .active_bundle
         .lock()
@@ -1719,7 +1720,7 @@ async fn new_variation(avoid_repeats: Option<bool>, keep_manual: Option<bool>, a
         return Err("A equipe ainda está trabalhando neste projeto. Espere terminar.".into());
     }
     let settings = state.settings.lock().unwrap().clone();
-    let brain = director_model(&state.paths, &settings).filter(|m| m.runtime != "mcp_host");
+    let brain = director_model(&state.paths, &settings).filter(|m| wait_ai && m.runtime != "mcp_host");
     let paths = state.paths.clone();
     let progress = state.variation_target.clone();
     let task = tokio::task::spawn_blocking(move || -> anyhow::Result<ProjectInfo> {

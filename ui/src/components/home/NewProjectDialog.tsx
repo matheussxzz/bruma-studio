@@ -28,6 +28,7 @@ function RoleModel({ role, label }: { role: string; label: string }) {
   const entry = models?.roles.find(item => item.role === role);
   const ciMode=useCreativeMode()
   const [saving,setSaving]=useState(false)
+  const [waitAi,setWaitAi]=useState(()=>localStorage.getItem('bruma.waitAi')==='true')
   const image=role==='descritor_imagem'
   async function change(value:string){
     setSaving(true)
@@ -40,7 +41,8 @@ function RoleModel({ role, label }: { role: string; label: string }) {
   const providers = (models.providers ?? []).filter(item => role === "diretor" || item.id !== "interno");
   const usable = (model: (typeof models.models)[number]) => role !== "descritor_imagem" || model.vision || model.runtime === "mcp_host";
   const value=image&&ciMode.vision?(ciMode.mode==='Automático'?'qwen-auto':'qwen-'+ciMode.model):!image&&ciMode.internal?'studio-builtin':entry.model
-  return <label className="np-field np-ai">{label}
+  const runtime=models.models.find(m=>m.id===value)?.runtime
+  return <div><label className="np-field np-ai">{label}
     <Choice className="np-select" value={value} disabled={saving} title={error || undefined}
       onChange={event => void change(event.target.value)}>
       {image&&<optgroup label="Neste computador"><option value="qwen-4B">Qwen3-VL 4B · local</option><option value="qwen-2B">Qwen3-VL 2B · local</option><option value="qwen-auto">Qwen automático · direção local</option></optgroup>}
@@ -52,8 +54,10 @@ function RoleModel({ role, label }: { role: string; label: string }) {
       })}
     </Choice>
     {error&&<small role="alert">{error}</small>}
-    {models.models.find(m=>m.id===value)?.runtime==='mcp_host'&&<small>Use o chat externo via MCP.{image?' Cole o título e a narrativa aqui.':''}</small>}
-  </label>;
+    {runtime==='mcp_host'&&<small>Use o chat externo via MCP.{image?' Cole o título e a narrativa aqui.':''}</small>}
+  </label>
+  {!image&&runtime&&runtime!=='mcp_host'&&runtime!=='builtin'&&<label className="np-wait"><input type="checkbox" checked={waitAi} onChange={e=>{localStorage.setItem('bruma.waitAi',String(e.target.checked));setWaitAi(e.target.checked)}}/>Esperar a IA ajustar volumes e posições (1 a 2 min)</label>}
+  </div>;
 }
 
 function FolderField({ label, value, fallback, hint, title, onChange }: {
